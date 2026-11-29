@@ -58,7 +58,7 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 		if err != nil {
 			return httperror.InternalServerError("Cannot read stack delivery status", nil)
 		}
-		snapshot.Automation = record.ImageAutomation
+		snapshot.Automation = record.ImageSchedule(p.EnvironmentID, p.StackID)
 		return response.JSON(w, snapshot)
 	}
 	if h.Redeploy == nil {
@@ -109,7 +109,8 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 		return httperror.Forbidden("Current administrator or stack access changed", nil)
 	}
 	if automatic, ok := r.Context().Value(automationContextKey{}).(automationBinding); ok {
-		if current.ImageAutomation == nil || !current.ImageAutomation.Enabled || current.ImageAutomation.Mode != "automatic" || current.ImageAutomation.Version != automatic.Version || current.ImageAutomation.ConfiguredBy != int(user.UserID) || domain.AuthorizeStackCapability(*current, "stacks.images.auto-update", p.EnvironmentID, p.StackID) != nil {
+		policy := current.ImageSchedule(p.EnvironmentID, p.StackID)
+		if policy == nil || !policy.Enabled || policy.Mode != "automatic" || policy.Version != automatic.Version || policy.ConfiguredBy != int(user.UserID) || domain.AuthorizeStackCapability(*current, "stacks.images.auto-update", p.EnvironmentID, p.StackID) != nil {
 			return httperror.Forbidden("Automatic update authorization changed", nil)
 		}
 	}

@@ -60,9 +60,6 @@ export function ListView() {
       <PageHeader title="Stacks list" breadcrumbs="Stacks" reload />
       <StacksDatatable
         dataset={stacksQuery.data || []}
-        isImageNotificationEnabled={
-          environmentQuery.data?.EnableImageNotification || false
-        }
         onRemove={handleRemove}
       />
     </>

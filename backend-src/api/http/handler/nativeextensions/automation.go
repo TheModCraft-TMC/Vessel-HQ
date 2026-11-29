@@ -37,8 +37,8 @@ func (h *Handler) configureImageAutomation(w http.ResponseWriter, r *http.Reques
 			return httperror.Conflict("Extension approval changed", nil)
 		}
 		version := 0
-		if current.ImageAutomation != nil {
-			version = current.ImageAutomation.Version
+		if existing := current.ImageSchedule(p.EnvironmentID, p.StackID); existing != nil {
+			version = existing.Version
 		}
 		if version != p.Automation.Version {
 			return httperror.Conflict("Image update policy changed; refresh before saving", nil)
@@ -53,7 +53,7 @@ func (h *Handler) configureImageAutomation(w http.ResponseWriter, r *http.Reques
 				return httperror.Forbidden("Explicit image update grant required", nil)
 			}
 		}
-		current.ImageAutomation = &config
+		current.SetImageSchedule(config)
 		if err := tx.NativeExtension().Update(current.ID, current); err != nil {
 			return err
 		}
@@ -87,75 +87,85 @@ func (h *Handler) runImageAutomation(ctx context.Context, now time.Time) {
 		if ctx.Err() != nil {
 			return
 		}
-		policy := record.ImageAutomation
-		if policy == nil || !policy.Enabled || !policy.Valid() || now.Unix()-policy.LastCheck < int64(policy.IntervalMinutes*60) {
-			continue
-		}
-		if domain.Authorize(record, "ui.native", 0) != nil || domain.AuthorizeStackCapability(record, "stacks.images.auto-update", policy.EnvironmentID, policy.StackID) != nil || domain.AuthorizeStackCapability(record, "stacks.images.read", policy.EnvironmentID, policy.StackID) != nil {
-			continue
-		}
-		user, err := h.DataStore.User().Read(portainer.UserID(policy.ConfiguredBy))
-		if err != nil || user.Role != portainer.AdministratorRole {
-			continue
-		}
-		if h.AuthorizeUser == nil || h.AuthorizeUser(ctx, int(user.ID), policy.EnvironmentID, policy.StackID) != nil || h.DeliveryRead == nil {
-			continue
-		}
-		auditBytes, _ := json.Marshal(map[string]any{"extensionId": record.Manifest.ID, "revision": record.Revision, "environmentId": policy.EnvironmentID, "stackId": policy.StackID, "policyVersion": policy.Version, "mode": policy.Mode})
-		if err := h.DataStore.ActivityLog().Create(&portainer.ActivityLog{Timestamp: now.Unix(), Username: user.Username, Action: "extension.images.scheduled-check", Context: "native-extensions", Payload: base64.StdEncoding.EncodeToString(auditBytes)}); err != nil {
-			continue
-		}
-		runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		snapshot, err := h.DeliveryRead(runCtx, policy.EnvironmentID, policy.StackID, true)
-		outcome := "checked"
-		if err != nil {
-			outcome = "check-failed"
-		} else {
-			outdated := false
-			blocked := len(snapshot.Images) == 0
-			for _, image := range snapshot.Images {
-				if image.Status == "outdated" {
-					outdated = true
-				}
-				if image.Policy != "manual" || (image.Status != "updated" && image.Status != "outdated") {
-					blocked = true
-				}
+		for _, policy := range record.ImageSchedules() {
+			if ctx.Err() != nil {
+				return
 			}
-			if outdated {
-				outcome = "update-available"
-			}
-			if outdated && policy.Mode == "automatic" {
-				if blocked {
-					outcome = "blocked-by-policy"
-				} else {
-					request, _ := http.NewRequestWithContext(context.WithValue(runCtx, automationContextKey{}, automationBinding{Version: policy.Version}), http.MethodPost, "http://localhost/native-extensions/"+strconv.Itoa(record.ID)+"/invoke", nil)
-					// Existing deployment authorization consumes TokenData. This is an
-					// in-process identity reconstructed from the freshly checked policy owner;
-					// no JWT/API credential is created or exposed to extension code.
-					request = request.WithContext(security.StoreTokenData(request, &portainer.TokenData{ID: user.ID, Role: user.Role}))
-					request = request.WithContext(security.StoreRestrictedRequestContext(request, &security.RestrictedRequestContext{IsAdmin: true, UserID: user.ID, User: user}))
-					request = mux.SetURLVars(request, map[string]string{"id": strconv.Itoa(record.ID)})
-					sink := &discardDeploymentResponse{header: http.Header{}}
-					err := h.invokeDelivery(sink, request, invokePayload{Revision: record.Revision, PackageDigest: record.Manifest.PackageDigest, Operation: "stacks.images.update", EnvironmentID: policy.EnvironmentID, StackID: policy.StackID, Version: snapshot.Version})
-					outcome = "deployment-accepted"
-					if err != nil {
-						outcome = "deployment-not-confirmed"
-					}
-				}
-			}
+			h.runImageSchedule(ctx, now, record, policy)
 		}
-		cancel()
-		_ = h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-			current, err := tx.NativeExtension().Read(record.ID)
-			if err != nil {
-				return err
-			}
-			if current.Revision != record.Revision || current.ImageAutomation == nil || current.ImageAutomation.Version != policy.Version {
-				return nil
-			}
-			current.ImageAutomation.LastCheck = now.Unix()
-			current.ImageAutomation.LastOutcome = outcome
-			return tx.NativeExtension().Update(current.ID, current)
-		})
 	}
+}
+
+func (h *Handler) runImageSchedule(ctx context.Context, now time.Time, record domain.Record, policy domain.ImageAutomation) {
+	if !policy.Enabled || !policy.Valid() || now.Unix()-policy.LastCheck < int64(policy.IntervalMinutes*60) {
+		return
+	}
+	if domain.Authorize(record, "ui.native", 0) != nil || domain.AuthorizeStackCapability(record, "stacks.images.auto-update", policy.EnvironmentID, policy.StackID) != nil || domain.AuthorizeStackCapability(record, "stacks.images.read", policy.EnvironmentID, policy.StackID) != nil {
+		return
+	}
+	user, err := h.DataStore.User().Read(portainer.UserID(policy.ConfiguredBy))
+	if err != nil || user.Role != portainer.AdministratorRole {
+		return
+	}
+	if h.AuthorizeUser == nil || h.AuthorizeUser(ctx, int(user.ID), policy.EnvironmentID, policy.StackID) != nil || h.DeliveryRead == nil {
+		return
+	}
+	auditBytes, _ := json.Marshal(map[string]any{"extensionId": record.Manifest.ID, "revision": record.Revision, "environmentId": policy.EnvironmentID, "stackId": policy.StackID, "policyVersion": policy.Version, "mode": policy.Mode})
+	if err := h.DataStore.ActivityLog().Create(&portainer.ActivityLog{Timestamp: now.Unix(), Username: user.Username, Action: "extension.images.scheduled-check", Context: "native-extensions", Payload: base64.StdEncoding.EncodeToString(auditBytes)}); err != nil {
+		return
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	snapshot, err := h.DeliveryRead(runCtx, policy.EnvironmentID, policy.StackID, true)
+	outcome := "checked"
+	if err != nil {
+		outcome = "check-failed"
+	} else {
+		outdated := false
+		blocked := len(snapshot.Images) == 0
+		for _, image := range snapshot.Images {
+			if image.Status == "outdated" {
+				outdated = true
+			}
+			if image.Policy != "manual" || (image.Status != "updated" && image.Status != "outdated") {
+				blocked = true
+			}
+		}
+		if outdated {
+			outcome = "update-available"
+		}
+		if outdated && policy.Mode == "automatic" {
+			if blocked {
+				outcome = "blocked-by-policy"
+			} else {
+				request, _ := http.NewRequestWithContext(context.WithValue(runCtx, automationContextKey{}, automationBinding{Version: policy.Version}), http.MethodPost, "http://localhost/native-extensions/"+strconv.Itoa(record.ID)+"/invoke", nil)
+				// Existing deployment authorization consumes TokenData. This is an
+				// in-process identity reconstructed from the freshly checked policy owner;
+				// no JWT/API credential is created or exposed to extension code.
+				request = request.WithContext(security.StoreTokenData(request, &portainer.TokenData{ID: user.ID, Role: user.Role}))
+				request = request.WithContext(security.StoreRestrictedRequestContext(request, &security.RestrictedRequestContext{IsAdmin: true, UserID: user.ID, User: user}))
+				request = mux.SetURLVars(request, map[string]string{"id": strconv.Itoa(record.ID)})
+				sink := &discardDeploymentResponse{header: http.Header{}}
+				err := h.invokeDelivery(sink, request, invokePayload{Revision: record.Revision, PackageDigest: record.Manifest.PackageDigest, Operation: "stacks.images.update", EnvironmentID: policy.EnvironmentID, StackID: policy.StackID, Version: snapshot.Version})
+				outcome = "deployment-accepted"
+				if err != nil {
+					outcome = "deployment-not-confirmed"
+				}
+			}
+		}
+	}
+	cancel()
+	_ = h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		current, err := tx.NativeExtension().Read(record.ID)
+		if err != nil {
+			return err
+		}
+		saved := current.ImageSchedule(policy.EnvironmentID, policy.StackID)
+		if current.Revision != record.Revision || saved == nil || saved.Version != policy.Version {
+			return nil
+		}
+		saved.LastCheck = now.Unix()
+		saved.LastOutcome = outcome
+		current.SetImageSchedule(*saved)
+		return tx.NativeExtension().Update(current.ID, current)
+	})
 }

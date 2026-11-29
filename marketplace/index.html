@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Browse and download Vessel HQ extensions." />
+    <title>Extension Marketplace · Vessel HQ</title>
+    <link rel="stylesheet" href="marketplace.css" />
+    <script type="module" src="marketplace.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a href="./" aria-label="Vessel HQ Extension Marketplace"><img src="vessel.svg" width="138" height="32" alt="Vessel HQ" /></a>
+      <nav aria-label="Project"><a href="https://github.com/TheModCraft-TMC/Vessel-HQ">GitHub</a></nav>
+    </header>
+    <main>
+      <h1>Extension marketplace</h1>
+      <p class="intro">Find and download extensions for Vessel HQ.</p>
+      <div class="filters">
+        <label
+          >Search extensions
+          <input id="search" type="search" placeholder="Search by name or purpose" autocomplete="off" />
+        </label>
+        <label
+          >Category
+          <select id="category">
+            <option value="">All categories</option>
+          </select>
+        </label>
+      </div>
+      <p id="status" role="status">Loading extensions…</p>
+      <div id="catalog" class="catalog"></div>
+      <noscript
+        ><p>JavaScript is required to browse packages. <a href="catalog.json">View the catalog data</a>.</p></noscript
+      >
+      <section class="install" aria-labelledby="install-title">
+        <h2 id="install-title">Install a package</h2>
+        <p
+          >Download the <code>.vesselhq</code> file, then open <strong>Extensions</strong> in Vessel HQ and upload it. Review the requested capabilities and stack scopes before
+          approving.</p
+        >
+        <a href="https://github.com/TheModCraft-TMC/Vessel-HQ/blob/develop/docs/native-extensions.md">Installation and build guide</a>
+      </section>
+    </main>
+  </body>
+</html>
