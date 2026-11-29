@@ -30,7 +30,7 @@ try {
   const response = await fetch(new URL('./catalog.json', import.meta.url));
   if (!response.ok) throw new Error('Catalog unavailable');
   const { entries } = await response.json();
-  const categories = [...new Set(entries.map((entry) => entry.category))].sort();
+  const categories = [...new Set(entries.map((entry) => entry.category))].sort((a, b) => a.localeCompare(b));
   for (const label of categories) category.add(new Option(label, label));
 
   function render() {
