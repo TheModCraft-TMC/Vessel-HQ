@@ -1,8 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 
-import { EnvironmentId } from '@/domains/environments';
-import { useEnvironment } from '@/domains/environments';
 import { statusIcon } from '@/core/docker/components/ImageStatus/helpers';
 import { Icon } from '@/ui/components/icons/Icon';
 
@@ -14,42 +12,35 @@ export interface Props {
 }
 
 export function StackImageStatus({ stackId, environmentId }: Props) {
-  const { data, isLoading, isError } = useStackImageNotification(
-    stackId,
-    environmentId
-  );
-
-  if (isError) {
-    return null;
-  }
-
-  if (isLoading || !data) {
-    return (
-      <Icon
-        icon={Loader2}
-        size="sm"
-        className="mr-1! animate-spin-slow align-middle"
-      />
-    );
-  }
-
-  return <Icon icon={statusIcon(data)} className="mr-1! align-middle" />;
-}
-
-export function useStackImageNotification(
-  stackId: number,
-  environmentId?: EnvironmentId
-) {
-  const enableImageNotificationQuery = useEnvironment(
-    environmentId,
-    (environment) => environment?.EnableImageNotification
-  );
-
-  return useQuery(
-    ['stacks', stackId, 'images', 'status'],
+  const { data, isFetching, isError, refetch } = useQuery(
+    ['stacks', environmentId, stackId, 'images', 'status'],
     () => getStackImagesStatus(stackId),
-    {
-      enabled: enableImageNotificationQuery.data,
-    }
+    { enabled: false, retry: false }
+  );
+  const status = isError || !data ? { Status: 'unknown', Message: '' } : data;
+  const descriptions: Record<string, string> = {
+    updated: 'Images up to date',
+    outdated: 'Image update available',
+    unknown: 'Image status unknown',
+  };
+  const label = isFetching
+    ? 'Checking stack images'
+    : descriptions[status.Status] || descriptions.unknown;
+
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center rounded-sm p-1"
+      title={`${label}. Recheck stack images`}
+      aria-label={`${label}. Recheck stack images`}
+      disabled={isFetching}
+      onClick={() => void refetch()}
+    >
+      <Icon
+        icon={isFetching ? Loader2 : statusIcon(status)}
+        size="sm"
+        className={isFetching ? 'animate-spin-slow' : undefined}
+      />
+    </button>
   );
 }

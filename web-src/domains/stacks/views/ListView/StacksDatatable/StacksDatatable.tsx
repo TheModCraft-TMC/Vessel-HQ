@@ -1,6 +1,8 @@
 import { Layers } from 'lucide-react';
 import { Row } from '@tanstack/react-table';
 
+import { useCurrentEnvironment } from '@/core/composition/useCurrentEnvironment';
+import { getPlatformType, PlatformType } from '@/domains/environments';
 import { useAuthorizations, useIsEdgeAdmin } from '@/core/session/useUser';
 import { isBE } from '@/shared/feature-flags/feature-flags.service';
 import { Datatable } from '@/ui/components/data-table';
@@ -22,11 +24,9 @@ import { DecoratedStack } from './types';
 
 export function StacksDatatable({
   onRemove,
-  isImageNotificationEnabled,
   dataset,
 }: {
   onRemove: (items: Array<DecoratedStack>) => void;
-  isImageNotificationEnabled: boolean;
   dataset: Array<DecoratedStack>;
 }) {
   const tableState = useStore();
@@ -35,10 +35,16 @@ export function StacksDatatable({
     'PortainerStackCreate',
     'PortainerStackDelete',
   ]);
-  const columns = useColumns(isImageNotificationEnabled);
+  const { data: environment } = useCurrentEnvironment();
+  const showImageStatus =
+    !!environment &&
+    getPlatformType(environment.Type, environment.ContainerEngine) ===
+      PlatformType.Docker;
+  const columns = useColumns(showImageStatus);
 
   return (
     <Datatable<DecoratedStack>
+      key={showImageStatus ? 'with-image-status' : 'without-image-status'}
       settingsManager={tableState}
       title="Stacks"
       titleIcon={Layers}

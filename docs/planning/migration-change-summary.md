@@ -4,6 +4,15 @@ Status: stable `1.3.2` published and production verified, updated October 31, 20
 
 The October 16 records below cover beta application/SDK publication, Docker Hub mirroring, independent SDK CI, frontend validation without publication, and an isolated Docker host smoke check. These are dated verification results, not checks rerun by this documentation refresh. SDK authoring now lives in an independent workspace while Vessel consumes the published immutable beta.1 module. Managed extension execution, production activation and rollback remain future work.
 
+## Stack image updates and marketplace — November 29, 2026
+
+The working branch restores the Docker stack image-status indicator and adds
+an administrator page for per-stack schedules. Existing stored image update
+policies retain their stack scope. The GitHub Pages marketplace workflow builds
+three downloadable example packages. The
+[handoff](../agent-handoff/progress-2026-11-29.md) records local verification
+and publication status.
+
 ## Open-issue verification — November 26, 2026
 
 The [review branch](https://github.com/TheModCraft-TMC/Vessel-HQ/pull/303)

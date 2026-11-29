@@ -105,12 +105,8 @@ func (h *Handler) persistRegistration(r *http.Request, m domain.Manifest, availa
 				v.Revision = old.Revision + 1
 				v.Note = old.Note
 				v.Settings = old.Settings
-				if old.ImageAutomation != nil {
-					copy := *old.ImageAutomation
-					copy.Enabled = false
-					copy.Version++
-					v.ImageAutomation = &copy
-				}
+				v.ImageAutomations = old.ImageSchedules()
+				v.DisableImageSchedules()
 				break
 			}
 		}
@@ -207,7 +203,7 @@ func audit(tx dataservices.DataStoreTx, r *http.Request, action string, v domain
 	if !u.IsAdmin || u.User == nil {
 		return httperror.Forbidden("Administrator required", errors.New("admin context required"))
 	}
-	payload, e := json.Marshal(map[string]any{"id": v.ID, "extensionId": v.Manifest.ID, "revision": v.Revision, "packageDigest": v.Manifest.PackageDigest, "status": v.Status, "grants": v.Grants, "trustedNativeUI": v.TrustedNativeUI, "serviceReadEnabled": v.ServiceReadEnabled, "archiveDigest": v.ArchiveDigest, "packageAvailable": v.PackageAvailable, "settingsVersion": settingsVersion(v), "imageAutomation": v.ImageAutomation})
+	payload, e := json.Marshal(map[string]any{"id": v.ID, "extensionId": v.Manifest.ID, "revision": v.Revision, "packageDigest": v.Manifest.PackageDigest, "status": v.Status, "grants": v.Grants, "trustedNativeUI": v.TrustedNativeUI, "serviceReadEnabled": v.ServiceReadEnabled, "archiveDigest": v.ArchiveDigest, "packageAvailable": v.PackageAvailable, "settingsVersion": settingsVersion(v), "imageAutomations": v.ImageSchedules()})
 	if e != nil {
 		return e
 	}
