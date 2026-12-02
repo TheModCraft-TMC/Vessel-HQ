@@ -3,6 +3,7 @@ import { CellContext } from '@tanstack/react-table';
 
 import { User, UserId } from '@/domains/users';
 import { notifySuccess } from '@/ui/components/toast/notifications';
+import { useCurrentUser } from '@/core/session/useUser';
 import { useRemoveMemberMutation, useTeamMemberships } from '@/domains/teams';
 import { Button } from '@/ui/components/buttons';
 
@@ -22,6 +23,8 @@ export function NameCell({
 }: CellContext<User, string>) {
   const name = getValue();
   const { membershipChangesDisabled, teamId } = useRowContext();
+  const { user: currentUser, isPureAdmin } = useCurrentUser();
+  const canRemove = isPureAdmin || currentUser.Id !== user.Id;
 
   const membershipsQuery = useTeamMemberships(teamId);
 
@@ -34,16 +37,18 @@ export function NameCell({
     <>
       {name}
 
-      <Button
-        color="link"
-        data-cy={`remove-member-${user.Username}`}
-        className="space-left p-0!"
-        onClick={() => handleRemoveMember(user.Id)}
-        disabled={membershipChangesDisabled}
-        icon={MinusCircle}
-      >
-        Remove
-      </Button>
+      {canRemove && (
+        <Button
+          color="link"
+          data-cy={`remove-member-${user.Username}`}
+          className="space-left p-0!"
+          onClick={() => handleRemoveMember(user.Id)}
+          disabled={membershipChangesDisabled}
+          icon={MinusCircle}
+        >
+          Remove
+        </Button>
+      )}
     </>
   );
 
