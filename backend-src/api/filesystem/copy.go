@@ -125,6 +125,11 @@ func copyFile(src, dst string) error {
 	}
 	defer logs.CloseAndLogErr(to)
 
+	// The open mode only applies to new files, so set it again for a file that already existed
+	if err := to.Chmod(info.Mode().Perm()); err != nil {
+		return err
+	}
+
 	_, err = io.Copy(to, from)
 	return err
 }

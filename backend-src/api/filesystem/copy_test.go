@@ -166,3 +166,36 @@ func Test_copyFile_shouldKeepFileMode(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
 }
+
+func Test_copyFile_shouldReplaceExistingFileMode(t *testing.T) {
+	t.Parallel()
+
+	f := func(srcMode, dstMode os.FileMode) {
+		t.Helper()
+		tmpdir := t.TempDir()
+
+		err := os.WriteFile(JoinPaths(tmpdir, "script"), []byte("#!/bin/sh"), srcMode)
+		require.NoError(t, err)
+		err = os.Chmod(JoinPaths(tmpdir, "script"), srcMode)
+		require.NoError(t, err)
+
+		err = os.WriteFile(JoinPaths(tmpdir, "copy"), []byte("old content that is longer"), dstMode)
+		require.NoError(t, err)
+		err = os.Chmod(JoinPaths(tmpdir, "copy"), dstMode)
+		require.NoError(t, err)
+
+		err = copyFile(JoinPaths(tmpdir, "script"), JoinPaths(tmpdir, "copy"))
+		require.NoError(t, err)
+
+		info, err := os.Stat(JoinPaths(tmpdir, "copy"))
+		require.NoError(t, err)
+		assert.Equal(t, srcMode, info.Mode().Perm())
+
+		content, err := os.ReadFile(JoinPaths(tmpdir, "copy"))
+		require.NoError(t, err)
+		assert.Equal(t, "#!/bin/sh", string(content))
+	}
+
+	f(0o755, 0o644)
+	f(0o644, 0o755)
+}

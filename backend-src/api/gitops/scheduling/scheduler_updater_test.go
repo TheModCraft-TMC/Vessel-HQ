@@ -21,9 +21,19 @@ import (
 type countingGitService struct {
 	portainer.GitService
 
-	mu      sync.Mutex
-	commits int
-	clones  int
+	mu         sync.Mutex
+	commits    int
+	clones     int
+	head       string
+	scriptMode os.FileMode
+}
+
+// setHead moves the repository to a new commit whose run.sh has the given mode.
+func (g *countingGitService) setHead(head string, scriptMode os.FileMode) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.head, g.scriptMode = head, scriptMode
 }
 
 func (g *countingGitService) LatestCommitID(_ context.Context, _, _, _, _ string, _ bool) (string, error) {
@@ -32,19 +42,29 @@ func (g *countingGitService) LatestCommitID(_ context.Context, _, _, _, _ string
 
 	g.commits++
 
-	return "abc123", nil
+	return g.head, nil
 }
 
 func (g *countingGitService) CloneRepository(_ context.Context, destination, _, _, _, _ string, _ bool) error {
 	g.mu.Lock()
 	g.clones++
+	scriptMode := g.scriptMode
 	g.mu.Unlock()
 
 	if err := os.MkdirAll(destination, 0o755); err != nil {
 		return err
 	}
 
-	return os.WriteFile(filesystem.JoinPaths(destination, "compose.yml"), []byte("services: {}"), 0o644)
+	if err := os.WriteFile(filesystem.JoinPaths(destination, "compose.yml"), []byte("services: {}"), 0o644); err != nil {
+		return err
+	}
+
+	script := filesystem.JoinPaths(destination, "run.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh"), scriptMode); err != nil {
+		return err
+	}
+
+	return os.Chmod(script, scriptMode)
 }
 
 func (g *countingGitService) counts() (int, int) {
@@ -83,6 +103,8 @@ func TestSourceScheduler_TickSharesUpdaterGitWorkBetweenStacks(t *testing.T) {
 
 	composeDir := filesystem.JoinPaths(t.TempDir(), "compose")
 	gitService := &countingGitService{}
+	gitService.setHead("abc123", 0o644)
+	wantHash := "abc123"
 
 	projectPath := func(id portainer.StackID) string {
 		return filesystem.JoinPaths(composeDir, strconv.Itoa(int(id)))
@@ -101,7 +123,7 @@ func TestSourceScheduler_TickSharesUpdaterGitWorkBetweenStacks(t *testing.T) {
 			updated, hash, err := update.UpdateGitObject(ctx, gitService, "stack:"+strconv.Itoa(int(id)), gitConfig, false, projectPath(id))
 			require.NoError(t, err)
 			require.True(t, updated)
-			require.Equal(t, "abc123", hash)
+			require.Equal(t, wantHash, hash)
 
 			return nil
 		},
@@ -125,11 +147,21 @@ func TestSourceScheduler_TickSharesUpdaterGitWorkBetweenStacks(t *testing.T) {
 		require.NotContains(t, e.Name(), ".gitops-clone-")
 	}
 
-	// The next poll looks the commit up again rather than reusing the previous poll's result.
+	// The next poll looks the commit up again rather than reusing the previous poll's result, and
+	// replaces the files in the populated stack folders, including mode changes.
+	gitService.setHead("def456", 0o755)
+	wantHash = "def456"
+
 	err = poller.tick(t.Context(), src.ID)
 	require.NoError(t, err)
 
 	commits, clones = gitService.counts()
 	require.Equal(t, 2, commits)
 	require.Equal(t, 2, clones)
+
+	for _, id := range []portainer.StackID{11, 22} {
+		info, err := os.Stat(filesystem.JoinPaths(projectPath(id), "run.sh"))
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+	}
 }
