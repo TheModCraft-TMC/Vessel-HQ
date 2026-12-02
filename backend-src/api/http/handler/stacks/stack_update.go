@@ -472,6 +472,10 @@ func stackDeploy(dataStore dataservices.DataStore, stackID portainer.StackID, st
 
 	deployErr := stackDeploymentConfig.Deploy(ctx)
 
+	if postDeploy != nil {
+		postDeploy(ctx, deployErr)
+	}
+
 	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		stack, err := tx.Stack().Read(stackID)
 		if err != nil {
@@ -487,10 +491,6 @@ func stackDeploy(dataStore dataservices.DataStore, stackID portainer.StackID, st
 			Str("context", "stackDeploy").
 			Msg("Failed to update stack status after async deployment")
 		return
-	}
-
-	if postDeploy != nil {
-		postDeploy(ctx, deployErr)
 	}
 }
 
