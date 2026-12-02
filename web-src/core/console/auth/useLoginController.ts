@@ -13,6 +13,7 @@ import {
   getPublicSettings,
   getReturnUrl,
   initializeAppState,
+  isSameDocumentUrl,
   isValidReturnUrl,
   notifyError,
   storeReturnUrl,
@@ -142,8 +143,7 @@ export function useLoginController() {
       }
 
       clearQueryCache(queryClient);
-      const restored =
-        !requestedLogout && (await initializeAuthentication());
+      const restored = !requestedLogout && (await initializeAuthentication());
       const user = restored ? getAuthenticatedUser() : undefined;
       if (user) {
         applyTheme(user.ThemeSettings.color);
@@ -221,7 +221,13 @@ export function useLoginController() {
 
     const returnUrl = getReturnUrl();
     cleanReturnUrl();
-    if (returnUrl && isValidReturnUrl(returnUrl)) {
+    // A return URL that differs from the login page only by its hash would
+    // not trigger a navigation and leave the login spinner up forever.
+    if (
+      returnUrl &&
+      isValidReturnUrl(returnUrl) &&
+      !isSameDocumentUrl(returnUrl)
+    ) {
       window.location.href = new URL(
         returnUrl,
         window.location.href

@@ -10,6 +10,7 @@ export {
   Icon,
   initializeAppState,
   Input,
+  isSameDocumentUrl,
   isValidReturnUrl,
   notifyError,
   storeReturnUrl,
