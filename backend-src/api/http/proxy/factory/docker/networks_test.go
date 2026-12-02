@@ -17,13 +17,14 @@ import (
 func TestFindSystemNetworkResourceControl(t *testing.T) {
 	t.Parallel()
 
-	f := func(name, driver string, wantSystem bool) {
+	f := func(name, driver string, ingress bool, wantSystem bool) {
 		t.Helper()
 
 		resourceControl := findSystemNetworkResourceControl(map[string]any{
 			networkObjectIdentifier: "networkid",
 			networkObjectName:       name,
 			networkObjectDriver:     driver,
+			networkObjectIngress:    ingress,
 		})
 		if !wantSystem {
 			require.Nil(t, resourceControl)
@@ -37,16 +38,22 @@ func TestFindSystemNetworkResourceControl(t *testing.T) {
 	}
 
 	// Docker's built-in networks are system networks
-	f("bridge", "bridge", true)
+	f("bridge", "bridge", false, true)
 
 	// the Windows "nat" network is a system network
-	f("nat", "nat", true)
+	f("nat", "nat", false, true)
 
 	// a user-made "nat" network on Linux is not a system network
-	f("nat", "bridge", false)
+	f("nat", "bridge", false, false)
+
+	// the swarm ingress network is a system network
+	f("ingress", "overlay", true, true)
+
+	// a user-made local "ingress" network is not a system network
+	f("ingress", "bridge", false, false)
 
 	// a user-made network is not a system network
-	f("mynet", "bridge", false)
+	f("mynet", "bridge", false, false)
 }
 
 func newNetworkJSONResponse(t *testing.T, body any) *http.Response {

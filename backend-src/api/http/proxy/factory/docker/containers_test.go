@@ -454,7 +454,6 @@ func TestDecorateContainerCreationOperation_NetworkResourceControl(t *testing.T)
 	f(ownedAndForeign, endpointsConfig("mynet", map[string]any{"networkid": "ownernetid"}), ownMynet, true)
 
 	// keys skipped by the name check are still user-defined to the daemon, so their NetworkID is authorized
-	f(ownedAndForeign, endpointsConfig("ingress", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
 	f(ownedAndForeign, endpointsConfig("service:x", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
 
 	windowsNAT := network.Inspect{Network: network.Network{ID: "windowsnatid", Name: "nat", Driver: "nat"}}
@@ -494,4 +493,25 @@ func TestDecorateContainerCreationOperation_NetworkResourceControl(t *testing.T)
 		})
 		require.NoError(t, err)
 	}, true)
+
+	swarmIngress := network.Inspect{Network: network.Network{ID: "swarmingressid", Name: "ingress", Driver: "overlay", Ingress: true}}
+	withSwarmIngress := RoutesDefinition{
+		{http.MethodGet, "/networks/ingress"}:        swarmIngress,
+		{http.MethodGet, "/networks/swarmingressid"}: swarmIngress,
+	}
+	maps.Copy(withSwarmIngress, ownedAndForeign)
+
+	// a NetworkID under the swarm "ingress" key is still authorized
+	f(withSwarmIngress, endpointsConfig("ingress", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
+
+	userIngress := network.Inspect{Network: network.Network{ID: "useringressid", Name: "ingress", Driver: "bridge"}}
+	withUserIngress := RoutesDefinition{
+		{http.MethodGet, "/networks/ingress"}:       userIngress,
+		{http.MethodGet, "/networks/useringressid"}: userIngress,
+	}
+
+	// a user-made local "ingress" network without a resource control is forbidden
+	f(withUserIngress, map[string]any{
+		"HostConfig": map[string]any{"NetworkMode": "ingress"},
+	}, nil, true)
 }

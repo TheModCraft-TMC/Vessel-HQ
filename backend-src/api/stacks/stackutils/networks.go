@@ -23,7 +23,12 @@ const networkModeDefault = "default"
 var ErrNetworkAccessForbidden = errors.New("forbidden to join this network")
 
 // builtInNetworkNames are the networks the Docker engine creates itself.
-var builtInNetworkNames = []string{"bridge", "host", "ingress", "none"}
+var builtInNetworkNames = []string{"bridge", "host", "none"}
+
+// swarmIngressNetworkName is the default swarm routing-mesh network. Outside swarm
+// mode any user can create a local network with this name, so it is only a system
+// network when the engine reports it as the ingress network.
+const swarmIngressNetworkName = "ingress"
 
 // windowsNATNetworkName is the default network of Windows engines. On Linux any
 // user can create a network with this name, so it is only a system network when
@@ -31,9 +36,12 @@ var builtInNetworkNames = []string{"bridge", "host", "ingress", "none"}
 const windowsNATNetworkName = "nat"
 
 // IsSystemNetwork reports whether a network was created by the Docker engine.
-func IsSystemNetwork(name, driver string) bool {
-	if name == windowsNATNetworkName {
+func IsSystemNetwork(name, driver string, ingress bool) bool {
+	switch name {
+	case windowsNATNetworkName:
 		return driver == windowsNATNetworkName
+	case swarmIngressNetworkName:
+		return ingress
 	}
 
 	return slices.Contains(builtInNetworkNames, name)
@@ -115,7 +123,7 @@ func (access *NetworkAccess) canAccess(inspect network.Inspect) bool {
 		resourceControl = authorization.GetResourceControlByResourceIDAndType(ResourceControlID(access.EndpointID, stackName), portainer.StackResourceControl, access.ResourceControls)
 	}
 
-	if resourceControl == nil && IsSystemNetwork(inspect.Name, inspect.Driver) {
+	if resourceControl == nil && IsSystemNetwork(inspect.Name, inspect.Driver, inspect.Ingress) {
 		return true
 	}
 

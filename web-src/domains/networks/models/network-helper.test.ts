@@ -19,6 +19,19 @@ describe('isSystemNetwork', () => {
     expect(isSystemNetwork({ Name: 'nat', Driver: 'bridge' })).toBe(false);
   });
 
+  it('treats the swarm ingress network as a system network', () => {
+    expect(
+      isSystemNetwork({ Name: 'ingress', Driver: 'overlay', Ingress: true })
+    ).toBe(true);
+  });
+
+  it('does not treat a user-made local ingress network as a system network', () => {
+    expect(isSystemNetwork({ Name: 'ingress', Driver: 'bridge' })).toBe(false);
+    expect(
+      isSystemNetwork({ Name: 'ingress', Driver: 'overlay', Ingress: false })
+    ).toBe(false);
+  });
+
   it('does not treat a user-made network as a system network', () => {
     expect(isSystemNetwork({ Name: 'mynet', Driver: 'nat' })).toBe(false);
   });

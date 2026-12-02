@@ -23,6 +23,7 @@ const (
 	networkObjectIdentifier = "Id"
 	networkObjectName       = "Name"
 	networkObjectDriver     = "Driver"
+	networkObjectIngress    = "Ingress"
 )
 
 func (transport *Transport) authorizeReferencedNetworks(userID portainer.UserID, networkNames []string, getClient func() (*client.Client, error)) error {
@@ -161,8 +162,9 @@ func findSystemNetworkResourceControl(networkObject map[string]any) *portainer.R
 	networkID := networkObject[networkObjectIdentifier].(string)
 	networkName := networkObject[networkObjectName].(string)
 	networkDriver, _ := networkObject[networkObjectDriver].(string)
+	networkIngress, _ := networkObject[networkObjectIngress].(bool)
 
-	if stackutils.IsSystemNetwork(networkName, networkDriver) {
+	if stackutils.IsSystemNetwork(networkName, networkDriver, networkIngress) {
 		return authorization.NewSystemResourceControl(networkID, portainer.NetworkResourceControl)
 	}
 
