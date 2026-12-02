@@ -2485,3 +2485,121 @@ services:
       - MODE=plain
 `, "", "")
 }
+
+func TestValidateStackFiles_SwarmRejectsMultipleDocuments(t *testing.T) {
+	t.Parallel()
+
+	dockerClient, access := newNetworkTestFixtures(t)
+
+	// compose-go merges both documents and checks ownnet; docker/cli reads only the
+	// first document and joins othernet
+	const content = `
+services:
+  web:
+    image: alpine
+    networks: [othernet]
+networks:
+  othernet:
+    external: true
+---
+networks:
+  othernet:
+    name: ownnet
+`
+
+	for stackType, wantErr := range map[portainer.StackType]string{
+		portainer.DockerComposeStack: "",
+		portainer.DockerSwarmStack:   "multiple YAML documents are not supported",
+	} {
+		stack, fileService := newMultiFileStack(t, stackType, content, "# nothing to override\n")
+
+		err := ValidateStackFiles(t.Context(), stack, &portainer.EndpointSecuritySettings{}, fileService, dockerClient, access)
+		if wantErr == "" {
+			require.NoError(t, err, "stack type %d", stackType)
+
+			continue
+		}
+
+		require.ErrorContains(t, err, wantErr, "stack type %d", stackType)
+	}
+
+	// a single document with a leading document marker is valid
+	stack, fileService := newMultiFileStack(t, portainer.DockerSwarmStack, "---\nservices:\n  web:\n    image: alpine\n", "# nothing to override\n")
+	err := ValidateStackFiles(t.Context(), stack, &portainer.EndpointSecuritySettings{}, fileService, dockerClient, access)
+	require.NoError(t, err)
+}
+
+// Not parallel: it sets process environment variables.
+func TestValidateStackFiles_SwarmUsesDeployerEnvironment(t *testing.T) {
+	t.Setenv("PROCESS_PRIV", "false")
+	t.Setenv("PORTAINER_TEST_PRIV", "false")
+
+	f := func(stackType portainer.StackType, content string, stackEnv []portainer.Pair, wantErr string) {
+		t.Helper()
+
+		stack, fileService := newMultiFileStack(t, stackType, content, "# nothing to override\n")
+		stack.Env = stackEnv
+
+		err := os.WriteFile(filesystem.JoinPaths(stack.ProjectPath, ".env"), []byte("DOTENV_PRIV=false\n"), 0o600)
+		require.NoError(t, err)
+
+		err = ValidateStackFiles(t.Context(), stack, &portainer.EndpointSecuritySettings{}, fileService, nil, unrestrictedNetworks)
+		if wantErr == "" {
+			require.NoError(t, err)
+
+			return
+		}
+
+		require.ErrorContains(t, err, wantErr)
+	}
+
+	privileged := func(variable string) string {
+		return "services:\n  web:\n    image: alpine\n    privileged: ${" + variable + ":-true}\n"
+	}
+
+	// Swarm does not read the .env file
+	f(portainer.DockerComposeStack, privileged("DOTENV_PRIV"), nil, "")
+	f(portainer.DockerSwarmStack, privileged("DOTENV_PRIV"), nil, "privileged mode disabled")
+
+	// Swarm does not read process variables
+	f(portainer.DockerComposeStack, privileged("PROCESS_PRIV"), nil, "")
+	f(portainer.DockerSwarmStack, privileged("PROCESS_PRIV"), nil, "privileged mode disabled")
+
+	// a stack variable overrides the .env file for Compose, and is the only source for Swarm
+	f(portainer.DockerComposeStack, privileged("DOTENV_PRIV"), []portainer.Pair{{Name: "DOTENV_PRIV", Value: "true"}}, "privileged mode disabled")
+	f(portainer.DockerSwarmStack, privileged("SWARM_PRIV"), []portainer.Pair{{Name: "SWARM_PRIV", Value: "false"}}, "")
+
+	// Swarm reads PORTAINER_ prefixed process variables
+	f(portainer.DockerSwarmStack, privileged("PORTAINER_TEST_PRIV"), nil, "")
+}
+
+// Not parallel: it turns on the process-wide SSRF policy.
+func TestValidateComposeURLs_SwarmRejectsMultipleDocumentsAndUsesDeployerEnvironment(t *testing.T) {
+	configureSSRF(t, portainer.SSRFModeEnforce, []string{"example.com"})
+	t.Setenv("PROCESS_REGISTRY", "example.com")
+
+	f := func(stackType portainer.StackType, content, wantErr string) {
+		t.Helper()
+
+		stack, fileService := newMultiFileStack(t, stackType, content, "# nothing to override\n")
+
+		err := ValidateComposeURLs(t.Context(), stack, fileService)
+		if wantErr == "" {
+			require.NoError(t, err)
+
+			return
+		}
+
+		require.ErrorContains(t, err, wantErr)
+	}
+
+	// docker/cli reads only the first document and pulls from the blocked registry
+	const multiDocument = "services:\n  web:\n    image: 169.254.169.254/image:latest\n---\nservices:\n  web:\n    image: nginx\n"
+	f(portainer.DockerComposeStack, multiDocument, "")
+	f(portainer.DockerSwarmStack, multiDocument, "multiple YAML documents are not supported")
+
+	// Swarm does not read process variables, so the default registry is used
+	const registryFromEnv = "services:\n  web:\n    image: ${PROCESS_REGISTRY:-169.254.169.254}/image:latest\n"
+	f(portainer.DockerComposeStack, registryFromEnv, "")
+	f(portainer.DockerSwarmStack, registryFromEnv, "SSRF policy")
+}

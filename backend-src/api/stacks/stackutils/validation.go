@@ -126,7 +126,7 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 	eachFileOptions := append(slices.Clone(loadOptions), skipConsistencyCheck)
 
 	for _, configFile := range configFiles {
-		if err := checkNoMergeTags(configFile.Content); err != nil {
+		if err := checkSwarmFileYAML(configFile.Content); err != nil {
 			return err
 		}
 
@@ -156,13 +156,15 @@ func skipConsistencyCheck(o *composeloader.Options) {
 	o.SkipConsistencyCheck = true
 }
 
-// checkNoMergeTags rejects the compose-go `!reset` and `!override` tags. The
-// docker/cli loader used for Swarm ignores them and keeps the tagged value, so
-// compose-go would validate a different stack than the one Swarm deploys.
-func checkNoMergeTags(content []byte) error {
+// checkSwarmFileYAML rejects YAML that compose-go and the docker/cli loader used
+// for Swarm read differently, so compose-go would validate a different stack than
+// the one Swarm deploys: the `!reset` and `!override` tags, which docker/cli
+// ignores while keeping the tagged value, and more than one YAML document, of
+// which docker/cli reads only the first while compose-go merges them all.
+func checkSwarmFileYAML(content []byte) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(content))
 
-	for {
+	for documents := 0; ; documents++ {
 		var document yaml.Node
 		if err := decoder.Decode(&document); err != nil {
 			if errors.Is(err, io.EOF) {
@@ -170,6 +172,10 @@ func checkNoMergeTags(content []byte) error {
 			}
 
 			return err
+		}
+
+		if documents > 0 {
+			return fmt.Errorf("line %d: multiple YAML documents are not supported in Swarm stack files", document.Line)
 		}
 
 		if err := checkNodeMergeTags(&document); err != nil {
@@ -491,7 +497,7 @@ func ValidateComposeURLs(ctx context.Context, stack *portainer.Stack, fileServic
 		return nil
 	}
 
-	env, err := BuildEnvMap(stack)
+	env, err := buildValidationEnv(stack)
 	if err != nil {
 		return errors.Wrap(err, "failed to build stack environment variables")
 	}
@@ -518,7 +524,7 @@ func ValidateComposeURLs(ctx context.Context, stack *portainer.Stack, fileServic
 	}
 
 	for _, content := range contents {
-		if err := checkNoMergeTags(content); err != nil {
+		if err := checkSwarmFileYAML(content); err != nil {
 			return errors.Wrap(err, "stack file cannot be checked against the SSRF policy")
 		}
 
@@ -607,7 +613,7 @@ func extractImageRegistry(imageRef string) string {
 }
 
 func ValidateStackFiles(ctx context.Context, stack *portainer.Stack, securitySettings *portainer.EndpointSecuritySettings, fileService portainer.FileService, dockerClient *dockerclient.Client, networkAccess *NetworkAccess) error {
-	env, err := BuildEnvMap(stack)
+	env, err := buildValidationEnv(stack)
 	if err != nil {
 		return errors.Wrap(err, "failed to build stack environment variables")
 	}
