@@ -302,19 +302,17 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 	return response.JSON(w, resp)
 }
 
-var errGitPasswordRequired = errors.New("a repository password is required when the repository URL or TLS verification setting changes")
-
 // gitPasswordForUpdate returns the password to use for an updated Git configuration. An empty
-// password keeps the stored one only when the repository URL and TLS verification setting are
-// unchanged, so stored credentials are never sent to a different repository or over a weaker
-// connection.
+// password keeps the stored one only when the repository URL is unchanged and TLS verification is
+// not newly disabled, so stored credentials are never sent to a different repository or over a
+// weaker connection.
 func gitPasswordForUpdate(previous, updated *gittypes.RepoConfig, password string) (string, error) {
 	if password != "" || previous.Authentication == nil || previous.Authentication.Password == "" {
 		return password, nil
 	}
 
-	if previous.URL != updated.URL || previous.TLSSkipVerify != updated.TLSSkipVerify {
-		return "", errGitPasswordRequired
+	if !gittypes.CredentialsReusable(previous.URL, previous.TLSSkipVerify, updated.URL, updated.TLSSkipVerify) {
+		return "", gittypes.ErrPasswordRequired
 	}
 
 	return previous.Authentication.Password, nil

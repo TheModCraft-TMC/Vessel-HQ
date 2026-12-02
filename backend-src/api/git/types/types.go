@@ -12,6 +12,7 @@ var (
 	ErrIncorrectRepositoryURL = errors.New("git repository could not be found, please ensure that the URL is correct")
 	ErrAuthenticationFailure  = errors.New("authentication failed, please ensure that the git credentials are correct")
 	ErrSymlinkDetected        = errors.New("repository contains a symlink, which is not allowed for security reasons")
+	ErrPasswordRequired       = errors.New("a repository password is required when the repository URL changes or TLS verification is disabled")
 )
 
 type GitCredentialAuthType int
@@ -108,6 +109,12 @@ func SameRepository(a, b string) bool {
 	}
 
 	return normalizedA == normalizedB
+}
+
+// CredentialsReusable reports whether a password stored for storedURL may be sent with the given
+// settings: the URL must be exactly the stored one and TLS verification must not be newly disabled.
+func CredentialsReusable(storedURL string, storedTLSSkipVerify bool, url string, tlsSkipVerify bool) bool {
+	return url == storedURL && (storedTLSSkipVerify || !tlsSkipVerify)
 }
 
 // SanitizeURL strips any userinfo (username/password) embedded in rawURL,

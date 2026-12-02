@@ -34,3 +34,16 @@ func TestSameRepository(t *testing.T) {
 	require.False(t, SameRepository("https://example.com/org/repo", "http://example.com/org/repo"))
 	require.False(t, SameRepository("https://example.com/org/repo", "://bad"))
 }
+
+func TestCredentialsReusable(t *testing.T) {
+	t.Parallel()
+
+	const stored = "https://example.com/org/repo"
+
+	require.True(t, CredentialsReusable(stored, false, stored, false))
+	require.True(t, CredentialsReusable(stored, true, stored, true))
+	require.True(t, CredentialsReusable(stored, true, stored, false))
+	require.False(t, CredentialsReusable(stored, false, stored, true))
+	require.False(t, CredentialsReusable(stored, false, stored+"/", false))
+	require.False(t, CredentialsReusable(stored, false, "https://other.example.com/org/repo", false))
+}

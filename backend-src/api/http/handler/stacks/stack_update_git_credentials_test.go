@@ -54,13 +54,14 @@ func (g *recordingGitService) recordedCalls() []gitCredentialCall {
 	return append([]gitCredentialCall(nil), g.calls...)
 }
 
-func createAuthenticatedGitWorkflow(t *testing.T, store *datastore.Store, stackID portainer.StackID, path string) *portainer.Workflow {
+func createAuthenticatedGitWorkflow(t *testing.T, store *datastore.Store, stackID portainer.StackID, path string, tlsSkipVerify bool) *portainer.Workflow {
 	t.Helper()
 
 	src := &portainer.Source{
 		Type: portainer.SourceTypeGit,
 		Git: &gittypes.GitSource{
-			URL: storedGitRepoURL,
+			URL:           storedGitRepoURL,
+			TLSSkipVerify: tlsSkipVerify,
 			Authentication: &gittypes.GitAuthentication{
 				Username: storedGitUsername,
 				Password: storedGitPassword,
@@ -88,6 +89,7 @@ func TestStackUpdateGit_StoredPasswordReuse(t *testing.T) {
 	tests := []struct {
 		name         string
 		url          string
+		storedTLS    bool
 		tls          bool
 		password     string
 		wantStatus   int
@@ -99,6 +101,8 @@ func TestStackUpdateGit_StoredPasswordReuse(t *testing.T) {
 		{name: "equivalent repository URL sends the stored password to the stored URL", url: storedGitRepoURL + "/", wantStatus: http.StatusOK, wantURL: storedGitEffectiveURL, wantPassword: storedGitPassword},
 		{name: "changed repository URL requires a new password", url: "https://attacker.example.com/stack.git", wantStatus: http.StatusBadRequest},
 		{name: "disabled TLS verification requires a new password", url: storedGitRepoURL, tls: true, wantStatus: http.StatusBadRequest},
+		{name: "enabled TLS verification reuses stored password", url: storedGitRepoURL, storedTLS: true, wantStatus: http.StatusOK, wantURL: storedGitEffectiveURL, wantPassword: storedGitPassword},
+		{name: "kept disabled TLS verification reuses stored password", url: storedGitRepoURL, storedTLS: true, tls: true, wantStatus: http.StatusOK, wantURL: storedGitEffectiveURL, wantPassword: storedGitPassword},
 		{name: "changed repository URL uses the provided password", url: "https://other.example.com/stack.git", password: "new-secret", wantStatus: http.StatusOK, wantURL: "https://other.example.com/stack.git", wantPassword: "new-secret"},
 	}
 
@@ -107,7 +111,7 @@ func TestStackUpdateGit_StoredPasswordReuse(t *testing.T) {
 			t.Parallel()
 
 			handler, store, stack, endpoint, user := setupStackUpdateGitRelativePathTest(t)
-			stack.WorkflowID = createAuthenticatedGitWorkflow(t, store, stack.ID, "docker-compose.yml").ID
+			stack.WorkflowID = createAuthenticatedGitWorkflow(t, store, stack.ID, "docker-compose.yml", tc.storedTLS).ID
 			require.NoError(t, store.Stack().Update(stack.ID, stack))
 
 			gitService := &recordingGitService{}
@@ -146,11 +150,13 @@ func TestStackUpdateKubernetesGit_StoredPasswordReuse(t *testing.T) {
 
 	tests := []struct {
 		name       string
+		storedTLS  bool
 		tls        bool
 		wantStatus int
 	}{
 		{name: "unchanged TLS setting reuses stored password", wantStatus: http.StatusOK},
 		{name: "disabled TLS verification requires a new password", tls: true, wantStatus: http.StatusBadRequest},
+		{name: "enabled TLS verification reuses stored password", storedTLS: true, wantStatus: http.StatusOK},
 	}
 
 	for _, tc := range tests {
@@ -161,7 +167,7 @@ func TestStackUpdateKubernetesGit_StoredPasswordReuse(t *testing.T) {
 			store, ok := handler.DataStore.(*datastore.Store)
 			require.True(t, ok)
 
-			stack.WorkflowID = createAuthenticatedGitWorkflow(t, store, stack.ID, stack.EntryPoint).ID
+			stack.WorkflowID = createAuthenticatedGitWorkflow(t, store, stack.ID, stack.EntryPoint, tc.storedTLS).ID
 			require.NoError(t, store.Stack().Update(stack.ID, stack))
 
 			gitService := &recordingGitService{}
