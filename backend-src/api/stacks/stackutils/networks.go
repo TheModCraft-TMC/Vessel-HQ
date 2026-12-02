@@ -22,7 +22,30 @@ const networkModeDefault = "default"
 
 var ErrNetworkAccessForbidden = errors.New("forbidden to join this network")
 
-var SystemNetworkNames = []string{"bridge", "host", "ingress", "nat", "none"}
+// builtInNetworkNames are the networks the Docker engine creates itself.
+var builtInNetworkNames = []string{"bridge", "host", "none"}
+
+// swarmIngressNetworkName is the default swarm routing-mesh network. Outside swarm
+// mode any user can create a local network with this name, so it is only a system
+// network when the engine reports it as the ingress network.
+const swarmIngressNetworkName = "ingress"
+
+// windowsNATNetworkName is the default network of Windows engines. On Linux any
+// user can create a network with this name, so it is only a system network when
+// it uses the Windows nat driver.
+const windowsNATNetworkName = "nat"
+
+// IsSystemNetwork reports whether a network was created by the Docker engine.
+func IsSystemNetwork(name, driver string, ingress bool) bool {
+	switch name {
+	case windowsNATNetworkName:
+		return driver == windowsNATNetworkName
+	case swarmIngressNetworkName:
+		return ingress
+	}
+
+	return slices.Contains(builtInNetworkNames, name)
+}
 
 type NetworkAccess struct {
 	EndpointID       portainer.EndpointID
@@ -56,7 +79,7 @@ func needsNetworkAuthorization(name string) bool {
 		name != networkModeDefault &&
 		!strings.HasPrefix(name, "container:") &&
 		!strings.HasPrefix(name, "service:") &&
-		!slices.Contains(SystemNetworkNames, name)
+		!slices.Contains(builtInNetworkNames, name)
 }
 
 func ReferencedNetworkNames(candidates []string) []string {
@@ -91,13 +114,17 @@ func (access *NetworkAccess) AuthorizeNetworks(ctx context.Context, dockerClient
 }
 
 func (access *NetworkAccess) canAccess(inspect network.Inspect) bool {
-	if access.Unrestricted || slices.Contains(SystemNetworkNames, inspect.Name) {
+	if access.Unrestricted {
 		return true
 	}
 
 	resourceControl := authorization.GetResourceControlByResourceIDAndType(inspect.ID, portainer.NetworkResourceControl, access.ResourceControls)
 	if stackName := cmp.Or(inspect.Labels[consts.SwarmStackNameLabel], inspect.Labels[consts.ComposeStackNameLabel]); resourceControl == nil && stackName != "" {
 		resourceControl = authorization.GetResourceControlByResourceIDAndType(ResourceControlID(access.EndpointID, stackName), portainer.StackResourceControl, access.ResourceControls)
+	}
+
+	if resourceControl == nil && IsSystemNetwork(inspect.Name, inspect.Driver, inspect.Ingress) {
+		return true
 	}
 
 	return authorization.UserCanAccessResource(access.UserID, access.UserTeamIDs, resourceControl)

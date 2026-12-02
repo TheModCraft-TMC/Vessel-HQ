@@ -150,19 +150,7 @@ func (transport *Transport) applyAccessControlOnResource(parameters *resourceOpe
 		return nil
 	}
 
-	if parameters.resourceType == portainer.NetworkResourceControl {
-		systemResourceControl := findSystemNetworkResourceControl(responseObject)
-		if systemResourceControl != nil {
-			responseObject = decorateObject(responseObject, systemResourceControl)
-
-			return utils.RewriteResponse(response, responseObject, http.StatusOK)
-		}
-	}
-
-	resourceIdentifier := responseObject[parameters.resourceIdentifierAttribute].(string)
-	resourceLabelsObject := parameters.labelsObjectSelector(responseObject)
-
-	resourceControl, err := transport.findResourceControl(resourceIdentifier, parameters.resourceType, resourceLabelsObject, executor.operationContext.resourceControls)
+	resourceControl, err := transport.findResourceObjectControl(parameters, responseObject, executor.operationContext.resourceControls)
 	if err != nil {
 		return err
 	}
@@ -202,20 +190,7 @@ func (transport *Transport) decorateResourceList(parameters *resourceOperationPa
 			continue
 		}
 
-		if parameters.resourceType == portainer.NetworkResourceControl {
-			systemResourceControl := findSystemNetworkResourceControl(resourceObject)
-			if systemResourceControl != nil {
-				resourceObject = decorateObject(resourceObject, systemResourceControl)
-				decoratedResourceData = append(decoratedResourceData, resourceObject)
-
-				continue
-			}
-		}
-
-		resourceIdentifier := resourceObject[parameters.resourceIdentifierAttribute].(string)
-		resourceLabelsObject := parameters.labelsObjectSelector(resourceObject)
-
-		resourceControl, err := transport.findResourceControl(resourceIdentifier, parameters.resourceType, resourceLabelsObject, resourceControls)
+		resourceControl, err := transport.findResourceObjectControl(parameters, resourceObject, resourceControls)
 		if err != nil {
 			return nil, err
 		}
@@ -243,20 +218,7 @@ func (transport *Transport) filterResourceList(parameters *resourceOperationPara
 			continue
 		}
 
-		resourceIdentifier := resourceObject[parameters.resourceIdentifierAttribute].(string)
-		resourceLabelsObject := parameters.labelsObjectSelector(resourceObject)
-
-		if parameters.resourceType == portainer.NetworkResourceControl {
-			systemResourceControl := findSystemNetworkResourceControl(resourceObject)
-			if systemResourceControl != nil {
-				resourceObject = decorateObject(resourceObject, systemResourceControl)
-				filteredResourceData = append(filteredResourceData, resourceObject)
-
-				continue
-			}
-		}
-
-		resourceControl, err := transport.findResourceControl(resourceIdentifier, parameters.resourceType, resourceLabelsObject, context.resourceControls)
+		resourceControl, err := transport.findResourceObjectControl(parameters, resourceObject, context.resourceControls)
 		if err != nil {
 			return nil, err
 		}
@@ -276,6 +238,24 @@ func (transport *Transport) filterResourceList(parameters *resourceOperationPara
 	}
 
 	return filteredResourceData, nil
+}
+
+// findResourceObjectControl returns the stored or inherited resource control of a
+// resource object. System networks without one get a system resource control.
+func (transport *Transport) findResourceObjectControl(parameters *resourceOperationParameters, resourceObject map[string]any, resourceControls []portainer.ResourceControl) (*portainer.ResourceControl, error) {
+	resourceIdentifier := resourceObject[parameters.resourceIdentifierAttribute].(string)
+	resourceLabelsObject := parameters.labelsObjectSelector(resourceObject)
+
+	resourceControl, err := transport.findResourceControl(resourceIdentifier, parameters.resourceType, resourceLabelsObject, resourceControls)
+	if err != nil || resourceControl != nil {
+		return resourceControl, err
+	}
+
+	if parameters.resourceType == portainer.NetworkResourceControl {
+		return findSystemNetworkResourceControl(resourceObject), nil
+	}
+
+	return nil, nil
 }
 
 func (transport *Transport) findResourceControl(resourceIdentifier string, resourceType portainer.ResourceControlType, resourceLabelsObject map[string]any, resourceControls []portainer.ResourceControl) (*portainer.ResourceControl, error) {

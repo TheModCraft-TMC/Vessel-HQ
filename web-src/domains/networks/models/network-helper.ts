@@ -1,9 +1,30 @@
-import type { IPConfig } from './network';
+import type { DockerNetwork, IPConfig } from './network';
 
-const systemNetworks = ['host', 'bridge', 'ingress', 'nat', 'none'];
+const builtInNetworkNames = ['host', 'bridge', 'none'];
 
-export function isSystemNetwork(networkName: string) {
-  return systemNetworks.includes(networkName);
+// The default swarm routing-mesh network. Outside swarm mode any user can
+// create a local network with this name, so it is only a system network when
+// the engine reports it as the ingress network.
+const swarmIngressNetworkName = 'ingress';
+
+// The default network of Windows engines. On Linux any user can create a
+// network with this name, so it is only a system network with the nat driver.
+const windowsNatNetworkName = 'nat';
+
+export function isSystemNetwork({
+  Name,
+  Driver,
+  Ingress,
+}: Pick<DockerNetwork, 'Name' | 'Driver' | 'Ingress'>) {
+  if (Name === windowsNatNetworkName) {
+    return Driver === windowsNatNetworkName;
+  }
+
+  if (Name === swarmIngressNetworkName) {
+    return Ingress === true;
+  }
+
+  return builtInNetworkNames.includes(Name);
 }
 
 export function getIPv4Configs(configs: IPConfig[] = []) {

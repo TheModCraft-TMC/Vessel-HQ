@@ -170,8 +170,125 @@ func TestReferencedNetworkNames(t *testing.T) {
 	f([]string{"", "default"}, nil)
 
 	// Docker's built-in networks need no authorization
-	f([]string{"bridge", "host", "none", "nat", "ingress"}, nil)
+	f([]string{"bridge", "host", "none"}, nil)
+
+	// "nat" is only built in on Windows, so it is inspected like any other network
+	f([]string{"nat"}, []string{"nat"})
+
+	// "ingress" is only built in on swarm engines, so it is inspected like any other network
+	f([]string{"ingress"}, []string{"ingress"})
 
 	// another container's or compose service's network namespace is not a network
 	f([]string{"container:abc123", "service:db"}, nil)
+}
+
+func TestNetworkAccess_AuthorizeNetworks_NAT(t *testing.T) {
+	t.Parallel()
+
+	userNAT := network.Inspect{Network: network.Network{ID: "usernatid", Name: "nat", Driver: "bridge"}}
+	windowsNAT := network.Inspect{Network: network.Network{ID: "windowsnatid", Name: "nat", Driver: "nat"}}
+
+	f := func(nat network.Inspect, resourceControls []portainer.ResourceControl, wantForbidden bool) {
+		t.Helper()
+
+		access := &NetworkAccess{
+			EndpointID:       networkTestEndpointID,
+			UserID:           networkTestUserID,
+			ResourceControls: resourceControls,
+		}
+
+		err := access.AuthorizeNetworks(t.Context(), newNetworkInspectClient(t, nat), ReferencedNetworkNames([]string{"nat"}), false)
+		if wantForbidden {
+			require.ErrorIs(t, err, ErrNetworkAccessForbidden)
+
+			return
+		}
+
+		require.NoError(t, err)
+	}
+
+	// a user-made "nat" network on Linux without a resource control is forbidden
+	f(userNAT, nil, true)
+
+	// a user-made "nat" network on Linux owned by another user is forbidden
+	f(userNAT, []portainer.ResourceControl{
+		*authorization.NewPrivateResourceControl("usernatid", portainer.NetworkResourceControl, networkTestOtherID),
+	}, true)
+
+	// a user-made "nat" network on Linux owned by the user is allowed
+	f(userNAT, []portainer.ResourceControl{
+		*authorization.NewPrivateResourceControl("usernatid", portainer.NetworkResourceControl, networkTestUserID),
+	}, false)
+
+	// the built-in Windows "nat" network is allowed
+	f(windowsNAT, nil, false)
+
+	// an explicit resource control on the Windows "nat" network is honored
+	f(windowsNAT, []portainer.ResourceControl{
+		*authorization.NewPrivateResourceControl("windowsnatid", portainer.NetworkResourceControl, networkTestOtherID),
+	}, true)
+}
+
+func TestIsSystemNetwork(t *testing.T) {
+	t.Parallel()
+
+	f := func(name, driver string, ingress bool, want bool) {
+		t.Helper()
+
+		require.Equal(t, want, IsSystemNetwork(name, driver, ingress))
+	}
+
+	f("bridge", "bridge", false, true)
+	f("host", "host", false, true)
+	f("none", "null", false, true)
+	f("ingress", "overlay", true, true)
+	f("ingress", "overlay", false, false)
+	f("ingress", "bridge", false, false)
+	f("nat", "nat", false, true)
+	f("nat", "bridge", false, false)
+	f("nat", "", false, false)
+	f("mynet", "nat", false, false)
+	f("mynet", "overlay", true, false)
+}
+
+func TestNetworkAccess_AuthorizeNetworks_Ingress(t *testing.T) {
+	t.Parallel()
+
+	userIngress := network.Inspect{Network: network.Network{ID: "useringressid", Name: "ingress", Driver: "bridge"}}
+	swarmIngress := network.Inspect{Network: network.Network{ID: "swarmingressid", Name: "ingress", Driver: "overlay", Ingress: true}}
+
+	f := func(ingress network.Inspect, resourceControls []portainer.ResourceControl, wantForbidden bool) {
+		t.Helper()
+
+		access := &NetworkAccess{
+			EndpointID:       networkTestEndpointID,
+			UserID:           networkTestUserID,
+			ResourceControls: resourceControls,
+		}
+
+		err := access.AuthorizeNetworks(t.Context(), newNetworkInspectClient(t, ingress), ReferencedNetworkNames([]string{"ingress"}), false)
+		if wantForbidden {
+			require.ErrorIs(t, err, ErrNetworkAccessForbidden)
+
+			return
+		}
+
+		require.NoError(t, err)
+	}
+
+	// a user-made local "ingress" network without a resource control is forbidden
+	f(userIngress, nil, true)
+
+	// a user-made local "ingress" network owned by another user is forbidden
+	f(userIngress, []portainer.ResourceControl{
+		*authorization.NewPrivateResourceControl("useringressid", portainer.NetworkResourceControl, networkTestOtherID),
+	}, true)
+
+	// a user-made local "ingress" network owned by the user is allowed
+	f(userIngress, []portainer.ResourceControl{
+		*authorization.NewPrivateResourceControl("useringressid", portainer.NetworkResourceControl, networkTestUserID),
+	}, false)
+
+	// the swarm ingress network is allowed
+	f(swarmIngress, nil, false)
 }

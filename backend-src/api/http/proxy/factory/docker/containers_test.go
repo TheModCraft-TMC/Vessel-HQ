@@ -454,7 +454,64 @@ func TestDecorateContainerCreationOperation_NetworkResourceControl(t *testing.T)
 	f(ownedAndForeign, endpointsConfig("mynet", map[string]any{"networkid": "ownernetid"}), ownMynet, true)
 
 	// keys skipped by the name check are still user-defined to the daemon, so their NetworkID is authorized
-	f(ownedAndForeign, endpointsConfig("ingress", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
-	f(ownedAndForeign, endpointsConfig("nat", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
 	f(ownedAndForeign, endpointsConfig("service:x", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
+
+	windowsNAT := network.Inspect{Network: network.Network{ID: "windowsnatid", Name: "nat", Driver: "nat"}}
+	withWindowsNAT := RoutesDefinition{
+		{http.MethodGet, "/networks/nat"}:          windowsNAT,
+		{http.MethodGet, "/networks/windowsnatid"}: windowsNAT,
+	}
+	maps.Copy(withWindowsNAT, ownedAndForeign)
+
+	// joining the built-in Windows "nat" network needs no resource control
+	f(withWindowsNAT, map[string]any{
+		"HostConfig": map[string]any{"NetworkMode": "nat"},
+	}, nil, false)
+
+	// a NetworkID under the Windows "nat" key is still authorized
+	f(withWindowsNAT, endpointsConfig("nat", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
+
+	userNAT := network.Inspect{Network: network.Network{ID: "usernatid", Name: "nat", Driver: "bridge"}}
+	withUserNAT := RoutesDefinition{
+		{http.MethodGet, "/networks/nat"}:       userNAT,
+		{http.MethodGet, "/networks/usernatid"}: userNAT,
+	}
+
+	// a user-made "nat" network on Linux without a resource control is forbidden
+	f(withUserNAT, map[string]any{
+		"HostConfig": map[string]any{"NetworkMode": "nat"},
+	}, nil, true)
+
+	// a user-made "nat" network on Linux owned by another user is forbidden
+	f(withUserNAT, map[string]any{
+		"HostConfig": map[string]any{"NetworkMode": "nat"},
+	}, func(t *testing.T, fx *containerCreationFixtures) {
+		t.Helper()
+
+		err := fx.ds.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			return tx.ResourceControl().Create(authorization.NewPrivateResourceControl("usernatid", portainer.NetworkResourceControl, fx.adminUser.ID))
+		})
+		require.NoError(t, err)
+	}, true)
+
+	swarmIngress := network.Inspect{Network: network.Network{ID: "swarmingressid", Name: "ingress", Driver: "overlay", Ingress: true}}
+	withSwarmIngress := RoutesDefinition{
+		{http.MethodGet, "/networks/ingress"}:        swarmIngress,
+		{http.MethodGet, "/networks/swarmingressid"}: swarmIngress,
+	}
+	maps.Copy(withSwarmIngress, ownedAndForeign)
+
+	// a NetworkID under the swarm "ingress" key is still authorized
+	f(withSwarmIngress, endpointsConfig("ingress", map[string]any{"NetworkID": "ownernetid"}), ownMynet, true)
+
+	userIngress := network.Inspect{Network: network.Network{ID: "useringressid", Name: "ingress", Driver: "bridge"}}
+	withUserIngress := RoutesDefinition{
+		{http.MethodGet, "/networks/ingress"}:       userIngress,
+		{http.MethodGet, "/networks/useringressid"}: userIngress,
+	}
+
+	// a user-made local "ingress" network without a resource control is forbidden
+	f(withUserIngress, map[string]any{
+		"HostConfig": map[string]any{"NetworkMode": "ingress"},
+	}, nil, true)
 }
