@@ -246,6 +246,13 @@ func redeployWhenChangedSecondStage(
 		if err := ValidateStackForUser(ctx, stack, endpoint, user, networkAccess, deployer, fileService); err != nil {
 			return err
 		}
+
+		if stack.Type == portainer.DockerComposeStack || stack.Type == portainer.DockerSwarmStack {
+			if err := stackutils.ValidateComposeURLs(ctx, stack, fileService); err != nil {
+				return err
+			}
+		}
+
 		switch stack.Type {
 		case portainer.DockerComposeStack:
 			if stackutils.IsRelativePathStack(stack) {
