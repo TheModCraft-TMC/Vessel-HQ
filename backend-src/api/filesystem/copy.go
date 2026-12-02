@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/portainer/portainer/api/logs"
@@ -77,21 +76,22 @@ func CopyDir(fromDir, toDir string, keepParent bool) error {
 
 func copyDir(fromDir, toDir string, keepParent bool, copyFn func(src, dst string) error) error {
 	cleanedSourcePath := filepath.Clean(fromDir)
-	parentDirectory := filepath.Dir(cleanedSourcePath)
+	base := cleanedSourcePath
+	if keepParent {
+		base = filepath.Dir(cleanedSourcePath)
+	}
+
 	err := filepath.Walk(cleanedSourcePath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
-		var destination string
-		if keepParent {
-			destination = JoinPaths(toDir, strings.TrimPrefix(path, parentDirectory))
-		} else {
-			destination = JoinPaths(toDir, strings.TrimPrefix(path, cleanedSourcePath))
+
+		rel, err := filepath.Rel(base, path)
+		if err != nil {
+			return err
 		}
 
-		if destination == "" {
-			return nil
-		}
+		destination := JoinPaths(toDir, rel)
 
 		if info.IsDir() {
 			return nil // skip directory creations

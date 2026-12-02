@@ -179,3 +179,50 @@ func TestReplaceFile_RejectsDestinationOutsideRoot(t *testing.T) {
 	require.ErrorContains(t, err, "outside")
 	require.NoFileExists(t, escaped)
 }
+
+func TestReplaceDirContents_ReplacesReadOnlyFile(t *testing.T) {
+	t.Parallel()
+
+	from := writeReplaceSource(t)
+	to := t.TempDir()
+
+	err := os.WriteFile(JoinPaths(to, "run.sh"), []byte("old"), 0o444)
+	require.NoError(t, err)
+	err = os.Chmod(JoinPaths(to, "run.sh"), 0o444)
+	require.NoError(t, err)
+
+	err = ReplaceDirContents(from, to)
+	require.NoError(t, err)
+
+	requireReplaced(t, to)
+}
+
+// Not parallel: it changes the working directory to copy from "."
+func TestCopyDirs_KeepDotfilesWhenCopyingFromCurrentDir(t *testing.T) {
+	from := t.TempDir()
+
+	err := os.MkdirAll(JoinPaths(from, "sub"), 0o755)
+	require.NoError(t, err)
+	err = os.WriteFile(JoinPaths(from, ".env"), []byte("env"), 0o644)
+	require.NoError(t, err)
+	err = os.WriteFile(JoinPaths(from, "sub", ".hidden"), []byte("hidden"), 0o644)
+	require.NoError(t, err)
+
+	t.Chdir(from)
+
+	for _, fromDir := range []string{".", "./", "." + string(filepath.Separator)} {
+		replaced := t.TempDir()
+		err = ReplaceDirContents(fromDir, replaced)
+		require.NoError(t, err)
+
+		copied := t.TempDir()
+		err = CopyDir(fromDir, copied, false)
+		require.NoError(t, err)
+
+		for _, to := range []string{replaced, copied} {
+			require.FileExists(t, JoinPaths(to, ".env"))
+			require.FileExists(t, JoinPaths(to, "sub", ".hidden"))
+			require.NoFileExists(t, JoinPaths(to, "env"))
+		}
+	}
+}
