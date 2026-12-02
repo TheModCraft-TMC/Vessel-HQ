@@ -1,4 +1,5 @@
-import { ImageUpdatesView } from '@/domains/extensions/views/ImageUpdatesView/ImageUpdatesView';
+import { StackImageSchedules } from '@/domains/extensions/views/ImageUpdatesView/ImageUpdatesView';
+import { ImageUpdatesView } from '@/domains/images/views/ImageUpdatesView/ImageUpdatesView';
 
 export default async function Page({
   params,
@@ -11,10 +12,17 @@ export default async function Page({
     params,
     searchParams,
   ]);
+  const environmentId = Number(endpointId);
+  const initialStackId = Number(stackId) || undefined;
   return (
     <ImageUpdatesView
-      environmentId={Number(endpointId)}
-      initialStackId={Number(stackId) || undefined}
-    />
+      environmentId={environmentId}
+      showSchedules={!!initialStackId}
+    >
+      <StackImageSchedules
+        environmentId={environmentId}
+        initialStackId={initialStackId}
+      />
+    </ImageUpdatesView>
   );
 }

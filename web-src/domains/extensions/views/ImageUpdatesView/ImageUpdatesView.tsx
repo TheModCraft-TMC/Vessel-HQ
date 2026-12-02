@@ -10,7 +10,6 @@ import type { StackDeliverySnapshot } from '@/core/native-extensions/sdk';
 import { StackStatus, StackType, useStacks } from '@/domains/stacks';
 import { Button } from '@/ui/components/buttons';
 import { Icon } from '@/ui/components/icons/Icon';
-import { PageHeader } from '@/ui/layouts/view-layout';
 
 import type { ExtensionPermission, ExtensionRecord } from '../../models/types';
 import { useExtensions } from '../../queries/useExtensions';
@@ -21,21 +20,16 @@ interface Props {
   initialStackId?: number;
 }
 
-export function ImageUpdatesView({ environmentId, initialStackId }: Props) {
+export function StackImageSchedules({ environmentId, initialStackId }: Props) {
   const isAdmin = useIsPureAdmin();
   return (
-    <>
-      <PageHeader title="Image updates" breadcrumbs="Image updates" />
-      {isAdmin ? (
-        <ImageUpdates
-          key={environmentId}
-          environmentId={environmentId}
-          initialStackId={initialStackId}
-        />
-      ) : (
-        <p>Only administrators can manage image update schedules.</p>
-      )}
-    </>
+    isAdmin && (
+      <ImageUpdates
+        key={environmentId}
+        environmentId={environmentId}
+        initialStackId={initialStackId}
+      />
+    )
   );
 }
 

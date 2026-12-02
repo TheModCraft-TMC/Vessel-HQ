@@ -298,6 +298,19 @@ export const zImagesImageResponse = z.object({
   used: z.boolean().optional(),
 });
 
+export const zImagesStatus = z.enum([
+  'processing',
+  'outdated',
+  'updated',
+  'skipped',
+  'preparing',
+  'error',
+]);
+
+export const zImagesImageUpdateStatusResponse = z.object({
+  status: zImagesStatus.optional(),
+});
+
 export const zIntstrType = z.union([z.literal(0), z.literal(1)]);
 
 export const zIntstrIntOrString = z.object({
@@ -4952,6 +4965,25 @@ export const zDockerImagesListQuery = z.object({
  * Success
  */
 export const zDockerImagesListResponse = z.array(zImagesImageResponse);
+
+export const zDockerImageUpdateStatusHeaders = z.object({
+  'X-PortainerAgent-Target': z.string().optional(),
+});
+
+export const zDockerImageUpdateStatusPath = z.object({
+  environmentId: z.int(),
+});
+
+export const zDockerImageUpdateStatusQuery = z.object({
+  imageId: z.string(),
+  tag: z.string(),
+});
+
+/**
+ * OK
+ */
+export const zDockerImageUpdateStatusResponse =
+  zImagesImageUpdateStatusResponse;
 
 /**
  * EdgeGroups

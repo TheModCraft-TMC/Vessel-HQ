@@ -4,14 +4,11 @@ import { vi } from 'vitest';
 
 import { withTestQueryProvider } from '@/core/query/test-support/withTestQuery';
 
-import { ImageUpdatesView } from './ImageUpdatesView';
+import { StackImageSchedules } from './ImageUpdatesView';
 
 const invoke = vi.hoisted(() => vi.fn());
 
 vi.mock('@/core/session/useUser', () => ({ useIsPureAdmin: () => true }));
-vi.mock('@/ui/layouts/view-layout', () => ({
-  PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
-}));
 vi.mock('@/domains/stacks', () => ({
   StackType: { Kubernetes: 3 },
   StackStatus: { Deploying: 4 },
@@ -71,7 +68,7 @@ test('saves a monitor-only schedule for the approved stack and binding', async (
       automation: { ...automation, version: 1 },
     });
   const user = userEvent.setup();
-  const View = withTestQueryProvider(ImageUpdatesView);
+  const View = withTestQueryProvider(StackImageSchedules);
   render(<View environmentId={1} />);
 
   expect(screen.queryByRole('option', { name: 'Unapproved stack' })).toBeNull();

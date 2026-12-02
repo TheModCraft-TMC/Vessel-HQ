@@ -2302,3 +2302,7 @@ verification scope and blockers. Issue #299 remains open.
 The follow-up adds a clickable image status pill and brings in four focused
 backports from the upstream 2.45 line. Cross-host HA is deferred for separate
 maintainer testing. The handoff lists the upstream commits and check results.
+
+The next update replaces the stack-first Image updates screen with a native
+Docker image inventory and on-demand tag checks. Existing stack schedules and
+redeployment remain available from the same page.
