@@ -9,14 +9,21 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 )
+
+// RESTMappingResolver resolves a kind's REST mapping, which carries its scope. A meta.RESTMapper
+// satisfies it.
+type RESTMappingResolver interface {
+	RESTMapping(gk schema.GroupKind, versions ...string) (*meta.RESTMapping, error)
+}
 
 // PrepareObjects reads manifests and resolves the namespace of every namespaced object the way
 // ApplyDynamic does. Each object's scope comes from mapper, the cluster's REST mapping, so a
 // cluster-scoped object is returned without a namespace and a kind the cluster does not serve is an
 // error.
-func PrepareObjects(manifests []string, namespace string, mapper meta.RESTMapper) ([]*unstructured.Unstructured, error) {
+func PrepareObjects(manifests []string, namespace string, mapper RESTMappingResolver) ([]*unstructured.Unstructured, error) {
 	objects, err := readManifestObjects(manifests)
 	if err != nil {
 		return nil, err

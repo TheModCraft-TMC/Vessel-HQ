@@ -264,14 +264,14 @@ func TestFilterK8SStacks_DockerStacksPassThrough(t *testing.T) {
 
 // testRESTMapper maps the core and RBAC kinds the tests deploy, and the example.com Widget custom
 // resource as cluster-scoped.
-func testRESTMapper() (meta.RESTMapper, error) {
+func testRESTMapper() meta.RESTMapper {
 	mapper := meta.NewDefaultRESTMapper(nil)
 	mapper.Add(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, meta.RESTScopeNamespace)
 	mapper.Add(schema.GroupVersionKind{Version: "v1", Kind: "Namespace"}, meta.RESTScopeRoot)
 	mapper.Add(schema.GroupVersionKind{Group: "rbac.authorization.k8s.io", Version: "v1", Kind: "ClusterRole"}, meta.RESTScopeRoot)
 	mapper.Add(schema.GroupVersionKind{Group: "example.com", Version: "v1", Kind: "Widget"}, meta.RESTScopeRoot)
 
-	return mapper, nil
+	return mapper
 }
 
 func TestFilterK8SStacks_NonAdminNamespaces(t *testing.T) {
@@ -368,7 +368,7 @@ func TestFilterK8SStacks_NonAdminNamespaces(t *testing.T) {
 			}}
 
 			accessMap := map[portainer.EndpointID]endpointAccess{
-				1: {NonAdminNamespaces: []string{"accessible"}, RESTMapper: testRESTMapper},
+				1: {NonAdminNamespaces: []string{"accessible"}, RESTMapper: testRESTMapper()},
 			}
 
 			gotVisible := len(filterK8SStacks(stacks, accessMap)) > 0
@@ -385,7 +385,7 @@ func TestCanReadKubeStack_DeployedAdditionalFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "stack.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: accessible\n"), 0o600))
 	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "extra.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: not-accessible\n"), 0o600))
 
-	access := endpointAccess{NonAdminNamespaces: []string{"accessible"}, RESTMapper: testRESTMapper}
+	access := endpointAccess{NonAdminNamespaces: []string{"accessible"}, RESTMapper: testRESTMapper()}
 
 	// Saving git settings removed extra.yaml from the configured files, but the deployed revision
 	// still includes it.
@@ -415,7 +415,7 @@ func TestCanReadKubeStack_DeploymentRecordWithoutConfigFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "stack.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: accessible\n"), 0o600))
 	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "extra.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: not-accessible\n"), 0o600))
 
-	access := endpointAccess{NonAdminNamespaces: []string{"accessible"}, RESTMapper: testRESTMapper}
+	access := endpointAccess{NonAdminNamespaces: []string{"accessible"}, RESTMapper: testRESTMapper()}
 
 	// A deployment record without a config file does not describe the deployed files, so the
 	// entry point and additional files both come from the stack.
@@ -475,6 +475,42 @@ func TestCanReadKubeStack_ClusterDiscoveredScope(t *testing.T) {
 			require.Equal(t, tc.expectedAllowed, allowed)
 		})
 	}
+}
+
+func TestCanReadKubeStack_ReusesClusterDiscovery(t *testing.T) {
+	t.Parallel()
+
+	projectPath := t.TempDir()
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "stack.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n"), 0o600))
+
+	stack := &portainer.Stack{Type: portainer.KubernetesStack, Namespace: "default", ProjectPath: projectPath, EntryPoint: "stack.yaml"}
+
+	clientset := kfake.NewSimpleClientset()
+	clientset.Resources = []*metav1.APIResourceList{{
+		GroupVersion: "v1",
+		APIResources: []metav1.APIResource{{Name: "configmaps", Kind: "ConfigMap", Namespaced: true}},
+	}}
+
+	factory := cli.NewTestClientFactory(1, cli.NewTestKubeClient(clientset))
+	ep := &portainer.Endpoint{ID: 1, Type: portainer.KubernetesLocalEnvironment, GroupID: 1, UserAccessPolicies: portainer.UserAccessPolicies{1: {}}}
+	sc := &security.RestrictedRequestContext{UserID: 1}
+
+	for range 3 {
+		access, err := ResolveKubeAccess(factory, sc, ep, &portainer.EndpointGroup{ID: 1})
+		require.NoError(t, err)
+
+		allowed, err := CanReadKubeStack(access, stack)
+		require.NoError(t, err)
+		require.True(t, allowed)
+	}
+
+	discoveries := 0
+	for _, action := range clientset.Actions() {
+		if action.GetVerb() == "get" && action.GetResource().Resource == "group" {
+			discoveries++
+		}
+	}
+	require.Equal(t, 1, discoveries)
 }
 
 func TestResolveKubeAccess_NonAdmin(t *testing.T) {

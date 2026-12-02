@@ -51,6 +51,7 @@ type (
 		mu                 sync.Mutex
 		isKubeAdmin        bool
 		nonAdminNamespaces []string
+		restMapper         restMapperCache
 	}
 )
 

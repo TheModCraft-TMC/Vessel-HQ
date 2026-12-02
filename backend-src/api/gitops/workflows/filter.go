@@ -3,7 +3,6 @@ package workflows
 import (
 	"fmt"
 	"slices"
-	"sync"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -185,15 +184,14 @@ func ResolveKubeAccess(
 		return endpointAccess{}, fmt.Errorf("unable to retrieve non-admin namespaces for endpoint %d: %w", ep.ID, err)
 	}
 
-	return endpointAccess{IsKubeAdmin: false, NonAdminNamespaces: nonAdminNamespaces, RESTMapper: sync.OnceValues(pcli.RESTMapper)}, nil
+	return endpointAccess{IsKubeAdmin: false, NonAdminNamespaces: nonAdminNamespaces, RESTMapper: pcli}, nil
 }
 
 type endpointAccess struct {
 	IsKubeAdmin        bool
 	NonAdminNamespaces []string
-	// RESTMapper returns the environment's cluster REST mapping, which resolves the scope of the
-	// stack's objects.
-	RESTMapper func() (meta.RESTMapper, error)
+	// RESTMapper resolves the scope of the stack's objects on the environment's cluster.
+	RESTMapper libkubectl.RESTMappingResolver
 }
 
 // buildEndpointAccessMap resolves sc's Kubernetes access for every Kubernetes endpoint in
@@ -260,12 +258,7 @@ func CanReadKubeStack(access endpointAccess, stack *portainer.Stack) (bool, erro
 		return false, nil
 	}
 
-	mapper, err := access.RESTMapper()
-	if err != nil {
-		return false, err
-	}
-
-	namespaces, err := StackNamespaces(stack, DeployedManifestPaths(stack), mapper)
+	namespaces, err := StackNamespaces(stack, DeployedManifestPaths(stack), access.RESTMapper)
 	if err != nil {
 		return false, err
 	}
@@ -298,7 +291,7 @@ func DeployedManifestPaths(stack *portainer.Stack) []string {
 // deploys any other cluster-scoped object, which only kube admins may read. Scope comes from the
 // cluster's REST mapping, as when deploying, so a namespace declared on a cluster-scoped object is
 // ignored and a kind the cluster does not serve, whose scope is unknown, also returns none.
-func StackNamespaces(stack *portainer.Stack, manifestPaths []string, mapper meta.RESTMapper) ([]string, error) {
+func StackNamespaces(stack *portainer.Stack, manifestPaths []string, mapper libkubectl.RESTMappingResolver) ([]string, error) {
 	objects, err := libkubectl.PrepareObjects(manifestPaths, stack.Namespace, mapper)
 	if meta.IsNoMatchError(err) {
 		return nil, nil
