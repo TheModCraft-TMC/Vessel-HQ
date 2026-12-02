@@ -52,7 +52,7 @@ func DeriveStackWorkflowFields(s portainer.Stack, source, artifact WorkflowPhase
 			Artifact: artifact,
 			Target:   deriveStackTargetState(s),
 		},
-		AutoUpdate: readableAutoUpdate(s),
+		AutoUpdate: s.AutoUpdate,
 		Target: Target{
 			EndpointID: s.EndpointID,
 			Namespace:  s.Namespace,
@@ -60,18 +60,6 @@ func DeriveStackWorkflowFields(s portainer.Stack, source, artifact WorkflowPhase
 		CreationDate: s.CreationDate,
 		LastSyncDate: StackLastSyncDate(s),
 	}
-}
-
-// readableAutoUpdate hides the webhook from users with read-only access, as the webhook redeploys the stack
-func readableAutoUpdate(s portainer.Stack) *portainer.AutoUpdateSettings {
-	if s.AutoUpdate == nil || !s.ReadOnly {
-		return s.AutoUpdate
-	}
-
-	autoUpdate := *s.AutoUpdate
-	autoUpdate.Webhook = ""
-
-	return &autoUpdate
 }
 
 // DeriveEdgeStackWorkflowFields computes the shared WorkflowMappingFields for an EdgeStack-backed deployment.

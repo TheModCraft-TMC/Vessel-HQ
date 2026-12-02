@@ -121,8 +121,26 @@ func FilterDockerStacksByAccess(tx dataservices.DataStoreTx, stacks []portainer.
 
 	accessibleEndpointIDs := security.AccessibleEndpointIDs(endpoints, endpointGroups, sc)
 	userTeamIDs := authorization.TeamIDs(sc.UserMemberships)
-	filtered = append(filtered, authorization.FilterAuthorizedStacks(dockerStacks, sc.UserID, userTeamIDs, accessibleEndpointIDs)...)
-	return filtered, nil
+	authorized := authorization.FilterAuthorizedStacks(dockerStacks, sc.UserID, userTeamIDs, accessibleEndpointIDs)
+
+	canManageStacks := sc.User != nil && stackutils.UserIsAdminOrEndpointAdmin(sc.User)
+	for i := range authorized {
+		stack := &authorized[i]
+		if stack.AutoUpdate == nil || stack.AutoUpdate.Webhook == "" {
+			continue
+		}
+
+		endpointIdx := slices.IndexFunc(endpoints, func(ep portainer.Endpoint) bool { return ep.ID == stack.EndpointID })
+		stackManagementDisabled := endpointIdx >= 0 && !endpoints[endpointIdx].SecuritySettings.AllowStackManagementForRegularUsers
+		if stack.ReadOnly || (stackManagementDisabled && !canManageStacks) {
+			// the webhook redeploys the stack, so only users who may manage it can see it
+			autoUpdate := *stack.AutoUpdate
+			autoUpdate.Webhook = ""
+			stack.AutoUpdate = &autoUpdate
+		}
+	}
+
+	return append(filtered, authorized...), nil
 }
 
 // ReadEndpointGroup returns the environment group or nil when it doesn't exist.
