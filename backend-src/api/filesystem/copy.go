@@ -45,7 +45,7 @@ func CopyPath(path string, toDir string) error {
 
 	return RunWithTimeout(path, BackupTimeout, func() error {
 		if !info.IsDir() {
-			return copyFile(path, JoinPaths(toDir, info.Name()), false)
+			return copyFile(path, JoinPaths(toDir, info.Name()))
 		}
 
 		return CopyDir(path, toDir, true)
@@ -72,16 +72,10 @@ func RunWithTimeout(label string, timeout time.Duration, fn func() error) error 
 // i.e. given /from/dirA and /to/dirB with keepParent == true, result will be /to/dirB/dirA/<children>
 // Files that already exist in toDir keep their mode.
 func CopyDir(fromDir, toDir string, keepParent bool) error {
-	return copyDir(fromDir, toDir, keepParent, false)
+	return copyDir(fromDir, toDir, keepParent, copyFile)
 }
 
-// ReplaceDirContents copies the contents of fromDir into toDir, giving every copied file the mode
-// of its source, including files that already exist in toDir.
-func ReplaceDirContents(fromDir, toDir string) error {
-	return copyDir(fromDir, toDir, false, true)
-}
-
-func copyDir(fromDir, toDir string, keepParent, keepSourceMode bool) error {
+func copyDir(fromDir, toDir string, keepParent bool, copyFn func(src, dst string) error) error {
 	cleanedSourcePath := filepath.Clean(fromDir)
 	parentDirectory := filepath.Dir(cleanedSourcePath)
 	err := filepath.Walk(cleanedSourcePath, func(path string, info os.FileInfo, err error) error {
@@ -107,15 +101,15 @@ func copyDir(fromDir, toDir string, keepParent, keepSourceMode bool) error {
 			return nil
 		}
 
-		return copyFile(path, destination, keepSourceMode)
+		return copyFn(path, destination)
 	})
 
 	return err
 }
 
 // copies regular a file from src to dst. A new file gets the source mode; an existing file keeps
-// its mode unless keepSourceMode is set
-func copyFile(src, dst string, keepSourceMode bool) error {
+// its mode
+func copyFile(src, dst string) error {
 	from, err := os.Open(src)
 	if err != nil {
 		return err
@@ -136,12 +130,6 @@ func copyFile(src, dst string, keepSourceMode bool) error {
 		return err
 	}
 	defer logs.CloseAndLogErr(to)
-
-	if keepSourceMode {
-		if err := to.Chmod(info.Mode().Perm()); err != nil {
-			return err
-		}
-	}
 
 	_, err = io.Copy(to, from)
 	return err

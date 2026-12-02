@@ -14,7 +14,7 @@ import (
 func Test_copyFile_returnsError_whenSourceDoesNotExist(t *testing.T) {
 	t.Parallel()
 	tmpdir := t.TempDir()
-	err := copyFile("does-not-exist", tmpdir, false)
+	err := copyFile("does-not-exist", tmpdir)
 	require.Error(t, err)
 }
 
@@ -26,7 +26,7 @@ func Test_copyFile_shouldMakeAbackup(t *testing.T) {
 	err := os.WriteFile(JoinPaths(tmpdir, "origin"), content, 0600)
 	require.NoError(t, err)
 
-	err = copyFile(JoinPaths(tmpdir, "origin"), JoinPaths(tmpdir, "copy"), false)
+	err = copyFile(JoinPaths(tmpdir, "origin"), JoinPaths(tmpdir, "copy"))
 	require.NoError(t, err)
 
 	copyContent, err := os.ReadFile(JoinPaths(tmpdir, "copy"))
@@ -159,7 +159,7 @@ func Test_copyFile_shouldKeepFileMode(t *testing.T) {
 	err := os.WriteFile(JoinPaths(tmpdir, "script"), []byte("#!/bin/sh"), 0o755)
 	require.NoError(t, err)
 
-	err = copyFile(JoinPaths(tmpdir, "script"), JoinPaths(tmpdir, "copy"), false)
+	err = copyFile(JoinPaths(tmpdir, "script"), JoinPaths(tmpdir, "copy"))
 	require.NoError(t, err)
 
 	info, err := os.Stat(JoinPaths(tmpdir, "copy"))
