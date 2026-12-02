@@ -2,9 +2,13 @@ package swarm
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1408,4 +1412,40 @@ func Test_waitForStatus_ReportsTaskThatFailsAfterDeployBeforeStatusCheck(t *test
 
 		require.Equal(t, libstack.WaitResult{Status: libstack.StatusError, ErrorMsg: newFailureMessage}, result)
 	})
+}
+
+func Test_Deploy_InvalidComposeIsNotSubmitted(t *testing.T) {
+	t.Parallel()
+
+	var requests atomic.Int32
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/_ping") {
+			w.Header().Set("Api-Version", "1.44")
+			_, _ = w.Write([]byte("OK"))
+
+			return
+		}
+
+		if strings.HasSuffix(r.URL.Path, "/info") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"Swarm":{"ControlAvailable":true}}`))
+
+			return
+		}
+
+		requests.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(engine.Close)
+
+	dir := t.TempDir()
+	composePath := filesystem.JoinPaths(dir, "docker-compose.yml")
+	require.NoError(t, os.WriteFile(composePath, []byte("services:\n  web:\n    image: \"NOT A VALID REFERENCE\"\n"), 0o600))
+
+	err := NewSwarmDeployer().Deploy(t.Context(), []string{composePath}, DeployOptions{
+		Options: Options{ProjectName: "s", Host: "tcp://" + engine.Listener.Addr().String(), WorkingDir: dir},
+	})
+	require.ErrorContains(t, err, "invalid image reference for service web")
+	require.ErrorIs(t, err, libstack.ErrNotSubmitted)
+	require.Zero(t, requests.Load(), "an invalid compose file must not reach the engine beyond the version and manager checks")
 }

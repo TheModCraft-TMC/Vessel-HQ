@@ -98,12 +98,20 @@ func (d *SwarmDeployer) Deploy(ctx context.Context, filePaths []string, options 
 	// caller's context here to preserve cancellation.
 	callerCtx := ctx
 
-	return libstack.WithCli(
+	started := false
+	err := libstack.WithCli(
 		ctx,
 		libstack.DockerCliOptions{Host: options.Host, Registries: options.Registries},
 		func(_ context.Context, dockerCLI *command.DockerCli) error {
+			started = true
+
 			return deployStack(callerCtx, dockerCLI, filePaths, options)
 		})
+	if err != nil && !started {
+		return libstack.NotSubmitted(err)
+	}
+
+	return err
 }
 
 // Validate loads and parses the compose file(s), returning an error if they are invalid.
@@ -184,19 +192,25 @@ func deployStack(ctx context.Context, dockerCLI *command.DockerCli, filePaths []
 	infoResult, err := dockerCLI.Client().Info(ctx, client.InfoOptions{})
 	info := infoResult.Info
 	if err != nil {
-		return fmt.Errorf("failed to get docker info: %w", err)
+		return libstack.NotSubmitted(fmt.Errorf("failed to get docker info: %w", err))
 	}
 
 	if !info.Swarm.ControlAvailable {
-		return errors.New(`this node is not a swarm manager. Use "docker swarm init" or "docker swarm join" to connect this node to swarm and try again`)
+		return libstack.NotSubmitted(errors.New(`this node is not a swarm manager. Use "docker swarm init" or "docker swarm join" to connect this node to swarm and try again`))
 	}
 
 	config, err := getConfig(filePaths, options.WorkingDir, options.Env)
 	if err != nil {
-		return fmt.Errorf("failed to load compose file: %w", err)
+		return libstack.NotSubmitted(fmt.Errorf("failed to load compose file: %w", err))
 	}
 
 	namespace := convert.NewNamespace(options.ProjectName)
+
+	serviceNetworks := getServicesDeclaredNetworks(config.Services)
+	networks, externalNetworks := convert.Networks(namespace, config.Networks, serviceNetworks)
+	if err := validateExternalNetworks(ctx, dockerCLI.Client(), externalNetworks); err != nil {
+		return libstack.NotSubmitted(err)
+	}
 
 	// Prune orphan services before deploying to avoid name conflicts during rolling updates.
 	if options.RemoveOrphans {
@@ -209,12 +223,6 @@ func deployStack(ctx context.Context, dockerCLI *command.DockerCli, filePaths []
 		if err != nil {
 			return err
 		}
-	}
-
-	serviceNetworks := getServicesDeclaredNetworks(config.Services)
-	networks, externalNetworks := convert.Networks(namespace, config.Networks, serviceNetworks)
-	if err := validateExternalNetworks(ctx, dockerCLI.Client(), externalNetworks); err != nil {
-		return err
 	}
 
 	if err := createNetworks(ctx, dockerCLI.Client(), namespace, networks); err != nil {
