@@ -43,6 +43,8 @@ const (
 	k8sAccessManifestScopedRoleID   portainer.StackID = 12
 	k8sAccessDefaultScopedRoleID    portainer.StackID = 13
 	k8sAccessManifestListStackID    portainer.StackID = 14
+	k8sAccessClusterCustomStackID   portainer.StackID = 15
+	k8sAccessUnknownKindStackID     portainer.StackID = 16
 
 	k8sAccessManifestFile = "manifest.yml"
 
@@ -55,7 +57,11 @@ const (
 	// k8sAccessScopedRoleManifest declares a namespace on a cluster-scoped ClusterRole, which
 	// Kubernetes ignores.
 	k8sAccessScopedRoleManifest = k8sAccessUndeclaredManifest + "---\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: probe\n  namespace: default\n"
-	k8sAccessListManifest       = "apiVersion: v1\nkind: List\nitems:\n- apiVersion: v1\n  kind: ConfigMap\n  metadata:\n    name: probe\n- apiVersion: v1\n  kind: ConfigMap\n  metadata:\n    name: probe\n    namespace: legacy\n"
+	// k8sAccessClusterCustomManifest deploys a custom resource the cluster serves as cluster-scoped.
+	k8sAccessClusterCustomManifest = k8sAccessLegacyManifest + "---\napiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: probe\n  namespace: legacy\n"
+	// k8sAccessUnknownKindManifest deploys a kind the cluster does not serve.
+	k8sAccessUnknownKindManifest = k8sAccessLegacyManifest + "---\napiVersion: example.com/v1\nkind: Gadget\nmetadata:\n  name: probe\n"
+	k8sAccessListManifest        = "apiVersion: v1\nkind: List\nitems:\n- apiVersion: v1\n  kind: ConfigMap\n  metadata:\n    name: probe\n- apiVersion: v1\n  kind: ConfigMap\n  metadata:\n    name: probe\n    namespace: legacy\n"
 )
 
 // kubernetesAccessStack is a Kubernetes stack in the access fixture: the namespace stored on it
@@ -83,6 +89,8 @@ var kubernetesAccessStacks = map[portainer.StackID]kubernetesAccessStack{
 	k8sAccessManifestScopedRoleID:   {manifest: k8sAccessScopedRoleManifest},
 	k8sAccessDefaultScopedRoleID:    {namespace: "default", manifest: k8sAccessScopedRoleManifest},
 	k8sAccessManifestListStackID:    {manifest: k8sAccessListManifest},
+	k8sAccessClusterCustomStackID:   {namespace: "legacy", manifest: k8sAccessClusterCustomManifest},
+	k8sAccessUnknownKindStackID:     {namespace: "legacy", manifest: k8sAccessUnknownKindManifest},
 }
 
 type kubernetesStackAccessCase struct {
@@ -118,6 +126,9 @@ var kubernetesStackAccessCases = []kubernetesStackAccessCase{
 	{name: "standard user is denied a manifest-namespace stack with a cluster-scoped object declaring a granted namespace", userID: k8sAccessStandardUserID, stackID: k8sAccessManifestScopedRoleID, expectedStatus: http.StatusForbidden},
 	{name: "standard user is denied a stack in a granted namespace with a cluster-scoped object declaring it", userID: k8sAccessStandardUserID, stackID: k8sAccessDefaultScopedRoleID, expectedStatus: http.StatusForbidden},
 	{name: "standard user is denied a manifest-namespace List spanning a namespace not granted", userID: k8sAccessStandardUserID, stackID: k8sAccessManifestListStackID, expectedStatus: http.StatusForbidden},
+	{name: "standard user is denied a stack in a granted namespace with a cluster-scoped custom resource", userID: k8sAccessLegacyUserID, stackID: k8sAccessClusterCustomStackID, expectedStatus: http.StatusForbidden},
+	{name: "admin reads a stack with a cluster-scoped custom resource", userID: k8sAccessAdminID, stackID: k8sAccessClusterCustomStackID, expectedStatus: http.StatusOK},
+	{name: "standard user is denied a stack in a granted namespace with a kind of unknown scope", userID: k8sAccessLegacyUserID, stackID: k8sAccessUnknownKindStackID, expectedStatus: http.StatusForbidden},
 	{name: "standard user reads a manifest-namespace List spanning only granted namespaces", userID: k8sAccessLegacyUserID, stackID: k8sAccessManifestListStackID, expectedStatus: http.StatusOK},
 }
 
@@ -169,6 +180,14 @@ func setupKubernetesStackAccess(t *testing.T, restrictDefaultNamespace bool) *Ha
 		ObjectMeta: metav1.ObjectMeta{Name: "portainer-config", Namespace: "portainer"},
 		Data:       map[string]string{"NamespaceAccessPolicies": string(accessPolicies)},
 	})
+	clientset.Resources = []*metav1.APIResourceList{
+		{GroupVersion: "v1", APIResources: []metav1.APIResource{
+			{Name: "configmaps", Kind: "ConfigMap", Namespaced: true},
+			{Name: "namespaces", Kind: "Namespace"},
+		}},
+		{GroupVersion: "rbac.authorization.k8s.io/v1", APIResources: []metav1.APIResource{{Name: "clusterroles", Kind: "ClusterRole"}}},
+		{GroupVersion: "example.com/v1", APIResources: []metav1.APIResource{{Name: "widgets", Kind: "Widget"}}},
+	}
 
 	for stackID, stack := range kubernetesAccessStacks {
 		projectPath := t.TempDir()

@@ -230,18 +230,16 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 			return httperror.BadRequest("Source has no git configuration", errors.New("source has no git config"))
 		}
 	} else {
+		previousGitConfig := *gitConfig
 		gitConfig.TLSSkipVerify = payload.TLSSkipVerify
-		if payload.RepositoryURL != "" {
+		if payload.RepositoryURL != "" && !gittypes.SameRepository(gitConfig.URL, payload.RepositoryURL) {
 			gitConfig.URL = payload.RepositoryURL
 		}
 
 		if payload.RepositoryAuthentication {
-			password := payload.RepositoryPassword
-
-			// When the existing stack is using the custom username/password and the password is not updated,
-			// the stack should keep using the saved username/password
-			if password == "" && gitConfig.Authentication != nil {
-				password = gitConfig.Authentication.Password
+			password, err := gitPasswordForUpdate(&previousGitConfig, gitConfig, payload.RepositoryPassword)
+			if err != nil {
+				return httperror.BadRequest("Invalid request payload", err)
 			}
 
 			gitConfig.Authentication = &gittypes.GitAuthentication{
@@ -302,4 +300,20 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 	}
 
 	return response.JSON(w, resp)
+}
+
+// gitPasswordForUpdate returns the password to use for an updated Git configuration. An empty
+// password keeps the stored one only when the repository URL is unchanged and TLS verification is
+// not newly disabled, so stored credentials are never sent to a different repository or over a
+// weaker connection.
+func gitPasswordForUpdate(previous, updated *gittypes.RepoConfig, password string) (string, error) {
+	if password != "" || previous.Authentication == nil || previous.Authentication.Password == "" {
+		return password, nil
+	}
+
+	if !gittypes.CredentialsReusable(previous.URL, previous.TLSSkipVerify, updated.URL, updated.TLSSkipVerify) {
+		return "", gittypes.ErrPasswordRequired
+	}
+
+	return previous.Authentication.Password, nil
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/portainer/portainer/api/internal/testhelpers"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"os"
@@ -198,5 +199,59 @@ func TestStackStart_NonAdminRestrictedCompose_IsRejectedWithoutErrorStatus(t *te
 	updated, err := store.Stack().Read(stack.ID)
 	require.NoError(t, err)
 	require.Equal(t, portainer.StackStatusInactive, updated.Status, "a preflight rejection must not flag the stack as errored")
+	require.Empty(t, updated.DeploymentStatus)
+}
+
+type staticAllowListService struct {
+	parsed portainer.ParsedAllowList
+}
+
+func (s *staticAllowListService) ReadParsed(portainer.AllowListKey) (*portainer.ParsedAllowList, error) {
+	return &s.parsed, nil
+}
+
+// Not parallel: it turns on the process-wide SSRF policy.
+func TestStackStart_BlockedComposeURL_IsRejected(t *testing.T) {
+	err := ssrf.Configure(&staticAllowListService{parsed: portainer.ParsedAllowList{Mode: portainer.SSRFModeEnforce}})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		err := ssrf.Configure(&staticAllowListService{})
+		require.NoError(t, err)
+	})
+
+	h, store := newStackStartHandler(t)
+
+	fileService, err := filesystem.NewService(t.TempDir(), "")
+	require.NoError(t, err)
+	h.FileService = fileService
+
+	_, err = mockCreateUser(store)
+	require.NoError(t, err)
+	endpoint, err := mockCreateEndpoint(store)
+	require.NoError(t, err)
+
+	projectPath := t.TempDir()
+	err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte("services:\n  web:\n    build:\n      context: http://169.254.169.254/repo.tar.gz\n"), 0o600)
+	require.NoError(t, err)
+
+	stack := newStartableStack(endpoint.ID)
+	stack.ProjectPath = projectPath
+	stack.EntryPoint = "docker-compose.yml"
+	stack.Status = portainer.StackStatusInactive
+	require.NoError(t, store.Stack().Create(stack))
+
+	deployer := &stubStackDeployer{}
+	h.ComposeStackManager = &stubComposeStackManager{}
+	h.StackDeployer = deployer
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, stackStartRequest(stack.ID, endpoint.ID))
+
+	require.Equal(t, http.StatusForbidden, w.Code)
+	require.False(t, deployer.composeDeployed, "a blocked compose URL must not reach the deployer")
+
+	updated, err := store.Stack().Read(stack.ID)
+	require.NoError(t, err)
+	require.Equal(t, portainer.StackStatusInactive, updated.Status)
 	require.Empty(t, updated.DeploymentStatus)
 }
