@@ -21,8 +21,6 @@ const roots = [
   'pnpm-lock.yaml',
   'eslint.config.mjs',
   'vitest.config.mts',
-  'vitest.extensions.config.mts',
-  'examples/native-extensions',
   '.prettierrc',
   '.prettierignore',
   '.node-version',
@@ -388,7 +386,7 @@ export async function stage(root, baselineFile, digest, output, packageRoots) {
   return receipt;
 }
 
-const checks = ['check:frontend-modernization', 'check:frontend-boundaries', 'check:app-router-compliance', 'typecheck', 'test:extensions', 'test', 'lint:ci', 'build'];
+const checks = ['check:frontend-modernization', 'check:frontend-boundaries', 'check:app-router-compliance', 'typecheck', 'test', 'lint:ci', 'build'];
 // Operator configuration only; extension inputs never select the host executable.
 export async function resolveDockerExecutable(configured = process.env.VESSEL_DOCKER_BINARY) {
   if (configured !== undefined && (!configured || !path.isAbsolute(configured)))

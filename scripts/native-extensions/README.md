@@ -215,8 +215,9 @@ node scripts/native-extensions/builder.mjs build /tmp/vessel-candidate sha256:BU
 The extractor reuses the backend's full ZIP inspector before writing inert files
 into a new private directory. The assembler then validates source policy again.
 The generated registrations preserve declared slots and use lazy client imports.
-Checks include the reviewed reference example suite (`test:extensions`) alongside
-the full suite; trusted example sources/configuration are protected build inputs.
+Checks run the full frontend suite. Extension sources and their own tests live
+in [Vessel-HQ-Extensions](https://github.com/TheModCraft-TMC/Vessel-HQ-Extensions)
+and are not protected build inputs.
 Tests use four workers; each container has 6 GiB memory, 4 CPUs and 256 PIDs.
 
 For an explicitly approved package in a **disposable local development checkout**,

@@ -317,10 +317,9 @@ jobs:
           pnpm check:frontend-boundaries
           pnpm check:app-router-compliance
           pnpm typecheck
-      - name: Test extensions and frontend
+      - name: Test frontend
         run: |
           pnpm test:i18n
-          pnpm test:extensions --maxWorkers=4
           pnpm test --maxWorkers=4
       - name: Lint frontend
         run: pnpm lint:ci
