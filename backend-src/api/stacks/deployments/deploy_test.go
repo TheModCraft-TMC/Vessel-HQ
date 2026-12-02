@@ -23,6 +23,7 @@ import (
 	"github.com/portainer/portainer/api/internal/testhelpers"
 	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/libhttp/response"
+	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -795,4 +796,76 @@ func Test_ValidateStackForUser_DockerClientCreationFails(t *testing.T) {
 	// A failure to create the Docker client must fail closed
 	err = ValidateStackForUser(t.Context(), stack, endpoint, user, nil, factoryDeployer{}, fileService)
 	require.ErrorContains(t, err, "environment not supported")
+}
+
+type staticAllowListService struct {
+	parsed portainer.ParsedAllowList
+}
+
+func (s *staticAllowListService) ReadParsed(portainer.AllowListKey) (*portainer.ParsedAllowList, error) {
+	return &s.parsed, nil
+}
+
+// enforceSSRF turns on the process-wide SSRF policy, so callers must not run in parallel.
+func enforceSSRF(t *testing.T) {
+	t.Helper()
+
+	err := ssrf.Configure(&staticAllowListService{parsed: portainer.ParsedAllowList{Mode: portainer.SSRFModeEnforce}})
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		err := ssrf.Configure(&staticAllowListService{})
+		require.NoError(t, err)
+	})
+}
+
+func Test_redeployWhenChanged_BlockedComposeURLIsNotDeployed(t *testing.T) {
+	enforceSSRF(t)
+
+	_, store := datastore.MustNewTestStore(t, false, true)
+
+	fileService, err := filesystem.NewService(t.TempDir(), "")
+	require.NoError(t, err)
+
+	err = store.Endpoint().Create(&portainer.Endpoint{ID: 1})
+	require.NoError(t, err)
+
+	admin := &portainer.User{Username: "admin", Role: portainer.AdministratorRole}
+	err = store.User().Create(admin)
+	require.NoError(t, err)
+
+	src := &portainer.Source{Type: portainer.SourceTypeGit, Git: &gittypes.GitSource{URL: "url"}}
+	err = store.Source().Create(adminUserContext, src)
+	require.NoError(t, err)
+
+	wf := &portainer.Workflow{Artifacts: []portainer.Artifact{{StackID: 10, Files: []portainer.ArtifactFile{{SourceID: src.ID}}}}}
+	err = store.Workflow().Create(wf)
+	require.NoError(t, err)
+
+	projectPath := t.TempDir()
+	err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte("services:\n  web:\n    image: 169.254.169.254/image:latest\n"), 0o600)
+	require.NoError(t, err)
+
+	err = store.Stack().Create(&portainer.Stack{
+		ID:          10,
+		EndpointID:  1,
+		ProjectPath: projectPath,
+		EntryPoint:  "docker-compose.yml",
+		UpdatedBy:   admin.Username,
+		WorkflowID:  wf.ID,
+		Type:        portainer.DockerComposeStack,
+	})
+	require.NoError(t, err)
+
+	deployer := &recordingDeployer{}
+
+	err = RedeployWhenChanged(t.Context(), 10, deployer, store, testhelpers.NewGitService(nil, "newHash"), fileService)
+	require.NoError(t, err)
+	require.False(t, deployer.composeDeployed.Load(), "a blocked compose URL must not reach the deployer")
+
+	updated, err := store.Stack().Read(10)
+	require.NoError(t, err)
+	require.Equal(t, portainer.StackStatusError, updated.Status)
+	require.NotEmpty(t, updated.DeploymentStatus)
+	require.Contains(t, updated.DeploymentStatus[len(updated.DeploymentStatus)-1].Message, "SSRF policy")
 }
