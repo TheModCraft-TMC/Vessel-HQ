@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/pkg/errors"
@@ -154,41 +155,45 @@ func TestStackStart_StatusIsHiddenWithoutAccess(t *testing.T) {
 	}
 
 	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h, store := newStackStartHandler(t)
+		for stackTypeName, stackType := range map[string]portainer.StackType{"compose": portainer.DockerComposeStack, "kubernetes": portainer.KubernetesStack} {
+			t.Run(tc.name+"/"+stackTypeName, func(t *testing.T) {
+				t.Parallel()
+				h, store := newStackStartHandler(t)
 
-			user := &portainer.User{ID: 2, Username: "user", Role: portainer.StandardUserRole}
-			require.NoError(t, store.User().Create(user))
-			require.NoError(t, store.User().Create(owner))
+				user := &portainer.User{ID: 2, Username: "user", Role: portainer.StandardUserRole}
+				require.NoError(t, store.User().Create(user))
+				require.NoError(t, store.User().Create(owner))
 
-			if tc.createEndpoint {
-				_, err := mockCreateEndpoint(store)
-				require.NoError(t, err)
-			}
+				if tc.createEndpoint {
+					_, err := mockCreateEndpoint(store)
+					require.NoError(t, err)
+				}
 
-			stack := errorStack(1)
-			require.NoError(t, store.Stack().Create(stack))
+				stack := errorStack(1)
+				stack.Type = stackType
+				require.NoError(t, store.Stack().Create(stack))
 
-			if tc.resourceControl != nil {
-				require.NoError(t, store.ResourceControl().Create(tc.resourceControl))
-			}
+				if tc.resourceControl != nil {
+					require.NoError(t, store.ResourceControl().Create(tc.resourceControl))
+				}
 
-			deployer := &stubStackDeployer{}
-			h.ComposeStackManager = &stubComposeStackManager{}
-			h.StackDeployer = deployer
+				deployer := &stubStackDeployer{}
+				h.ComposeStackManager = &stubComposeStackManager{}
+				h.StackDeployer = deployer
 
-			req := httptest.NewRequest(http.MethodPost, "/stacks/"+strconv.Itoa(int(stack.ID))+"/start?endpointId="+strconv.Itoa(int(tc.requestEndpointID)), nil)
-			req = req.WithContext(security.StoreRestrictedRequestContext(req, &security.RestrictedRequestContext{UserID: user.ID, User: user}))
+				req := httptest.NewRequest(http.MethodPost, "/stacks/"+strconv.Itoa(int(stack.ID))+"/start?endpointId="+strconv.Itoa(int(tc.requestEndpointID)), nil)
+				req = req.WithContext(security.StoreRestrictedRequestContext(req, &security.RestrictedRequestContext{UserID: user.ID, User: user}))
 
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, req)
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, req)
 
-			require.Equal(t, tc.expectedStatus, w.Code)
-			require.NotContains(t, w.Body.String(), secretMessage)
-			require.NotContains(t, w.Body.String(), "error state")
-			require.False(t, deployer.composeDeployed)
-		})
+				require.Equal(t, tc.expectedStatus, w.Code)
+				require.NotContains(t, w.Body.String(), secretMessage)
+				require.NotContains(t, w.Body.String(), "error state")
+				require.NotContains(t, strings.ToLower(w.Body.String()), "kubernetes")
+				require.False(t, deployer.composeDeployed)
+			})
+		}
 	}
 }
 
@@ -298,4 +303,16 @@ func TestStackStart_NonAdminRestrictedCompose_IsRejectedWithoutErrorStatus(t *te
 	require.NoError(t, err)
 	require.Equal(t, portainer.StackStatusInactive, updated.Status, "a preflight rejection must not flag the stack as errored")
 	require.Empty(t, updated.DeploymentStatus)
+}
+
+func TestStackStart_KubernetesStack_ReturnsBadRequest(t *testing.T) {
+	t.Parallel()
+	h, stack := newStackStartStatusHandler(t, portainer.StackStatusInactive)
+	stack.Type = portainer.KubernetesStack
+	require.NoError(t, h.DataStore.Stack().Update(stack.ID, stack))
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, stackStartRequest(stack.ID, stack.EndpointID))
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 }

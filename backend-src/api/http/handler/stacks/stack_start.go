@@ -55,10 +55,6 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		return httperror.InternalServerError("Unable to find a stack with the specified identifier inside the database", err)
 	}
 
-	if stack.Type == portainer.KubernetesStack {
-		return httperror.BadRequest("Starting a kubernetes stack is not supported", err)
-	}
-
 	endpointID, err := request.RetrieveNumericQueryParameter(r, "endpointId", false)
 	if err != nil {
 		return httperror.BadRequest("Invalid query parameter: endpointId", err)
@@ -100,6 +96,10 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 	}
 	if !access {
 		return httperror.Forbidden("Access denied to resource", httperrors.ErrResourceAccessDenied)
+	}
+
+	if stack.Type == portainer.KubernetesStack {
+		return httperror.BadRequest("Starting a kubernetes stack is not supported", errors.New("kubernetes stacks cannot be started"))
 	}
 
 	switch stack.Status {
