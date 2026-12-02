@@ -57,16 +57,11 @@ func (manager *SwarmStackManager) Deploy(
 
 	filePaths := stackutils.GetStackFilePaths(stack, true)
 
-	env := make([]string, 0, len(stack.Env))
-	for _, ev := range stack.Env {
-		env = append(env, ev.Name+"="+ev.Value)
-	}
-
 	options := swarm.Options{
 		ProjectName: stack.Name,
 		Host:        url,
 		TLSConfig:   dockerCliTLSConfig(endpoint, proxy),
-		Env:         env,
+		Env:         stackutils.SwarmStackEnv(stack),
 		WorkingDir:  stack.ProjectPath,
 		Registries:  portainerRegistriesToAuthConfigs(registries),
 	}

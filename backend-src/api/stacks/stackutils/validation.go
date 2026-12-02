@@ -1,13 +1,10 @@
 package stackutils
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
@@ -19,7 +16,6 @@ import (
 	composetypes "github.com/compose-spec/compose-go/v2/types"
 	dockerclient "github.com/moby/moby/client"
 	"github.com/pkg/errors"
-	"go.yaml.in/yaml/v3"
 )
 
 const allProfilesWildcard = "*"
@@ -28,17 +24,13 @@ type StackFileValidationConfig struct {
 	Content []byte
 	// AdditionalContents are the stack's override files, merged over Content in deployment order.
 	AdditionalContents [][]byte
-	// ValidateEachFile also validates every file on its own. Swarm deploys with the docker/cli
-	// loader, which merges files differently from compose-go, so the merged project alone is
-	// not what it deploys.
-	ValidateEachFile bool
-	SecuritySettings *portainer.EndpointSecuritySettings
-	Env              map[string]string
-	WorkingDir       string
-	ProjectPath      string
-	StackName        string
-	DockerClient     *dockerclient.Client
-	NetworkAccess    *NetworkAccess
+	SecuritySettings   *portainer.EndpointSecuritySettings
+	Env                map[string]string
+	WorkingDir         string
+	ProjectPath        string
+	StackName          string
+	DockerClient       *dockerclient.Client
+	NetworkAccess      *NetworkAccess
 }
 
 func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) error {
@@ -115,96 +107,6 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 		return err
 	}
 
-	if err := validateProject(ctx, composeConfig, config); err != nil {
-		return err
-	}
-
-	if !config.ValidateEachFile {
-		return nil
-	}
-
-	eachFileOptions := append(slices.Clone(loadOptions), skipConsistencyCheck)
-
-	for _, configFile := range configFiles {
-		if err := checkSwarmFileYAML(configFile.Content); err != nil {
-			return err
-		}
-
-		fileDetails := composeConfigDetails
-		fileDetails.ConfigFiles = []composetypes.ConfigFile{configFile}
-
-		project, err := composeloader.LoadWithContext(ctx, fileDetails, eachFileOptions...)
-		if isEmptyComposeFile(err) {
-			continue
-		}
-
-		if err != nil {
-			return err
-		}
-
-		if err := validateProject(ctx, project, config); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// skipConsistencyCheck lets a single override file load without the image or
-// network definitions it takes from the other stack files.
-func skipConsistencyCheck(o *composeloader.Options) {
-	o.SkipConsistencyCheck = true
-}
-
-// checkSwarmFileYAML rejects YAML that compose-go and the docker/cli loader used
-// for Swarm read differently, so compose-go would validate a different stack than
-// the one Swarm deploys: the `!reset` and `!override` tags, which docker/cli
-// ignores while keeping the tagged value, and more than one YAML document, of
-// which docker/cli reads only the first while compose-go merges them all.
-func checkSwarmFileYAML(content []byte) error {
-	decoder := yaml.NewDecoder(bytes.NewReader(content))
-
-	for documents := 0; ; documents++ {
-		var document yaml.Node
-		if err := decoder.Decode(&document); err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-
-			return err
-		}
-
-		if documents > 0 {
-			return fmt.Errorf("line %d: multiple YAML documents are not supported in Swarm stack files", document.Line)
-		}
-
-		if err := checkNodeMergeTags(&document); err != nil {
-			return err
-		}
-	}
-}
-
-func checkNodeMergeTags(node *yaml.Node) error {
-	if node.Tag == "!reset" || node.Tag == "!override" {
-		return fmt.Errorf("line %d: the %s tag is not supported in Swarm stack files", node.Line, node.Tag)
-	}
-
-	for _, child := range node.Content {
-		if err := checkNodeMergeTags(child); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// isEmptyComposeFile reports whether compose-go rejected a file for having no
-// content, such as an override holding only comments or `!reset` tags.
-func isEmptyComposeFile(err error) bool {
-	return err != nil && err.Error() == "empty compose file"
-}
-
-func validateProject(ctx context.Context, composeConfig *composetypes.Project, config StackFileValidationConfig) error {
 	if !config.SecuritySettings.AllowBindMountsForRegularUsers {
 		for volumeKey, volumeConfig := range composeConfig.Volumes {
 			if docker.IsBindMount(docker.MountDescriptor{Driver: volumeConfig.Driver, DriverOpts: volumeConfig.DriverOpts}) {
@@ -309,6 +211,12 @@ func validateProject(ctx context.Context, composeConfig *composetypes.Project, c
 	return authorizeStackNetworks(ctx, composeConfig, config)
 }
 
+// isEmptyComposeFile reports whether compose-go rejected a file for having no
+// content, such as an override holding only comments or `!reset` tags.
+func isEmptyComposeFile(err error) bool {
+	return err != nil && err.Error() == "empty compose file"
+}
+
 func authorizeStackNetworks(ctx context.Context, project *composetypes.Project, config StackFileValidationConfig) error {
 	if config.NetworkAccess != nil && config.NetworkAccess.Unrestricted {
 		return nil
@@ -334,6 +242,16 @@ func authorizeStackNetworks(ctx context.Context, project *composetypes.Project, 
 		}
 	}
 
+	return authorizeNetworkNames(ctx, existingNetworks, stackNetworks, config.DockerClient, config.NetworkAccess)
+}
+
+// authorizeNetworkNames checks the user may join the existing networks and
+// create, or join if they exist, the stack networks.
+func authorizeNetworkNames(ctx context.Context, existingNetworks, stackNetworks []string, dockerClient *dockerclient.Client, networkAccess *NetworkAccess) error {
+	if networkAccess != nil && networkAccess.Unrestricted {
+		return nil
+	}
+
 	existingNetworks = ReferencedNetworkNames(existingNetworks)
 	stackNetworks = ReferencedNetworkNames(stackNetworks)
 
@@ -341,19 +259,19 @@ func authorizeStackNetworks(ctx context.Context, project *composetypes.Project, 
 		return nil
 	}
 
-	if config.NetworkAccess == nil {
+	if networkAccess == nil {
 		return errors.New("unable to verify network access without network access information")
 	}
 
-	if config.DockerClient == nil {
+	if dockerClient == nil {
 		return errors.New("unable to verify network access without a Docker client")
 	}
 
-	if err := config.NetworkAccess.AuthorizeNetworks(ctx, config.DockerClient, existingNetworks, false); err != nil {
+	if err := networkAccess.AuthorizeNetworks(ctx, dockerClient, existingNetworks, false); err != nil {
 		return err
 	}
 
-	return config.NetworkAccess.AuthorizeNetworks(ctx, config.DockerClient, stackNetworks, true)
+	return networkAccess.AuthorizeNetworks(ctx, dockerClient, stackNetworks, true)
 }
 
 func checkBuildContextSource(name, buildContext, projectPath string) error {
@@ -489,15 +407,20 @@ func checkFileObjectSource(kind, name, file, projectPath string) error {
 	return nil
 }
 
-// ValidateComposeURLs loads the stack files as one project and checks that every
-// external URL (build contexts and image registry hostnames) is permitted by the
-// active SSRF policy. It is a no-op when SSRF protection is disabled.
+// ValidateComposeURLs loads the stack files as one project, the way the stack's
+// deployer does, and checks that every external URL (build contexts and image
+// registry hostnames) is permitted by the active SSRF policy. It is a no-op when
+// SSRF protection is disabled.
 func ValidateComposeURLs(ctx context.Context, stack *portainer.Stack, fileService portainer.FileService) error {
 	if !ssrf.IsEnabled() {
 		return nil
 	}
 
-	env, err := buildValidationEnv(stack)
+	if stack.Type == portainer.DockerSwarmStack {
+		return validateSwarmStackURLs(ctx, stack)
+	}
+
+	env, err := BuildEnvMap(stack)
 	if err != nil {
 		return errors.Wrap(err, "failed to build stack environment variables")
 	}
@@ -519,20 +442,6 @@ func ValidateComposeURLs(ctx context.Context, stack *portainer.Stack, fileServic
 		return errors.Wrap(err, "stack file contains a URL blocked by the SSRF policy")
 	}
 
-	if stack.Type != portainer.DockerSwarmStack {
-		return nil
-	}
-
-	for _, content := range contents {
-		if err := checkSwarmFileYAML(content); err != nil {
-			return errors.Wrap(err, "stack file cannot be checked against the SSRF policy")
-		}
-
-		if err := checkComposeFileURLs(ctx, [][]byte{content}, env, workingDir, skipConsistencyCheck); err != nil && !isEmptyComposeFile(err) {
-			return errors.Wrap(err, "stack file contains a URL blocked by the SSRF policy")
-		}
-	}
-
 	return nil
 }
 
@@ -551,7 +460,7 @@ func ValidateEdgeStackComposeContent(ctx context.Context, deploymentType portain
 	return nil
 }
 
-func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string]string, workingDir string, extraOptions ...func(*composeloader.Options)) error {
+func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string]string, workingDir string) error {
 	configFiles := make([]composetypes.ConfigFile, 0, len(contents))
 	for _, content := range contents {
 		configFiles = append(configFiles, composetypes.ConfigFile{Content: content})
@@ -563,12 +472,12 @@ func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string
 		WorkingDir:  workingDir,
 	}
 
-	loadOptions := append([]func(*composeloader.Options){
+	composeConfig, err := composeloader.LoadWithContext(
+		ctx,
+		composeConfigDetails,
 		composeloader.WithSkipValidation,
 		composeloader.WithProfiles([]string{allProfilesWildcard}),
-	}, extraOptions...)
-
-	composeConfig, err := composeloader.LoadWithContext(ctx, composeConfigDetails, loadOptions...)
+	)
 	if err != nil {
 		return err
 	}
@@ -583,12 +492,18 @@ func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string
 			}
 		}
 
-		if service.Image != "" {
-			if registry := extractImageRegistry(service.Image); registry != "" {
-				if err := ssrf.CheckURL(ctx, "https://"+registry); err != nil {
-					return fmt.Errorf("service %q: image registry %q blocked: %w", service.Name, registry, err)
-				}
-			}
+		if err := checkImageURL(ctx, service.Name, service.Image); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func checkImageURL(ctx context.Context, serviceName, image string) error {
+	if registry := extractImageRegistry(image); registry != "" {
+		if err := ssrf.CheckURL(ctx, "https://"+registry); err != nil {
+			return fmt.Errorf("service %q: image registry %q blocked: %w", serviceName, registry, err)
 		}
 	}
 
@@ -613,7 +528,15 @@ func extractImageRegistry(imageRef string) string {
 }
 
 func ValidateStackFiles(ctx context.Context, stack *portainer.Stack, securitySettings *portainer.EndpointSecuritySettings, fileService portainer.FileService, dockerClient *dockerclient.Client, networkAccess *NetworkAccess) error {
-	env, err := buildValidationEnv(stack)
+	if stack.Type == portainer.DockerSwarmStack {
+		if err := validateSwarmStackFiles(ctx, stack, securitySettings, dockerClient, networkAccess); err != nil {
+			return errors.Wrap(err, "stack config file is invalid")
+		}
+
+		return nil
+	}
+
+	env, err := BuildEnvMap(stack)
 	if err != nil {
 		return errors.Wrap(err, "failed to build stack environment variables")
 	}
@@ -634,7 +557,6 @@ func ValidateStackFiles(ctx context.Context, stack *portainer.Stack, securitySet
 	if err := IsValidStackFile(ctx, StackFileValidationConfig{
 		Content:            contents[0],
 		AdditionalContents: contents[1:],
-		ValidateEachFile:   stack.Type == portainer.DockerSwarmStack,
 		SecuritySettings:   securitySettings,
 		Env:                env,
 		WorkingDir:         workingDir,

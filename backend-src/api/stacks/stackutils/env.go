@@ -9,7 +9,6 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
-	"github.com/portainer/portainer/pkg/libstack"
 
 	"github.com/compose-spec/compose-go/v2/dotenv"
 )
@@ -56,39 +55,4 @@ func BuildEnvMap(stack *portainer.Stack) (map[string]string, error) {
 	maps.Copy(env, stackVars)
 
 	return env, nil
-}
-
-// BuildSwarmEnvMap builds the variables the Swarm deployer interpolates stack
-// files with (see getConfigDetails in pkg/libstack/swarm): the PORTAINER_
-// prefixed process variables, then the stack variables taken verbatim. It reads
-// no .env file and no other process variables. Relative path stacks are deployed
-// by the compose unpacker, which only receives the stack variables.
-func BuildSwarmEnvMap(stack *portainer.Stack) map[string]string {
-	var vars []string
-	if !IsRelativePathStack(stack) {
-		vars = libstack.PortainerEnvVars()
-	}
-
-	for _, pair := range stack.Env {
-		vars = append(vars, pair.Name+"="+pair.Value)
-	}
-
-	env := make(map[string]string, len(vars))
-	for _, e := range vars {
-		if k, v, _ := strings.Cut(e, "="); k != "" {
-			env[k] = v
-		}
-	}
-
-	return env
-}
-
-// buildValidationEnv returns the variables the stack's deployer interpolates
-// its files with.
-func buildValidationEnv(stack *portainer.Stack) (map[string]string, error) {
-	if stack.Type == portainer.DockerSwarmStack {
-		return BuildSwarmEnvMap(stack), nil
-	}
-
-	return BuildEnvMap(stack)
 }
