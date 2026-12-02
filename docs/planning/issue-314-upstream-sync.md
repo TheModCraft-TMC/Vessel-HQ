@@ -48,6 +48,26 @@ Rules used:
 - **Deferred `ff5a29ef3`**: the home stat card redesign needs a design decision,
   because Vessel styles these cards differently.
 
+## Review round 1
+
+Five reviewers (Claude Opus 5.5, Claude Fable 5.2, GPT-6.2 Astra, GPT-6.2 Sol,
+Gemini 4 Neon) checked the branch. Fixed afterwards:
+
+- Stack webhooks were visible on stack inspect and in GitOps workflow responses
+  to users who may not manage the stack (Vessel lets them read stacks).
+- Webhook redeploys ran with the request context, which ends with the 202 reply.
+- Network details re-read a deleted network because of realtime invalidation.
+- Console CSP gained `base-uri` and `form-action`; root lint rules and the Alpine
+  CA bundle were ported.
+
+Reported but not changed, because the code is the same as upstream
+`release/2.45`: stored Git credential reuse when a stack's URL changes,
+Kubernetes namespace and custom resource scope checks, Compose URL checks on
+redeploy and start, per-file Compose validation, the Kubernetes proxy endpoint
+type, the `nat` network exemption, stack start status order, Swarm file backup
+removal and the optional `endpointId` contract. Older Vessel gaps found in the
+review are tracked in #324.
+
 ## Checks (December 2, Darwin ARM64)
 
 | Check | Result |
