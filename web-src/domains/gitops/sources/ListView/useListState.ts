@@ -1,8 +1,6 @@
+import { asEnum } from '@/shared/utils/enum';
 import { buildGroupSortExtras } from '@/ui/components/data-table/groupSortState';
-import {
-  asEnum,
-  useTableStateFromUrl,
-} from '@/ui/components/data-table/useTableStateFromUrl';
+import { useTableStateFromUrl } from '@/ui/components/data-table/useTableStateFromUrl';
 
 import { SourceStatus, SourceType } from '../types';
 

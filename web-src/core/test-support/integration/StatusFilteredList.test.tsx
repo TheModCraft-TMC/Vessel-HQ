@@ -6,10 +6,8 @@ import userEvent from '@testing-library/user-event';
 
 import { configureTestNavigation } from '@/core/test-support/next-navigation';
 import { withTestRouter } from '@/core/test-support/withRouter';
-import {
-  useTableStateFromUrl,
-  asEnum,
-} from '@/ui/components/data-table/useTableStateFromUrl';
+import { asEnum } from '@/shared/utils/enum';
+import { useTableStateFromUrl } from '@/ui/components/data-table/useTableStateFromUrl';
 import { buildGroupSortExtras } from '@/ui/components/data-table/groupSortState';
 import {
   StatusSummaryBar,

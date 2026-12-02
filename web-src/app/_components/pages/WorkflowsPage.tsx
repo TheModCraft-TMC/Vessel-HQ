@@ -12,7 +12,7 @@ import {
 import { useWorkflows } from '@/domains/gitops/workflows/queries/useWorkflows';
 import { effectiveWorkflowStatus } from '@/domains/gitops/workflows/status';
 import { Workflow, WorkflowStatus } from '@/domains/gitops/workflows/types';
-import { asEnum } from '@/ui/components/data-table/useTableStateFromUrl';
+import { asEnum } from '@/shared/utils/enum';
 import {
   SortableGroup,
   SortableList,
