@@ -11,6 +11,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/http/proxy"
+	"github.com/portainer/portainer/api/http/proxy/factory/docker"
 	"github.com/portainer/portainer/api/http/proxy/factory/kubernetes"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/kubernetes/cli"
@@ -95,4 +96,12 @@ func checkOrigin(r *http.Request) bool {
 // changed. The event deliberately carries no resource names or identifiers.
 func (h *Handler) PublishMutation() {
 	h.eventHub.publish()
+}
+
+func (handler *Handler) dockerTransport(endpoint *portainer.Endpoint) (*docker.Transport, error) {
+	return docker.NewTransport(&docker.TransportParameters{
+		Endpoint:            endpoint,
+		DataStore:           handler.DataStore,
+		DockerClientFactory: handler.DockerClientFactory,
+	}, nil, nil, nil)
 }
