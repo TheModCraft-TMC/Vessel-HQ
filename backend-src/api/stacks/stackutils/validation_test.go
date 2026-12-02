@@ -2075,30 +2075,8 @@ func TestValidateStackFiles_MultiFileStackIsValidatedAsMergedProject(t *testing.
 	f := func(base, override string, wantErrSubstring string) {
 		t.Helper()
 
-		fileService, err := filesystem.NewService(t.TempDir(), "")
-		require.NoError(t, err)
-
-		projectPath := t.TempDir()
-		err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte(base), 0o600)
-		require.NoError(t, err)
-		err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.override.yml"), []byte(override), 0o600)
-		require.NoError(t, err)
-
-		stack := &portainer.Stack{
-			Name:            "mystack",
-			ProjectPath:     projectPath,
-			EntryPoint:      "docker-compose.yml",
-			AdditionalFiles: []string{"docker-compose.override.yml"},
-		}
-
-		err = ValidateStackFiles(t.Context(), stack, &portainer.EndpointSecuritySettings{}, fileService, dockerClient, access)
-		if wantErrSubstring == "" {
-			require.NoError(t, err)
-
-			return
-		}
-
-		require.ErrorContains(t, err, wantErrSubstring)
+		stack, fileService := newStackFiles(t, portainer.DockerComposeStack, []string{base, override}, nil)
+		requireValidationResult(t, ValidateStackFiles(t.Context(), stack, &portainer.EndpointSecuritySettings{}, fileService, dockerClient, access), wantErrSubstring)
 	}
 
 	// an override can rely on the image declared in the base file
@@ -2173,29 +2151,8 @@ func TestValidateComposeURLs_MultiFileStackIsCheckedAsMergedProject(t *testing.T
 	f := func(base, override string, wantErrSubstring string) {
 		t.Helper()
 
-		fileService, err := filesystem.NewService(t.TempDir(), "")
-		require.NoError(t, err)
-
-		projectPath := t.TempDir()
-		err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte(base), 0o600)
-		require.NoError(t, err)
-		err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.override.yml"), []byte(override), 0o600)
-		require.NoError(t, err)
-
-		stack := &portainer.Stack{
-			ProjectPath:     projectPath,
-			EntryPoint:      "docker-compose.yml",
-			AdditionalFiles: []string{"docker-compose.override.yml"},
-		}
-
-		err = ValidateComposeURLs(t.Context(), stack, fileService)
-		if wantErrSubstring == "" {
-			require.NoError(t, err)
-
-			return
-		}
-
-		require.ErrorContains(t, err, wantErrSubstring)
+		stack, fileService := newStackFiles(t, portainer.DockerComposeStack, []string{base, override}, nil)
+		requireValidationResult(t, ValidateComposeURLs(t.Context(), stack, fileService), wantErrSubstring)
 	}
 
 	// an override can rely on the image declared in the base file

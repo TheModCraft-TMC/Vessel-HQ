@@ -34,10 +34,7 @@ type StackFileValidationConfig struct {
 }
 
 func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) error {
-	configFiles := []composetypes.ConfigFile{{Content: config.Content}}
-	for _, content := range config.AdditionalContents {
-		configFiles = append(configFiles, composetypes.ConfigFile{Content: content})
-	}
+	configFiles := composeConfigFiles(append([][]byte{config.Content}, config.AdditionalContents...))
 
 	composeConfigDetails := composetypes.ConfigDetails{
 		ConfigFiles: configFiles,
@@ -209,6 +206,15 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 	}
 
 	return authorizeStackNetworks(ctx, composeConfig, config)
+}
+
+func composeConfigFiles(contents [][]byte) []composetypes.ConfigFile {
+	configFiles := make([]composetypes.ConfigFile, 0, len(contents))
+	for _, content := range contents {
+		configFiles = append(configFiles, composetypes.ConfigFile{Content: content})
+	}
+
+	return configFiles
 }
 
 // isEmptyComposeFile reports whether compose-go rejected a file for having no
@@ -420,22 +426,9 @@ func ValidateComposeURLs(ctx context.Context, stack *portainer.Stack, fileServic
 		return validateSwarmStackURLs(ctx, stack)
 	}
 
-	env, err := BuildEnvMap(stack)
+	contents, env, workingDir, err := readComposeStackFiles(stack, fileService)
 	if err != nil {
-		return errors.Wrap(err, "failed to build stack environment variables")
-	}
-
-	workingDir := filesystem.JoinPaths(stack.ProjectPath, path.Dir(stack.EntryPoint))
-
-	var contents [][]byte
-
-	for _, file := range GetStackFilePaths(stack, false) {
-		stackContent, err := fileService.GetFileContent(stack.ProjectPath, file)
-		if err != nil {
-			return errors.Wrap(err, "failed to get stack file content")
-		}
-
-		contents = append(contents, stackContent)
+		return err
 	}
 
 	if err := checkComposeFileURLs(ctx, contents, env, workingDir); err != nil {
@@ -461,13 +454,8 @@ func ValidateEdgeStackComposeContent(ctx context.Context, deploymentType portain
 }
 
 func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string]string, workingDir string) error {
-	configFiles := make([]composetypes.ConfigFile, 0, len(contents))
-	for _, content := range contents {
-		configFiles = append(configFiles, composetypes.ConfigFile{Content: content})
-	}
-
 	composeConfigDetails := composetypes.ConfigDetails{
-		ConfigFiles: configFiles,
+		ConfigFiles: composeConfigFiles(contents),
 		Environment: env,
 		WorkingDir:  workingDir,
 	}
@@ -527,6 +515,28 @@ func extractImageRegistry(imageRef string) string {
 	return ""
 }
 
+// readComposeStackFiles reads the stack files in deployment order, with the
+// variables and working directory compose-go loads them with.
+func readComposeStackFiles(stack *portainer.Stack, fileService portainer.FileService) ([][]byte, map[string]string, string, error) {
+	env, err := BuildEnvMap(stack)
+	if err != nil {
+		return nil, nil, "", errors.Wrap(err, "failed to build stack environment variables")
+	}
+
+	var contents [][]byte
+
+	for _, file := range GetStackFilePaths(stack, false) {
+		stackContent, err := fileService.GetFileContent(stack.ProjectPath, file)
+		if err != nil {
+			return nil, nil, "", errors.Wrap(err, "failed to get stack file content")
+		}
+
+		contents = append(contents, stackContent)
+	}
+
+	return contents, env, filesystem.JoinPaths(stack.ProjectPath, path.Dir(stack.EntryPoint)), nil
+}
+
 func ValidateStackFiles(ctx context.Context, stack *portainer.Stack, securitySettings *portainer.EndpointSecuritySettings, fileService portainer.FileService, dockerClient *dockerclient.Client, networkAccess *NetworkAccess) error {
 	if stack.Type == portainer.DockerSwarmStack {
 		if err := validateSwarmStackFiles(ctx, stack, securitySettings, dockerClient, networkAccess); err != nil {
@@ -536,22 +546,9 @@ func ValidateStackFiles(ctx context.Context, stack *portainer.Stack, securitySet
 		return nil
 	}
 
-	env, err := BuildEnvMap(stack)
+	contents, env, workingDir, err := readComposeStackFiles(stack, fileService)
 	if err != nil {
-		return errors.Wrap(err, "failed to build stack environment variables")
-	}
-
-	workingDir := filesystem.JoinPaths(stack.ProjectPath, path.Dir(stack.EntryPoint))
-
-	var contents [][]byte
-
-	for _, file := range GetStackFilePaths(stack, false) {
-		stackContent, err := fileService.GetFileContent(stack.ProjectPath, file)
-		if err != nil {
-			return errors.Wrap(err, "failed to get stack file content")
-		}
-
-		contents = append(contents, stackContent)
+		return err
 	}
 
 	if err := IsValidStackFile(ctx, StackFileValidationConfig{

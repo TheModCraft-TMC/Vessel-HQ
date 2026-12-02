@@ -64,6 +64,20 @@ func newStackFiles(t *testing.T, stackType portainer.StackType, files []string, 
 	return stack, fileService
 }
 
+// requireValidationResult requires no error when want is empty, and an error
+// containing want otherwise.
+func requireValidationResult(t *testing.T, err error, want string) {
+	t.Helper()
+
+	if want == "" {
+		require.NoError(t, err)
+
+		return
+	}
+
+	require.ErrorContains(t, err, want)
+}
+
 func runStackFilesCases(t *testing.T, testCases []stackFilesCase, validate func(t *testing.T, stack *portainer.Stack, fileService portainer.FileService) error) {
 	t.Helper()
 
@@ -88,14 +102,7 @@ func runStackFilesCases(t *testing.T, testCases []stackFilesCase, validate func(
 					stack.FilesystemPath = "/mnt/stacks"
 				}
 
-				err := validate(t, stack, fileService)
-				if want == "" {
-					require.NoError(t, err)
-
-					return
-				}
-
-				require.ErrorContains(t, err, want)
+				requireValidationResult(t, validate(t, stack, fileService), want)
 			})
 		}
 	}
