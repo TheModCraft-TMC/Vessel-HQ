@@ -408,6 +408,30 @@ func TestCanReadKubeStack_DeployedAdditionalFiles(t *testing.T) {
 	require.True(t, allowed)
 }
 
+func TestCanReadKubeStack_DeploymentRecordWithoutConfigFile(t *testing.T) {
+	t.Parallel()
+
+	projectPath := t.TempDir()
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "stack.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: accessible\n"), 0o600))
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "extra.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: not-accessible\n"), 0o600))
+
+	access := endpointAccess{NonAdminNamespaces: []string{"accessible"}, RESTMapper: testRESTMapper}
+
+	// A deployment record without a config file does not describe the deployed files, so the
+	// entry point and additional files both come from the stack.
+	stack := &portainer.Stack{
+		Type:                  portainer.KubernetesStack,
+		ProjectPath:           projectPath,
+		EntryPoint:            "stack.yaml",
+		AdditionalFiles:       []string{"extra.yaml"},
+		CurrentDeploymentInfo: &portainer.StackDeploymentInfo{ConfigHash: "abc"},
+	}
+
+	allowed, err := CanReadKubeStack(access, stack)
+	require.NoError(t, err)
+	require.False(t, allowed)
+}
+
 func TestCanReadKubeStack_ClusterDiscoveredScope(t *testing.T) {
 	t.Parallel()
 

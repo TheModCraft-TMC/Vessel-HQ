@@ -1,7 +1,6 @@
 package workflows
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"sync"
@@ -278,12 +277,11 @@ func CanReadKubeStack(access endpointAccess, stack *portainer.Stack) (bool, erro
 
 // DeployedManifestPaths returns the manifest paths of the revision the stack is deployed from.
 // Saving git settings changes the entry point and additional files before the stack is redeployed,
-// so both come from the deployment record when there is one.
+// so both come from the deployment record when it names the deployed config file.
 func DeployedManifestPaths(stack *portainer.Stack) []string {
 	entryPoint, additionalFiles := stack.EntryPoint, stack.AdditionalFiles
-	if deployment := stack.CurrentDeploymentInfo; deployment != nil {
-		entryPoint = cmp.Or(deployment.ConfigFilePath, entryPoint)
-		additionalFiles = deployment.AdditionalFiles
+	if deployment := stack.CurrentDeploymentInfo; deployment != nil && deployment.ConfigFilePath != "" {
+		entryPoint, additionalFiles = deployment.ConfigFilePath, deployment.AdditionalFiles
 	}
 
 	paths := make([]string, 0, 1+len(additionalFiles))
