@@ -83,7 +83,7 @@ export function NetworkDetailsContent() {
         network={networkQuery.data}
         ipv4Configs={getIPv4Configs(networkQuery.data.IPAM?.Config)}
         ipv6Configs={getIPv6Configs(networkQuery.data.IPAM?.Config)}
-        allowRemoveNetwork={!isSystemNetwork(networkQuery.data.Name)}
+        allowRemoveNetwork={!isSystemNetwork(networkQuery.data)}
         onRemoveNetworkClicked={onRemoveNetworkClicked}
       />
 
@@ -95,7 +95,7 @@ export function NetworkDetailsContent() {
         }
         resourceControl={resourceControl}
         resourceType={ResourceControlType.Network}
-        disableOwnershipChange={isSystemNetwork(networkQuery.data.Name)}
+        disableOwnershipChange={isSystemNetwork(networkQuery.data)}
         resourceId={networkId}
         environmentId={environmentId}
       />

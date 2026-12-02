@@ -1,9 +1,20 @@
-import type { IPConfig } from './network';
+import type { DockerNetwork, IPConfig } from './network';
 
-const systemNetworks = ['host', 'bridge', 'ingress', 'nat', 'none'];
+const builtInNetworkNames = ['host', 'bridge', 'ingress', 'none'];
 
-export function isSystemNetwork(networkName: string) {
-  return systemNetworks.includes(networkName);
+// The default network of Windows engines. On Linux any user can create a
+// network with this name, so it is only a system network with the nat driver.
+const windowsNatNetworkName = 'nat';
+
+export function isSystemNetwork({
+  Name,
+  Driver,
+}: Pick<DockerNetwork, 'Name' | 'Driver'>) {
+  if (Name === windowsNatNetworkName) {
+    return Driver === windowsNatNetworkName;
+  }
+
+  return builtInNetworkNames.includes(Name);
 }
 
 export function getIPv4Configs(configs: IPConfig[] = []) {
