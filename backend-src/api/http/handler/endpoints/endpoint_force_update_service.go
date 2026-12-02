@@ -6,12 +6,18 @@ import (
 	"net/http"
 	"strings"
 
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/swarm"
 	"github.com/moby/moby/client"
 
 	portaineree "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/docker/consts"
 	"github.com/portainer/portainer/api/docker/images"
+	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/uac"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -52,7 +58,7 @@ type forceUpdateServiceResponse struct {
 // @success 200 {object} forceUpdateServiceResponse "Success"
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
-// @failure 404 "endpoint not found"
+// @failure 404 "endpoint not found, or service not found or not accessible"
 // @failure 500 "Server error"
 // @router /endpoints/{id}/forceupdateservice [put]
 func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -92,8 +98,14 @@ func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *htt
 
 	serviceResult, err := dockerClient.ServiceInspect(context.Background(), payload.ServiceID, client.ServiceInspectOptions{InsertDefaults: true})
 	service := serviceResult.Service
-	if err != nil {
+	if cerrdefs.IsNotFound(err) {
+		return httperror.NotFound("service not found", nil)
+	} else if err != nil {
 		return httperror.InternalServerError("Error looking up service", err)
+	}
+
+	if httpErr := handler.authorizeServiceForceUpdate(r, endpoint, service); httpErr != nil {
+		return httpErr
 	}
 
 	service.Spec.TaskTemplate.ForceUpdate++
@@ -102,7 +114,7 @@ func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *htt
 		service.Spec.TaskTemplate.ContainerSpec.Image = strings.Split(service.Spec.TaskTemplate.ContainerSpec.Image, "@sha")[0]
 	}
 
-	newService, err := dockerClient.ServiceUpdate(context.Background(), payload.ServiceID, client.ServiceUpdateOptions{Version: service.Version, Spec: service.Spec, QueryRegistry: true})
+	newService, err := dockerClient.ServiceUpdate(context.Background(), service.ID, client.ServiceUpdateOptions{Version: service.Version, Spec: service.Spec, QueryRegistry: true})
 	if err != nil {
 		return httperror.InternalServerError("Error force update service", err)
 	}
@@ -113,13 +125,13 @@ func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *htt
 	go func() {
 		defer logs.CloseAndLogErr(dockerClient)
 
-		images.EvictImageStatus(payload.ServiceID)
+		images.EvictImageStatus(service.ID)
 		images.EvictImageStatus(service.Spec.Labels[consts.SwarmStackNameLabel])
 
 		// ignore errors from this cleanup function, log them instead
 		containersResult, err := dockerClient.ContainerList(context.TODO(), client.ContainerListOptions{
 			All:     true,
-			Filters: make(client.Filters).Add("label", consts.SwarmServiceIDLabel+"="+payload.ServiceID),
+			Filters: make(client.Filters).Add("label", consts.SwarmServiceIDLabel+"="+service.ID),
 		})
 		containers := containersResult.Items
 		if err != nil {
@@ -132,4 +144,41 @@ func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *htt
 	}()
 
 	return response.JSON(w, forceUpdateServiceResponse{Warnings: newService.Warnings})
+}
+
+// authorizeServiceForceUpdate applies the service resource control, as the Docker proxy does for service updates
+func (handler *Handler) authorizeServiceForceUpdate(
+	r *http.Request,
+	endpoint *portaineree.Endpoint,
+	service swarm.Service,
+) *httperror.HandlerError {
+	securityContext, err := security.RetrieveRestrictedRequestContext(r)
+	if err != nil {
+		return httperror.InternalServerError("Unable to retrieve user details from request context", err)
+	}
+
+	if securityContext.IsAdmin {
+		return nil
+	}
+
+	var resourceControl *portaineree.ResourceControl
+	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		resourceControl, err = uac.ServiceResourceControlGetter(tx, endpoint.ID)(service)
+		return err
+	}); err != nil {
+		return httperror.InternalServerError("Unable to verify service access", err)
+	}
+
+	if !authorization.UserCanAccessResource(
+		securityContext.UserID,
+		authorization.TeamIDs(securityContext.UserMemberships),
+		resourceControl,
+	) {
+		// returned a 404 both for missing services and for services the caller cannot access,
+		// so the response does not reveal whether a service exists
+		return httperror.NotFound("service not found", nil)
+	}
+
+	return nil
 }
