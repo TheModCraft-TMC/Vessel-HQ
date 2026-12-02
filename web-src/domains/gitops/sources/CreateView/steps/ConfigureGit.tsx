@@ -3,8 +3,10 @@ import { useFormikContext } from 'formik';
 import { Input } from '@/ui/components/forms/Input';
 import { FormControl } from '@/ui/components/forms/FormControl';
 import { SwitchField } from '@/ui/components/forms/SwitchField';
+import { isBE } from '@/shared/feature-flags/feature-flags.service';
 
 import { IntervalField } from '../../components/IntervalField';
+import { PollingIntervalScopeTip } from '../../components/PollingIntervalScopeTip';
 import { FormValues } from '../type';
 
 import { Authentication } from './Authentication';
@@ -65,6 +67,7 @@ export function ConfigureGit() {
             onChange={(value) => setFieldValue('git.polling.interval', value)}
             errors={errors.git?.polling?.interval}
           />
+          {!isBE && <PollingIntervalScopeTip />}
         </div>
       )}
 

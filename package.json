@@ -13,7 +13,7 @@
   "licenses": [
     {
       "type": "Zlib",
-      "url": "https://raw.githubusercontent.com/portainer/portainer/develop/LICENSE"
+      "url": "https://raw.githubusercontent.com/portainer/portainer/HEAD/LICENSE"
     }
   ],
   "scripts": {
@@ -235,9 +235,12 @@
       "shell-quote": "^1.8.4",
       "js-yaml@4": "^4.3.2",
       "follow-redirects@>=1.16.0 <1.16.2": "1.16.2",
-      "glob@>=9 <14.0.2": "14.0.2",
-      "minimatch@<11.0.1": "11.0.1",
-      "i18next": "26.3.4"
+      "i18next": "26.3.4",
+      "glob@>=9 <14.0.7": "14.0.7",
+      "minimatch@<11.0.10": "11.0.10",
+      "cross-spawn@>=7.0.0 <7.1.0": "7.1.0",
+      "ws@>=8.0.0 <8.23.1": "8.23.1",
+      "terser@>=5.0.0 <5.51.4": "5.51.4"
     },
     "configDependencies": {
       "@pnpm/plugin-types-fixer": "0.1.0+sha512-bLww63gRHi7siYTqFJb5qNdcXadU0jv20Et6z5AryMZ7FlLolbEJOrXLpg8+amQZNHHNW1dfFUBGVw/9ezQbFg=="
@@ -254,7 +257,7 @@
       "babel-plugin-lodash@3.3.4": "patches/babel-plugin-lodash@3.3.4.patch",
       "@hey-api/openapi-ts@0.99.0": "patches/@hey-api__openapi-ts@0.99.0.patch",
       "deepmerge@4.3.1": "patches/deepmerge@4.3.1.patch",
-      "minimatch@11.0.1": "patches/minimatch@11.0.1.patch"
+      "minimatch@11.0.10": "patches/minimatch@11.0.10.patch"
     }
   },
   "browserslist": "last 2 versions",

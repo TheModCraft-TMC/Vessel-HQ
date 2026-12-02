@@ -44,8 +44,12 @@ export function NetworkDetailsContent() {
 
   const { id: networkId, nodeName } = useRouteParams();
   const environmentId = useEnvironmentId();
-  const networkQuery = useNetwork(environmentId, networkId, { nodeName });
   const deleteNetworkMutation = useDeleteNetwork(environmentId);
+  // Realtime invalidation refetches active queries, so stop reading a network once it is being deleted
+  const networkQuery = useNetwork(environmentId, networkId, {
+    nodeName,
+    enabled: deleteNetworkMutation.isIdle || deleteNetworkMutation.isError,
+  });
   const disconnectContainerMutation = useDisconnectContainer({
     environmentId,
     networkId,

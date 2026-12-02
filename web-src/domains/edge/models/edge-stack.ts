@@ -8,6 +8,7 @@ import { RegistryId } from '@/domains/registries';
 import { EnvVar } from '@/ui/components/forms/EnvironmentVariablesFieldset/types';
 import { EdgeGroup } from '@/domains/edge/models/edge-group';
 import { type StaggerConfig } from '@/domains/edge/models/stagger-config';
+import { makeGetEnumParam } from '@/shared/utils/enum';
 
 export {
   type StaggerConfig,
@@ -46,6 +47,8 @@ export enum StatusType {
   /** Completed represents a completed Edge stack */
   Completed,
 }
+
+export const getEdgeStackStatusType = makeGetEnumParam(StatusType);
 
 export interface DeploymentStatus {
   Type: StatusType;

@@ -1,28 +1,40 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { FormEvent } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getPublicSettings, storeReturnUrl } from '@/core/auth';
+import { getPublicSettings, getReturnUrl, storeReturnUrl } from '@/core/auth';
 import {
   authStorage,
   initializeAuthentication,
+  login,
   logout,
   prepareOAuthLogin,
 } from '@/domains/auth';
 
 import { useLoginController } from './useLoginController';
 
+const routerPush = vi.hoisted(() => vi.fn());
+
 vi.mock('next/navigation', () => ({
   usePathname: () => '/login',
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: routerPush }),
 }));
 
-vi.mock('@/core/auth', () => ({
-  getAppState: () => ({ application: { logo: '/logo.svg' } }),
-  getPublicSettings: vi.fn(),
-  isValidReturnUrl: () => true,
-  notifyError: vi.fn(),
-  storeReturnUrl: vi.fn(),
-}));
+vi.mock('@/core/auth', async () => {
+  const { isSameDocumentUrl } = await import('@/shared/helpers/url-utils');
+  return {
+    cleanReturnUrl: vi.fn(),
+    getAppState: () => ({ application: { logo: '/logo.svg' } }),
+    getEnvironments: vi.fn().mockResolvedValue({ value: [{ Id: 1 }] }),
+    getPublicSettings: vi.fn(),
+    getReturnUrl: vi.fn(),
+    initializeAppState: vi.fn(),
+    isSameDocumentUrl,
+    isValidReturnUrl: () => true,
+    notifyError: vi.fn(),
+    storeReturnUrl: vi.fn(),
+  };
+});
 
 vi.mock('@/core/query', () => ({
   clearQueryCache: vi.fn(),
@@ -34,14 +46,16 @@ vi.mock('@/domains/auth', () => ({
   authStorage: {
     getLoginState: () => '',
     setLoginState: vi.fn(),
-    getLogoutReason: () =>
-      sessionStorage.getItem('test-logout-reason') ?? '',
+    getLogoutReason: () => sessionStorage.getItem('test-logout-reason') ?? '',
     setLogoutReason: (reason: string) =>
       sessionStorage.setItem('test-logout-reason', reason),
     clearLogoutReason: () => sessionStorage.removeItem('test-logout-reason'),
   },
+  getAuthenticatedUser: () => undefined,
   initializeAuthentication: vi.fn().mockResolvedValue(false),
+  isAdministrator: () => false,
   isAuthenticated: () => false,
+  login: vi.fn().mockResolvedValue(undefined),
   logout: vi.fn().mockResolvedValue(undefined),
   prepareOAuthLogin: vi.fn(),
 }));
@@ -99,5 +113,25 @@ describe('login logout and error links', () => {
     expect(result.current.formProps.oAuthLoginUri).toBe(
       `${authorizationUri}?state=new-state`
     );
+  });
+
+  it('falls back to the home route when the return URL only changes the hash', async () => {
+    window.history.replaceState(null, '', '/login');
+    vi.mocked(getReturnUrl).mockReturnValue('/login#settings');
+
+    const { result } = renderHook(useLoginController);
+    await waitFor(() =>
+      expect(result.current.formProps.loginInProgress).toBe(false)
+    );
+
+    await act(async () => {
+      await result.current.formProps.onSubmit({
+        preventDefault: vi.fn(),
+      } as unknown as FormEvent<HTMLFormElement>);
+    });
+
+    expect(login).toHaveBeenCalledOnce();
+    expect(routerPush).toHaveBeenCalledWith('/');
+    expect(window.location.pathname).toBe('/login');
   });
 });

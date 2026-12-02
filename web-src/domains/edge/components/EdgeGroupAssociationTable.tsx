@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useTags } from '@/domains/tags';
 import { useGroups } from '@/core/environment-management/environment-groups/queries';
 import { EnvironmentsQueryParams } from '@/core/environment-management/environments/environment.service';
-import { useEnvironmentList } from '@/domains/environments';
+import { getSortType, useEnvironmentList } from '@/domains/environments';
 import { EdgeTypes, Environment } from '@/domains/environments';
 import { AutomationTestingProps } from '@/shared/types';
 import {
@@ -33,7 +33,7 @@ export function EdgeGroupAssociationTable({
     pageLimit: tableState.pageSize,
     page: page + 1,
     search: tableState.search,
-    sort: tableState.sortBy?.id as 'Group' | 'Name',
+    sort: getSortType(tableState.sortBy?.id),
     order: tableState.sortBy?.desc ? 'desc' : 'asc',
     types: EdgeTypes,
     excludeIds: excludeEnvironments?.map((env) => env.Id),

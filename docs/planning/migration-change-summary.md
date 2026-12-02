@@ -2315,3 +2315,10 @@ The separate Portainer 2.45 integration begins with the Compose restriction
 on inherited mounts (`0515df4f2`) and the Helm chart lint adjustment
 (`f217f5253`). The affected Go packages passed on Darwin ARM64. The original
 upstream commits remain outside the Vessel branch ancestry during review.
+
+The rest of Portainer `release/2.45` (up to `6b0f64bf2`) is ported on
+`sync/portainer-2.45-tip` for #314: 46 backend and 23 frontend ports, mostly
+authorization and stack-validation security fixes, plus regenerated API
+contracts. The merge records the upstream tip as a parent. The
+[sync record](issue-314-upstream-sync.md) has each commit's outcome, the kept
+Vessel behaviors and the checks.

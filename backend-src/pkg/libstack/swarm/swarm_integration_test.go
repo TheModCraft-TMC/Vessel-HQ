@@ -122,7 +122,7 @@ services:
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
-	result := deployer.WaitForStatus(ctx, projectName, Options{}, libstack.StatusRunning)
+	result := deployer.WaitForStatus(ctx, projectName, Options{}, libstack.StatusRunning, nil)
 	require.Empty(t, result.ErrorMsg)
 	require.Equal(t, libstack.StatusRunning, result.Status)
 
@@ -135,7 +135,7 @@ services:
 	})
 	require.NoError(t, err)
 
-	result = deployer.WaitForStatus(ctx, projectName, Options{}, libstack.StatusRunning)
+	result = deployer.WaitForStatus(ctx, projectName, Options{}, libstack.StatusRunning, nil)
 	require.Empty(t, result.ErrorMsg)
 	require.Equal(t, libstack.StatusRunning, result.Status)
 
@@ -176,7 +176,7 @@ services:
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
-	result := deployer.WaitForStatus(ctx, projectName, Options{}, libstack.StatusRunning)
+	result := deployer.WaitForStatus(ctx, projectName, Options{}, libstack.StatusRunning, nil)
 	require.Empty(t, result.ErrorMsg)
 	require.Equal(t, libstack.StatusRunning, result.Status)
 }

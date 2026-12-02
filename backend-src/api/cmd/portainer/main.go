@@ -58,6 +58,7 @@ import (
 	"github.com/portainer/portainer/pkg/featureflags"
 	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/libhelm"
+	libhelmcache "github.com/portainer/portainer/pkg/libhelm/cache"
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 	"github.com/portainer/portainer/pkg/libstack/compose"
 	libswarm "github.com/portainer/portainer/pkg/libstack/swarm"
@@ -357,13 +358,13 @@ func initKeyPair(fileService portainer.FileService, signatureService portainer.D
 
 // dbSecretPath build the path to the file that contains the db encryption
 // secret. Normally in Docker this is built from the static path inside
-// /run/secrets for example: /run/secrets/<keyFilenameFlag> but for ease of
-// use outside Docker it also accepts an absolute path
+// portainer.DefaultSecretsDir for example: /run/secrets/<keyFilenameFlag> but
+// for ease of use outside Docker it also accepts an absolute path
 func dbSecretPath(keyFilenameFlag string) string {
 	if path.IsAbs(keyFilenameFlag) {
 		return keyFilenameFlag
 	}
-	return filesystem.JoinPaths("/run/secrets", keyFilenameFlag)
+	return filesystem.JoinPaths(portainer.DefaultSecretsDir, keyFilenameFlag)
 }
 
 func loadEncryptionSecretKey(keyfilename string) []byte {
@@ -480,6 +481,10 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 
 	reverseTunnelService := chisel.NewService(dataStore, shutdownCtx, fileService)
 
+	if err := libhelmcache.Initialize(settings.UserSessionTimeout); err != nil {
+		log.Fatal().Err(err).Msg("failed initializing Helm registry cache")
+	}
+
 	dockerClientFactory := dockerclient.NewClientFactory(signatureService, reverseTunnelService)
 
 	kubernetesClientFactory, err := kubecli.NewClientFactory(signatureService, reverseTunnelService, dataStore, instanceID, *flags.AddrHTTPS, settings.UserSessionTimeout)
@@ -594,7 +599,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	stackDeployer := deployments.NewStackDeployer(swarmStackManager, composeStackManager, kubernetesDeployer, dockerClientFactory, dataStore)
 	sourceScheduler := scheduling.NewSourceScheduler(sched, dataStore, scheduling.Deployers{
 		Stack: func(ctx context.Context, stackID portainer.StackID) error {
-			return deployments.RedeployWhenChanged(ctx, stackID, stackDeployer, dataStore, gitService)
+			return deployments.RedeployWhenChanged(ctx, stackID, stackDeployer, dataStore, gitService, fileService)
 		},
 		StackExists: dataStore.Stack().Exists,
 		EdgeStackExists: func(edgeStackID portainer.EdgeStackID) (bool, error) {

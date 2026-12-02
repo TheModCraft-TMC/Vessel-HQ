@@ -3,7 +3,6 @@ package workflows
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -121,7 +120,8 @@ func fetchStackArtifact(
 		return nil, err
 	}
 
-	if err := checkStackAccessible(tx, k8sFactory, sc, stack, endpointMap, artifact, sourceMap); err != nil {
+	stack, err = checkStackAccessible(tx, k8sFactory, sc, stack, endpointMap, artifact, sourceMap)
+	if err != nil {
 		return nil, err
 	}
 
@@ -131,9 +131,9 @@ func fetchStackArtifact(
 	return &detail, nil
 }
 
-// checkStackAccessible returns ErrResourceNotAccessible if sc cannot access stack, either because
-// its endpoint's Kubernetes namespace/source access is insufficient or because Docker's
-// resource-control-based UAC filters it out.
+// checkStackAccessible returns the stack as sc may see it, or ErrResourceNotAccessible if sc cannot
+// access stack, either because its endpoint's Kubernetes namespace/source access is insufficient or
+// because Docker's resource-control-based UAC filters it out.
 func checkStackAccessible(
 	tx dataservices.DataStoreTx,
 	k8sFactory *cli.ClientFactory,
@@ -142,36 +142,36 @@ func checkStackAccessible(
 	endpointMap map[portainer.EndpointID]portainer.Endpoint,
 	artifact portainer.Artifact,
 	sourceMap map[portainer.SourceID]portainer.Source,
-) error {
+) (portainer.Stack, error) {
 	if stack.Type != portainer.KubernetesStack {
 		accessible, err := svc.FilterDockerStacksByAccess(tx, []portainer.Stack{stack}, sc)
 		if err != nil {
-			return err
+			return stack, err
 		}
 
 		if len(accessible) == 0 {
-			return ErrResourceNotAccessible
+			return stack, ErrResourceNotAccessible
 		}
 
-		return nil
+		return accessible[0], nil
 	}
 
 	ep, epOk := endpointMap[stack.EndpointID]
 	if !epOk {
-		return ErrResourceNotAccessible
+		return stack, ErrResourceNotAccessible
 	}
 
-	access, err := svc.ResolveKubeAccess(k8sFactory, sc, &ep)
+	allowed, err := svc.AuthorizeKubeStackRead(tx, k8sFactory, sc, &ep, &stack)
 	if err != nil {
-		log.Warn().Err(err).Str("context", "checkStackAccessible").Int("endpoint_id", int(ep.ID)).Msg("Failed to resolve kube access for endpoint, filtering artifact")
-		return ErrResourceNotAccessible
+		log.Warn().Err(err).Str("context", "checkStackAccessible").Int("stack_id", int(stack.ID)).Msg("Failed to resolve kube access for stack, filtering artifact")
+		return stack, ErrResourceNotAccessible
 	}
 
-	if (!access.IsKubeAdmin && !slices.Contains(access.NonAdminNamespaces, stack.Namespace)) || !svc.HasAccessibleSource(artifact.Files, sourceMap) {
-		return ErrResourceNotAccessible
+	if !allowed || !svc.HasAccessibleSource(artifact.Files, sourceMap) {
+		return stack, ErrResourceNotAccessible
 	}
 
-	return nil
+	return stack, nil
 }
 
 // fetchEdgeStackArtifact resolves an edge-stack-backed Artifact. The caller (fetchArtifactDetail)

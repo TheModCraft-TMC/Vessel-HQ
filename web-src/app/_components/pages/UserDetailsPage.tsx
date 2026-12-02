@@ -13,6 +13,7 @@ import {
   updateUser,
   useUser,
   userQueryKeys,
+  useUsers,
 } from '@/domains/users';
 import { useCurrentUser } from '@/core/session/useUser';
 import { Button, LoadingButton } from '@/ui/components/buttons';
@@ -55,6 +56,13 @@ export function UserDetailsContent({ userId }: { userId: number }) {
   const { user: currentUser } = useCurrentUser();
   const userQuery = useUser(userId);
   const settingsQuery = usePublicSettings();
+  const isCurrentUserAdmin = currentUser.Role === Role.Admin;
+  const adminCountQuery = useUsers(
+    true,
+    0,
+    isCurrentUserAdmin,
+    (users) => users.filter((u) => u.Role === Role.Admin).length
+  );
   const [username, setUsername] = useState('');
   const [administrator, setAdministrator] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -77,6 +85,7 @@ export function UserDetailsContent({ userId }: { userId: number }) {
   if (!userQuery.data || !settingsQuery.data) return null;
 
   const user = userQuery.data;
+  const isLastAdmin = user.Role === Role.Admin && adminCountQuery.data === 1;
   const detailsChanged =
     username !== user.Username || administrator !== (user.Role === Role.Admin);
   const passwordValid =
@@ -88,7 +97,8 @@ export function UserDetailsContent({ userId }: { userId: number }) {
       <UserProfilePanel
         username={username}
         administrator={administrator}
-        showAdministrator={currentUser.Role === Role.Admin}
+        showAdministrator={isCurrentUserAdmin}
+        isLastAdmin={isLastAdmin}
         canSave={detailsChanged && Boolean(username.trim())}
         canDelete={user.Id !== 1}
         isSaving={updateUserMutation.isLoading}
@@ -189,6 +199,7 @@ function UserProfilePanel({
   username,
   administrator,
   showAdministrator,
+  isLastAdmin,
   canSave,
   canDelete,
   isSaving,
@@ -201,6 +212,7 @@ function UserProfilePanel({
   username: string;
   administrator: boolean;
   showAdministrator: boolean;
+  isLastAdmin: boolean;
   canSave: boolean;
   canDelete: boolean;
   isSaving: boolean;
@@ -227,12 +239,17 @@ function UserProfilePanel({
             <FormControl
               inputId="administrator"
               label="Administrator"
-              tooltip="Administrators have access to Vessel HQ settings as well as full control over all defined environments and their resources."
+              tooltip={
+                isLastAdmin
+                  ? 'This is the only administrator. Make another user an administrator before removing this role.'
+                  : 'Administrators have access to Vessel HQ settings as well as full control over all defined environments and their resources.'
+              }
             >
               <Switch
                 id="administrator"
                 name="administrator"
                 checked={administrator}
+                disabled={isLastAdmin}
                 onChange={onAdministratorChange}
                 data-cy="user-administrator-switch"
               />

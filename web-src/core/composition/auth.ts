@@ -1,7 +1,10 @@
 export { default as darkLogo } from '@/shared/assets/images/vessel-hq-logo-dark.svg';
 export { default as fullLogo } from '@/shared/assets/images/vessel-hq-logo.svg';
 
-export { isValidReturnUrl } from '@/shared/helpers/url-utils';
+export {
+  isSameDocumentUrl,
+  isValidReturnUrl,
+} from '@/shared/helpers/url-utils';
 export { notifyError } from '@/ui/components/toast/notifications';
 export {
   cleanReturnUrl,

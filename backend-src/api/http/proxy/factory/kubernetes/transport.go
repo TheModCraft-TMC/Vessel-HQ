@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"path"
 	"regexp"
@@ -29,6 +30,7 @@ type baseTransport struct {
 	dataStore        dataservices.DataStore
 	jwtService       portainer.JWTService
 	overviewCache    *proxycache.Cache
+	waitForTunnel    func() (string, error)
 }
 
 func newBaseTransport(httpTransport *http.Transport, tokenManager *tokenManager, endpoint *portainer.Endpoint, k8sClientFactory *cli.ClientFactory, dataStore dataservices.DataStore, jwtService portainer.JWTService) *baseTransport {
@@ -116,7 +118,7 @@ func (transport *baseTransport) addTokenForExec(request *http.Request) error {
 		return err
 	}
 
-	token, err := transport.jwtService.GenerateTokenForKubeconfig(tokenData)
+	token, err := transport.jwtService.GenerateTokenForKubeconfig(tokenData, transport.endpoint.ID)
 	if err != nil {
 		return err
 	}
@@ -150,7 +152,7 @@ func (transport *baseTransport) executeKubernetesRequest(request *http.Request) 
 
 func (transport *baseTransport) executeKubernetesRequestUncached(request *http.Request) (*http.Response, error) {
 
-	resp, err := transport.httpTransport.RoundTrip(request)
+	resp, err := transport.sendRequest(request)
 
 	// This fix was made to resolve a k8s e2e test, more detailed investigation should be done later.
 	if err == nil && resp.StatusCode == http.StatusMovedPermanently {
@@ -204,6 +206,29 @@ func isKubernetesOverviewRequest(request *http.Request) bool {
 
 	resource := resourceSegments[len(resourceSegments)-1]
 	return resource != "configmaps" && resource != "secrets"
+}
+
+func (transport *baseTransport) sendRequest(request *http.Request) (*http.Response, error) {
+	resp, err := transport.httpTransport.RoundTrip(request)
+	if transport.waitForTunnel == nil || !isDialError(err) || (request.Body != nil && request.Body != http.NoBody) {
+		return resp, err
+	}
+
+	tunnelAddr, err := transport.waitForTunnel()
+	if err != nil {
+		return nil, err
+	}
+
+	retry := request.Clone(request.Context())
+	retry.URL.Host = tunnelAddr
+
+	return transport.httpTransport.RoundTrip(retry)
+}
+
+func isDialError(err error) bool {
+	var opErr *net.OpError
+
+	return errors.As(err, &opErr) && opErr.Op == "dial"
 }
 
 // #endregion

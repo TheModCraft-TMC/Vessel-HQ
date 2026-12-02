@@ -53,14 +53,16 @@ export function buildContentSecurityPolicy(
     : '';
 
   return [
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${developmentScriptPolicy} https://js.hsforms.net https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://static.cloudflareinsights.com${logRocketScriptPolicy}`,
-    `connect-src 'self' https://cloudflareinsights.com${logRocketConnectPolicy}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${developmentScriptPolicy}${logRocketScriptPolicy}`,
+    `connect-src 'self'${logRocketConnectPolicy}`,
     ...(development
       ? [`child-src 'self' blob:`, `worker-src 'self' blob:`]
       : []),
     `object-src 'none'`,
+    `base-uri 'self'`,
+    `form-action 'self'`,
     `frame-ancestors 'none'`,
-    `frame-src https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/`,
+    `frame-src 'none'`,
   ].join('; ');
 }
 

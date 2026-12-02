@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { EnvironmentId } from '@/domains/environments';
-import { buildDockerProxyUrl } from '@/providers/infrastructure/docker';
+import { buildAgentUrl } from '@/core/docker/agent/queries/build-url';
 import axios, { isAxiosError, parseAxiosError } from '@/shared/http';
 
 export function useApiVersion(
@@ -18,7 +18,7 @@ export function useApiVersion(
 async function getApiVersion(environmentId: EnvironmentId) {
   try {
     const { headers } = await axios.get(
-      buildDockerProxyUrl(environmentId, 'ping')
+      buildAgentUrl(environmentId, 1, 'ping')
     );
     return Number.parseInt(headers['portainer-agent-api-version'], 10) || 1;
   } catch (error) {

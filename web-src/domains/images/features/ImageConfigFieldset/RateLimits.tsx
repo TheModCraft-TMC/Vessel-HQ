@@ -216,7 +216,7 @@ async function getAgentEnvironmentRateLimits(
 ) {
   try {
     const { data } = await axios.get<PullRateLimits>(
-      `endpoints/${environmentId}/${envType}/v2/dockerhub/${registryId}`
+      `endpoints/${environmentId}/agent/${envType}/v2/dockerhub/${registryId}`
     );
     return data;
   } catch (e) {

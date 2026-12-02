@@ -41,10 +41,10 @@ exercise the actual transitive package, including malicious keys and normal
 merge behavior. Fresh npm advisory reports intentionally continue to show the
 low affected-version advisory. No advisory exclusion is configured.
 
-## minimatch 11.0.1
+## minimatch 11.0.10
 
 The scoped dependency override removes vulnerable minimatch 3/10 resolutions.
-`minimatch@11.0.1.patch` retains the maintained nonrecursive matching engine
+`minimatch@11.0.10.patch` retains the maintained nonrecursive matching engine
 while providing the callable CommonJS export used by older Babel/ESLint tools.
 Named exports remain attached and the dedicated ESM entry point is unchanged.
 Parsed segments also expose `_glob` and `Symbol.match` for glob 7, which reads

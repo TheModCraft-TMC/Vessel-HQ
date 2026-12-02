@@ -15947,7 +15947,7 @@ info:
     ```
   license:
     name: zlib
-    url: https://github.com/portainer/portainer/blob/develop/LICENSE
+    url: https://github.com/portainer/portainer/blob/HEAD/LICENSE
   title: PortainerCE API
   version: 2.45.0
 paths:
@@ -16247,6 +16247,8 @@ paths:
             $ref: '#/definitions/customtemplates.fileResponse'
         "400":
           description: Invalid request
+        "403":
+          description: Access denied to resource
         "404":
           description: Custom template not found
         "500":
@@ -17495,6 +17497,8 @@ paths:
             $ref: '#/definitions/portainer.EndpointGroup'
         "400":
           description: Invalid request
+        "403":
+          description: Renaming the default 'Unassigned' group is not allowed
         "404":
           description: EndpointGroup not found
         "500":
@@ -18282,7 +18286,7 @@ paths:
         "403":
           description: Permission denied
         "404":
-          description: endpoint not found
+          description: endpoint not found, or service not found or not accessible
         "500":
           description: Server error
       security:
@@ -19183,6 +19187,7 @@ paths:
       - application/json
       description: |-
         Tests connectivity for a GitOps source, applying optional overrides to the stored configuration.
+        The test ignores the name and interval fields. To send any other field, the user must be the owner of the source or an administrator. Other users can only test the stored settings.
         **Access policy**: authenticated
       operationId: GitOpsSourcesTestById
       parameters:
@@ -19191,8 +19196,9 @@ paths:
         name: id
         required: true
         type: integer
-      - description: Optional connection overrides; omitted fields fall back to stored
-          values
+      - description: Optional changes to the stored settings, used only for this test.
+          A field that is not sent keeps its stored value. Fields other than name
+          and interval need write access to the source
         in: body
         name: body
         schema:
@@ -19207,7 +19213,8 @@ paths:
         "400":
           description: Invalid request payload
         "403":
-          description: Access denied
+          description: Access denied, or the request changes settings and the user
+            has no write access to the source
         "404":
           description: Source not found
         "500":
@@ -25452,10 +25459,11 @@ paths:
         name: id
         required: true
         type: integer
-      - description: Environment identifier
+      - description: Environment(endpoint) identifier the stack belongs to. It can
+          only be used by an administrator to bind a legacy stack that has no environment
+          recorded.
         in: query
         name: endpointId
-        required: true
         type: integer
       - description: Quoted project revision returned by StackFileInspect; stale revisions
           are rejected
@@ -25593,9 +25601,9 @@ paths:
         name: id
         required: true
         type: integer
-      - description: Stacks created before version 1.18.0 might not have an associated
-          environment(endpoint) identifier. Use this optional parameter to set the
-          environment(endpoint) identifier used by the stack.
+      - description: Environment(Endpoint) identifier the stack belongs to. It can
+          only be used by an administrator to bind a legacy stack that has no environment
+          recorded.
         in: query
         name: endpointId
         type: integer
@@ -25640,9 +25648,9 @@ paths:
         name: id
         required: true
         type: integer
-      - description: Stacks created before version 1.18.0 might not have an associated
-          environment(endpoint) identifier. Use this optional parameter to set the
-          environment(endpoint) identifier used by the stack.
+      - description: Environment(Endpoint) identifier the stack belongs to. It can
+          only be used by an administrator to bind a legacy stack that has no environment
+          recorded.
         in: query
         name: endpointId
         type: integer
@@ -25689,12 +25697,6 @@ paths:
         name: id
         required: true
         type: integer
-      - description: Stacks created before version 1.18.0 might not have an associated
-          environment(endpoint) identifier. Use this optional parameter to set the
-          environment(endpoint) identifier used by the stack.
-        in: query
-        name: endpointId
-        type: integer
       - description: Stack migration details
         in: body
         name: body
@@ -25737,7 +25739,7 @@ paths:
         name: id
         required: true
         type: integer
-      - description: Environment identifier
+      - description: Environment(Endpoint) identifier the stack belongs to
         in: query
         name: endpointId
         required: true
@@ -25775,7 +25777,7 @@ paths:
         name: id
         required: true
         type: integer
-      - description: Environment identifier
+      - description: Environment(Endpoint) identifier the stack belongs to
         in: query
         name: endpointId
         required: true
@@ -27078,6 +27080,8 @@ paths:
           description: Permission denied
         "404":
           description: User not found
+        "409":
+          description: User is the last administrator
         "500":
           description: Server error
       security:
@@ -27153,7 +27157,7 @@ paths:
         "404":
           description: User not found
         "409":
-          description: Username already exist
+          description: Username already exist or the user is the last administrator
         "500":
           description: Server error
       security:
@@ -27767,6 +27771,10 @@ paths:
           description: OK
         "400":
           description: Bad Request
+        "403":
+          description: Forbidden
+        "404":
+          description: Not Found
         "409":
           description: Conflict
         "500":

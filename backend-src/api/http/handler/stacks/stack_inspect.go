@@ -77,6 +77,25 @@ func (handler *Handler) stackInspect(w http.ResponseWriter, r *http.Request) *ht
 			}
 			stack.ReadOnly = !canWrite
 		}
+
+		if stack.Type == portainer.KubernetesStack {
+			if httpErr := handler.authorizeKubernetesStackRead(securityContext, endpoint, stack); httpErr != nil {
+				return httpErr
+			}
+		}
+	}
+
+	if stack.AutoUpdate != nil && stack.AutoUpdate.Webhook != "" {
+		canManage, err := handler.userCanManageStacks(securityContext, endpoint)
+		if err != nil {
+			return httperror.InternalServerError("Unable to verify user authorizations to manage stacks", err)
+		}
+
+		if !canManage {
+			autoUpdate := *stack.AutoUpdate
+			autoUpdate.Webhook = ""
+			stack.AutoUpdate = &autoUpdate
+		}
 	}
 
 	if stack.ReadOnly {

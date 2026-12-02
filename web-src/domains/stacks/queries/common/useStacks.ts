@@ -7,7 +7,7 @@ import { queryKeys } from '@/domains/stacks/queries/common/query-keys';
 import axios, { parseAxiosError } from '@/shared/http';
 
 export function useStacks({ enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery(queryKeys.base(), () => getStacks(), {
+  return useQuery(queryKeys.lists(), () => getStacks(), {
     enabled,
     ...withError('Failed loading stack'),
   });

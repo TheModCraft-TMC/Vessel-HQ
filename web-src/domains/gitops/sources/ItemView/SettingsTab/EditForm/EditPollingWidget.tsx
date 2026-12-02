@@ -2,9 +2,11 @@ import { RefreshCwIcon } from 'lucide-react';
 import { useFormikContext } from 'formik';
 
 import { SwitchField } from '@/ui/components/forms/SwitchField';
+import { isBE } from '@/shared/feature-flags/feature-flags.service';
 import { Card } from '@/ui/components/primitives/Card';
 
 import { IntervalField } from '../../../components/IntervalField';
+import { PollingIntervalScopeTip } from '../../../components/PollingIntervalScopeTip';
 
 import { SettingsFormValues } from './types';
 
@@ -34,6 +36,7 @@ export function EditPollingWidget() {
               onChange={(value) => setFieldValue('interval', value)}
               errors={errors.interval}
             />
+            {!isBE && <PollingIntervalScopeTip />}
           </div>
         )}
       </Card.Body>

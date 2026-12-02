@@ -12,13 +12,14 @@ import { queryKeys } from './queryKeys';
 export function useNetwork(
   environmentId: EnvironmentId,
   networkId: NetworkId,
-  { nodeName }: { nodeName?: string } = {}
+  { nodeName, enabled }: { nodeName?: string; enabled?: boolean } = {}
 ) {
   return useQuery(
     [...queryKeys.item(environmentId, networkId), { nodeName }],
     () => getNetwork(environmentId, networkId, { nodeName }),
     {
       ...withError('Unable to get network'),
+      enabled,
     }
   );
 }
