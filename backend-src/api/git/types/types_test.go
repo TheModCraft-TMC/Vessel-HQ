@@ -24,3 +24,13 @@ func TestNormalizeURL(t *testing.T) {
 	f("https://user:pass@github.com/org/repo.git", "https://github.com/org/repo")
 	f("https://github.com/org/repo", "https://github.com/org/repo")
 }
+
+func TestSameRepository(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, SameRepository("https://Example.com/org/repo", "https://example.com/org/repo.git/"))
+	require.True(t, SameRepository("https://example.com/org/repo", "https://user:pass@example.com/org/repo"))
+	require.False(t, SameRepository("https://example.com/org/repo", "https://example.com/org/other"))
+	require.False(t, SameRepository("https://example.com/org/repo", "http://example.com/org/repo"))
+	require.False(t, SameRepository("https://example.com/org/repo", "://bad"))
+}

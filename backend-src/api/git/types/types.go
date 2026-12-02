@@ -95,6 +95,21 @@ func NormalizeURL(rawURL string) (string, error) {
 	return u.String(), nil
 }
 
+// SameRepository reports whether two repository URLs normalize to the same repository.
+func SameRepository(a, b string) bool {
+	normalizedA, err := NormalizeURL(SanitizeURL(a))
+	if err != nil {
+		return false
+	}
+
+	normalizedB, err := NormalizeURL(SanitizeURL(b))
+	if err != nil {
+		return false
+	}
+
+	return normalizedA == normalizedB
+}
+
 // SanitizeURL strips any userinfo (username/password) embedded in rawURL,
 // returning a URL safe to store or return to clients.
 func SanitizeURL(rawURL string) string {

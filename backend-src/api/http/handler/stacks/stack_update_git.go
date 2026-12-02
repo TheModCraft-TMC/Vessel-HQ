@@ -232,7 +232,7 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 	} else {
 		previousGitConfig := *gitConfig
 		gitConfig.TLSSkipVerify = payload.TLSSkipVerify
-		if payload.RepositoryURL != "" {
+		if payload.RepositoryURL != "" && !gittypes.SameRepository(gitConfig.URL, payload.RepositoryURL) {
 			gitConfig.URL = payload.RepositoryURL
 		}
 
@@ -313,24 +313,9 @@ func gitPasswordForUpdate(previous, updated *gittypes.RepoConfig, password strin
 		return password, nil
 	}
 
-	if !sameGitRepository(previous.URL, updated.URL) || previous.TLSSkipVerify != updated.TLSSkipVerify {
+	if previous.URL != updated.URL || previous.TLSSkipVerify != updated.TLSSkipVerify {
 		return "", errGitPasswordRequired
 	}
 
 	return previous.Authentication.Password, nil
-}
-
-// sameGitRepository compares repository URLs the way Git sources are stored and deduplicated.
-func sameGitRepository(a, b string) bool {
-	normalizedA, err := gittypes.NormalizeURL(gittypes.SanitizeURL(a))
-	if err != nil {
-		return false
-	}
-
-	normalizedB, err := gittypes.NormalizeURL(gittypes.SanitizeURL(b))
-	if err != nil {
-		return false
-	}
-
-	return normalizedA == normalizedB
 }

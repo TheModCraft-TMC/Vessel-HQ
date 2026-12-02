@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	storedGitRepoURL  = "https://git.example.com/team/stack.git"
-	storedGitUsername = "deploy"
-	storedGitPassword = "stored-secret"
+	storedGitRepoURL = "https://git.example.com/team/stack.git"
+	// storedGitEffectiveURL is storedGitRepoURL as the source stores it and Git receives it.
+	storedGitEffectiveURL = "https://git.example.com/team/stack"
+	storedGitUsername     = "deploy"
+	storedGitPassword     = "stored-secret"
 )
 
 type gitCredentialCall struct {
@@ -89,13 +91,15 @@ func TestStackUpdateGit_StoredPasswordReuse(t *testing.T) {
 		tls          bool
 		password     string
 		wantStatus   int
+		wantURL      string
 		wantPassword string
 	}{
-		{name: "unchanged repository reuses stored password", url: storedGitRepoURL, wantStatus: http.StatusOK, wantPassword: storedGitPassword},
-		{name: "omitted repository URL reuses stored password", wantStatus: http.StatusOK, wantPassword: storedGitPassword},
+		{name: "unchanged repository reuses stored password", url: storedGitRepoURL, wantStatus: http.StatusOK, wantURL: storedGitEffectiveURL, wantPassword: storedGitPassword},
+		{name: "omitted repository URL reuses stored password", wantStatus: http.StatusOK, wantURL: storedGitEffectiveURL, wantPassword: storedGitPassword},
+		{name: "equivalent repository URL sends the stored password to the stored URL", url: storedGitRepoURL + "/", wantStatus: http.StatusOK, wantURL: storedGitEffectiveURL, wantPassword: storedGitPassword},
 		{name: "changed repository URL requires a new password", url: "https://attacker.example.com/stack.git", wantStatus: http.StatusBadRequest},
 		{name: "disabled TLS verification requires a new password", url: storedGitRepoURL, tls: true, wantStatus: http.StatusBadRequest},
-		{name: "changed repository URL uses the provided password", url: "https://other.example.com/stack.git", password: "new-secret", wantStatus: http.StatusOK, wantPassword: "new-secret"},
+		{name: "changed repository URL uses the provided password", url: "https://other.example.com/stack.git", password: "new-secret", wantStatus: http.StatusOK, wantURL: "https://other.example.com/stack.git", wantPassword: "new-secret"},
 	}
 
 	for _, tc := range tests {
@@ -131,6 +135,7 @@ func TestStackUpdateGit_StoredPasswordReuse(t *testing.T) {
 			}
 
 			require.Len(t, calls, 1)
+			assert.Equal(t, tc.wantURL, calls[0].URL)
 			assert.Equal(t, tc.wantPassword, calls[0].Password)
 		})
 	}
