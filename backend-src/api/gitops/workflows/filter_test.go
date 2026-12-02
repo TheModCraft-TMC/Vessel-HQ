@@ -14,6 +14,9 @@ import (
 	"github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	kfake "k8s.io/client-go/kubernetes/fake"
 
 	"github.com/stretchr/testify/assert"
@@ -259,6 +262,18 @@ func TestFilterK8SStacks_DockerStacksPassThrough(t *testing.T) {
 	assert.Equal(t, "docker-stack", result[0].Name)
 }
 
+// testRESTMapper maps the core and RBAC kinds the tests deploy, and the example.com Widget custom
+// resource as cluster-scoped.
+func testRESTMapper() (meta.RESTMapper, error) {
+	mapper := meta.NewDefaultRESTMapper(nil)
+	mapper.Add(schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}, meta.RESTScopeNamespace)
+	mapper.Add(schema.GroupVersionKind{Version: "v1", Kind: "Namespace"}, meta.RESTScopeRoot)
+	mapper.Add(schema.GroupVersionKind{Group: "rbac.authorization.k8s.io", Version: "v1", Kind: "ClusterRole"}, meta.RESTScopeRoot)
+	mapper.Add(schema.GroupVersionKind{Group: "example.com", Version: "v1", Kind: "Widget"}, meta.RESTScopeRoot)
+
+	return mapper, nil
+}
+
 func TestFilterK8SStacks_NonAdminNamespaces(t *testing.T) {
 	t.Parallel()
 
@@ -314,6 +329,23 @@ func TestFilterK8SStacks_NonAdminNamespaces(t *testing.T) {
 			expectedVisible: false,
 		},
 		{
+			name:            "cluster-scoped custom resource is admin only",
+			manifest:        "apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: w\n",
+			expectedVisible: false,
+		},
+		{
+			name:            "cluster-scoped custom resource is admin only in a granted stack namespace",
+			namespace:       "accessible",
+			manifest:        configMap + "---\napiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: w\n  namespace: accessible\n",
+			expectedVisible: false,
+		},
+		{
+			name:            "kind with unknown scope is admin only",
+			namespace:       "accessible",
+			manifest:        configMap + "---\napiVersion: example.com/v1\nkind: Gadget\nmetadata:\n  name: g\n",
+			expectedVisible: false,
+		},
+		{
 			name:            "empty manifest and not stack namespace",
 			expectedVisible: false,
 		},
@@ -336,12 +368,87 @@ func TestFilterK8SStacks_NonAdminNamespaces(t *testing.T) {
 			}}
 
 			accessMap := map[portainer.EndpointID]endpointAccess{
-				1: {NonAdminNamespaces: []string{"accessible"}},
+				1: {NonAdminNamespaces: []string{"accessible"}, RESTMapper: testRESTMapper},
 			}
 
 			gotVisible := len(filterK8SStacks(stacks, accessMap)) > 0
 
 			assert.Equal(t, tc.expectedVisible, gotVisible)
+		})
+	}
+}
+
+func TestCanReadKubeStack_DeployedAdditionalFiles(t *testing.T) {
+	t.Parallel()
+
+	projectPath := t.TempDir()
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "stack.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: accessible\n"), 0o600))
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "extra.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm\n  namespace: not-accessible\n"), 0o600))
+
+	access := endpointAccess{NonAdminNamespaces: []string{"accessible"}, RESTMapper: testRESTMapper}
+
+	// Saving git settings removed extra.yaml from the configured files, but the deployed revision
+	// still includes it.
+	stack := &portainer.Stack{
+		Type:                  portainer.KubernetesStack,
+		ProjectPath:           projectPath,
+		EntryPoint:            "stack.yaml",
+		CurrentDeploymentInfo: &portainer.StackDeploymentInfo{ConfigFilePath: "stack.yaml", AdditionalFiles: []string{"extra.yaml"}},
+	}
+
+	allowed, err := CanReadKubeStack(access, stack)
+	require.NoError(t, err)
+	require.False(t, allowed)
+
+	// Once redeployed without it, only the entry point's namespace counts.
+	stack.CurrentDeploymentInfo.AdditionalFiles = nil
+
+	allowed, err = CanReadKubeStack(access, stack)
+	require.NoError(t, err)
+	require.True(t, allowed)
+}
+
+func TestCanReadKubeStack_ClusterDiscoveredScope(t *testing.T) {
+	t.Parallel()
+
+	projectPath := t.TempDir()
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "stack.yaml"), []byte("apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: w\n"), 0o600))
+
+	stack := &portainer.Stack{
+		Type:        portainer.KubernetesStack,
+		Namespace:   "default",
+		ProjectPath: projectPath,
+		EntryPoint:  "stack.yaml",
+	}
+
+	for _, tc := range []struct {
+		name            string
+		namespaced      bool
+		expectedAllowed bool
+	}{
+		{name: "namespaced custom resource in a granted namespace", namespaced: true, expectedAllowed: true},
+		{name: "cluster-scoped custom resource", namespaced: false, expectedAllowed: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			clientset := kfake.NewSimpleClientset()
+			clientset.Resources = []*metav1.APIResourceList{{
+				GroupVersion: "example.com/v1",
+				APIResources: []metav1.APIResource{{Name: "widgets", Kind: "Widget", Namespaced: tc.namespaced}},
+			}}
+
+			factory := cli.NewTestClientFactory(1, cli.NewTestKubeClient(clientset))
+			ep := &portainer.Endpoint{ID: 1, Type: portainer.KubernetesLocalEnvironment, GroupID: 1, UserAccessPolicies: portainer.UserAccessPolicies{1: {}}}
+			sc := &security.RestrictedRequestContext{UserID: 1}
+
+			access, err := ResolveKubeAccess(factory, sc, ep, &portainer.EndpointGroup{ID: 1})
+			require.NoError(t, err)
+			require.Equal(t, []string{"default"}, access.NonAdminNamespaces)
+
+			allowed, err := CanReadKubeStack(access, stack)
+			require.NoError(t, err)
+			require.Equal(t, tc.expectedAllowed, allowed)
 		})
 	}
 }

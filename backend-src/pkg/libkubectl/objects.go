@@ -6,16 +6,17 @@ import (
 	"os"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
-	"sigs.k8s.io/kustomize/kyaml/openapi"
-	"sigs.k8s.io/kustomize/kyaml/yaml"
 )
 
 // PrepareObjects reads manifests and resolves the namespace of every namespaced object the way
-// ApplyDynamic does, without contacting a cluster.
-func PrepareObjects(manifests []string, namespace string) ([]*unstructured.Unstructured, error) {
+// ApplyDynamic does. Each object's scope comes from mapper, the cluster's REST mapping, so a
+// cluster-scoped object is returned without a namespace and a kind the cluster does not serve is an
+// error.
+func PrepareObjects(manifests []string, namespace string, mapper meta.RESTMapper) ([]*unstructured.Unstructured, error) {
 	objects, err := readManifestObjects(manifests)
 	if err != nil {
 		return nil, err
@@ -26,7 +27,18 @@ func PrepareObjects(manifests []string, namespace string) ([]*unstructured.Unstr
 	}
 
 	for _, object := range objects {
-		if IsClusterScoped(object) {
+		gvk := object.GroupVersionKind()
+		if gvk.Empty() {
+			return nil, errors.New("unable to determine resource type")
+		}
+
+		mapping, err := mapper.RESTMapping(gvk.GroupKind(), gvk.Version)
+		if err != nil {
+			return nil, fmt.Errorf("failed to map resource type %s: %w", gvk.String(), err)
+		}
+
+		if mapping.Scope.Name() != meta.RESTScopeNameNamespace {
+			object.SetNamespace("")
 			continue
 		}
 
@@ -39,16 +51,6 @@ func PrepareObjects(manifests []string, namespace string) ([]*unstructured.Unstr
 	}
 
 	return objects, nil
-}
-
-// IsClusterScoped reports whether a resource lives outside any namespace. The answer comes from
-// Kustomize's built-in schema rather than from the cluster, and a kind the schema does not know is
-// treated as namespaced.
-func IsClusterScoped(object *unstructured.Unstructured) bool {
-	return openapi.IsCertainlyClusterScoped(yaml.TypeMeta{
-		APIVersion: object.GetAPIVersion(),
-		Kind:       object.GetKind(),
-	})
 }
 
 func readManifestObjects(manifests []string) ([]*unstructured.Unstructured, error) {

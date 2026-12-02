@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"sync"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -19,6 +20,7 @@ import (
 	"github.com/portainer/portainer/pkg/libkubectl"
 
 	"github.com/rs/zerolog/log"
+	"k8s.io/apimachinery/pkg/api/meta"
 )
 
 // HasAccessibleSource reports whether any of the artifact's files has a source visible in
@@ -184,12 +186,15 @@ func ResolveKubeAccess(
 		return endpointAccess{}, fmt.Errorf("unable to retrieve non-admin namespaces for endpoint %d: %w", ep.ID, err)
 	}
 
-	return endpointAccess{IsKubeAdmin: false, NonAdminNamespaces: nonAdminNamespaces}, nil
+	return endpointAccess{IsKubeAdmin: false, NonAdminNamespaces: nonAdminNamespaces, RESTMapper: sync.OnceValues(pcli.RESTMapper)}, nil
 }
 
 type endpointAccess struct {
 	IsKubeAdmin        bool
 	NonAdminNamespaces []string
+	// RESTMapper returns the environment's cluster REST mapping, which resolves the scope of the
+	// stack's objects.
+	RESTMapper func() (meta.RESTMapper, error)
 }
 
 // buildEndpointAccessMap resolves sc's Kubernetes access for every Kubernetes endpoint in
@@ -252,7 +257,16 @@ func CanReadKubeStack(access endpointAccess, stack *portainer.Stack) (bool, erro
 		return true, nil
 	}
 
-	namespaces, err := StackNamespaces(stack, DeployedManifestPaths(stack))
+	if access.RESTMapper == nil {
+		return false, nil
+	}
+
+	mapper, err := access.RESTMapper()
+	if err != nil {
+		return false, err
+	}
+
+	namespaces, err := StackNamespaces(stack, DeployedManifestPaths(stack), mapper)
 	if err != nil {
 		return false, err
 	}
@@ -263,16 +277,17 @@ func CanReadKubeStack(access endpointAccess, stack *portainer.Stack) (bool, erro
 }
 
 // DeployedManifestPaths returns the manifest paths of the revision the stack is deployed from.
-// Saving git settings changes the entry point before the stack is redeployed, so the deployed file
-// takes precedence over the configured one.
+// Saving git settings changes the entry point and additional files before the stack is redeployed,
+// so both come from the deployment record when there is one.
 func DeployedManifestPaths(stack *portainer.Stack) []string {
-	entryPoint := stack.EntryPoint
+	entryPoint, additionalFiles := stack.EntryPoint, stack.AdditionalFiles
 	if deployment := stack.CurrentDeploymentInfo; deployment != nil {
 		entryPoint = cmp.Or(deployment.ConfigFilePath, entryPoint)
+		additionalFiles = deployment.AdditionalFiles
 	}
 
-	paths := make([]string, 0, 1+len(stack.AdditionalFiles))
-	for _, file := range append([]string{entryPoint}, stack.AdditionalFiles...) {
+	paths := make([]string, 0, 1+len(additionalFiles))
+	for _, file := range append([]string{entryPoint}, additionalFiles...) {
 		paths = append(paths, filesystem.JoinPaths(stack.ProjectPath, file))
 	}
 
@@ -283,11 +298,13 @@ func DeployedManifestPaths(stack *portainer.Stack) []string {
 // deployer resolves them: the stored namespace, or each object's own namespace when none is stored.
 // A Namespace object counts as the namespace it creates. It returns none when the stack also
 // deploys any other cluster-scoped object, which only kube admins may read. Scope comes from the
-// deployer's schema, so a namespace declared on a cluster-scoped object is ignored and an unknown
-// kind counts as namespaced.
-func StackNamespaces(stack *portainer.Stack, manifestPaths []string) ([]string, error) {
-	objects, err := libkubectl.PrepareObjects(manifestPaths, stack.Namespace)
-	if err != nil {
+// cluster's REST mapping, as when deploying, so a namespace declared on a cluster-scoped object is
+// ignored and a kind the cluster does not serve, whose scope is unknown, also returns none.
+func StackNamespaces(stack *portainer.Stack, manifestPaths []string, mapper meta.RESTMapper) ([]string, error) {
+	objects, err := libkubectl.PrepareObjects(manifestPaths, stack.Namespace, mapper)
+	if meta.IsNoMatchError(err) {
+		return nil, nil
+	} else if err != nil {
 		return nil, fmt.Errorf("unable to read the stack manifests: %w", err)
 	}
 
@@ -296,7 +313,7 @@ func StackNamespaces(stack *portainer.Stack, manifestPaths []string) ([]string, 
 		switch {
 		case object.GetAPIVersion() == "v1" && object.GetKind() == "Namespace":
 			namespaces = append(namespaces, object.GetName())
-		case libkubectl.IsClusterScoped(object):
+		case object.GetNamespace() == "":
 			return nil, nil
 		default:
 			namespaces = append(namespaces, object.GetNamespace())
