@@ -11,6 +11,7 @@ Vessel as 0 commits behind. The tree is the ported Vessel tree, not upstream's.
 | Area | Result |
 |---|---|
 | Backend (`backend-src`) | 46 ported, 8 already present, 10 present in adapted form, 2 present with newer dependencies, 4 version bumps skipped, 34 without backend changes |
+| Root files | FIPS/SSRF lint rules and the Alpine CA bundle ported after review; upstream README, CONTRIBUTING, SECURITY and issue template changes skipped because Vessel keeps its own |
 | Frontend (`web-src`) | 23 ported, 5 present, 5 obsolete, 1 deferred, 5 only changed generated API types (regenerated) |
 | Versions | `RELEASE_VERSION` stays `1.3.5-beta.4`; API/datastore baseline stays `2.45.0` |
 
@@ -36,6 +37,14 @@ Rules used:
   settings also covers Vessel's Vault sources.
 - **Source workflows (`08a5576af`)**: the environment access filter also covers
   Vessel's Vault secret-mapping stacks.
+- **`8547ef53d`** was applied together with `24db2583e` in commit `3f7cd4738`, so
+  that commit also carries the Helm namespace change.
+- **Upstream tests not ported yet**: `ItemView.test.tsx` (`8a26eaf9d`),
+  `TableActions.test.tsx` (`72a6e99d7`), `useContainer.test.ts` (`a99369494`) and
+  `useCreateNamespaceMutation.test.ts` (`4f2af3973`). The behavior is ported or
+  already present.
+- **Realtime**: Vessel refetches active queries after every mutation, so the
+  network delete fix also disables the item query while deleting.
 - **Deferred `ff5a29ef3`**: the home stat card redesign needs a design decision,
   because Vessel styles these cards differently.
 
@@ -61,18 +70,18 @@ Rules used:
 | `de398c4a6` | fix(gitops): skip the source type selection step [BE-13379] (#3549) | none | obsolete (Vessel keeps the type-selection step because HashiCorp Vault is a second enabled source type (web-src/domains/gitops/sources/CreateView/steps/typeSelectOptions.tsx:58,86)) |
 | `2459ef57e` | fix(login): handle same path RETURN_URL to avoid hung login [r8s-1273] (#3555) | none | ported |
 | `056c40ec2` | fix(swarm): swarm network list [BE-13395] (#3568) | present (adapted) | none |
-| `ba1c3c4d1` | fix(fips): disable Azure certificate auth in fips mode [BE-13373] (#3594) | none | none |
+| `ba1c3c4d1` | fix(fips): disable Azure certificate auth in fips mode [BE-13373] (#3594) | present (lint rule) | none |
 | `8d0a30212` | fix(fips): cleanup unused code in fips mode [BE-13375] (#3595) | present (adapted) | none |
 | `ff5a29ef3` | feat(home): simplify environment list stat cards [C9S-417] (#3618) | none | deferred (visual redesign of home stat cards (feat); Vessel has its own environment card/stat styling (d4d36028f restored stats colors) and needs design sign-off plus browser check; includes tailwind 2xs font size) |
-| `f7e0dfec5` | fix(ssrf): install SSRF-wrapped HTTP/HTTPS Git transports BE-13445 (#3644) | ported | none |
-| `9e92b876c` | fix(ssrf): match transports and clones by type instead of aliases in ruleguard rules BE-13445 (#3646) | none | none |
+| `f7e0dfec5` | fix(ssrf): install SSRF-wrapped HTTP/HTTPS Git transports BE-13445 (#3644) | present | none |
+| `9e92b876c` | fix(ssrf): match transports and clones by type instead of aliases in ruleguard rules BE-13445 (#3646) | ported (lint rules, 0060f9013) | none |
 | `77bdc4159` | fix(helm): use SSRF transport to chart resolution BE-13445 (#3645) | present (adapted) | none |
 | `a33c24873` | fix(edge-updater): fix broken status sort [BE-13450] (#3671) | none | ported |
 | `20dfc5f33` | fix(registries): flush helm registry cache on credential change BE-13369 (#3669) | ported | none |
 | `d87b1a49a` | fix(fips): secret-key-name flag help text [BE-13419] (#3626) | ported | none |
 | `6f9f739ed` | fix(gitops): rename edit git settings button to edit stack settings [BE-13451] (#3653) | none | ported |
 | `a50b4663e` | fix(kubernetes): erroneous pods listed on node details [R8S-1350] (#3698) | ported | ported |
-| `2f5370c91` | fix(fips): add static checks for FIPS violations [BE-13374] (#3606) | none | none |
+| `2f5370c91` | fix(fips): add static checks for FIPS violations [BE-13374] (#3606) | ported (lint rules, 0060f9013) | none |
 | `8d335eedd` | fix(security): bump x/mod, x/crypto, grpc and cel-go [DEV-156] (#3690) | present (newer deps) | none |
 | `01e7810dc` | fix(gitops): note source polling interval doesn't apply to edge stacks [BE-13386] (#3705) | none | ported |
 | `f217f5253` | fix(fips): helm verify chart linting (#3718) | present | none |
@@ -83,7 +92,7 @@ Rules used:
 | `ca8c38e6c` | fix(edge): update pre-staging user guide link [DEV-116] (#3723) | none | ported |
 | `0e32216e9` | fix(stacks): keep configs and secrets inside the stack dir BE-13497 (#3751) | present (adapted) | none |
 | `04c4e1994` | fix(docker): fix dashboard volume count for restricted users [BE-13429] (#3764) | present (adapted) | none |
-| `1baa4f46e` | fix(fips): make linting consistent [BE-13495] (#3745) | none | none |
+| `1baa4f46e` | fix(fips): make linting consistent [BE-13495] (#3745) | ported (lint rules, 0060f9013) | none |
 | `09382f14a` | fix(security): close self-user/team escalation gap BE-13385 (#3844) | present (adapted) | none |
 | `d11f66208` | fix(kubernetes): verify in-cluster API server TLS certificate BE-13488 (#3789) | present | none |
 | `0a11e1018` | fix(gitops): tolerate and prevent orphaned workflow refs BE-13446 (#3851) | ported | none |
@@ -104,7 +113,7 @@ Rules used:
 | `ccc0f6d99` | feat(bump): LTS patch version bump from 2.45.2 to 2.45.3 (#4008) | skipped: version bump | none |
 | `f5ca99677` | fix(logs): apply username filter on authentication logs [BE-13608] (#4010) | none | obsolete (Angular auth-logs controller $evalAsync fix; Vessel has no authentication-logs view) |
 | `e71d66321` | fix(deps): bump go to 1.26.10 and x/net to 0.60.0 [DEV-180] (#4015) | present (newer deps) | none |
-| `e37372a74` | fix(images): use the portainer/base CA bundle in Alpine and kubectl-shell images [R8S-2086] (#4011) | none | none |
+| `e37372a74` | fix(images): use the portainer/base CA bundle in Alpine and kubectl-shell images [R8S-2086] (#4011) | ported (Alpine image, 1e16878b2) | none |
 | `a2ec9d804` | fix(registry): hide AccessToken field on get [BE-13400] (2.45) (#4001) | present | none |
 | `9fbcccdc5` | fix(gitops): honor webhook state and use edge webhook url on edit [BE-13531] (2.45) (#4002) | none | ported |
 | `37f9c237e` | fix(users): load the users list for team leaders [C9S-531] (#4020) | none | ported |
@@ -120,7 +129,7 @@ Rules used:
 | `24db2583e` | fix(fips): database restoring [BE-13410] (#3660) | ported | ported |
 | `2d1ea9162` | chore(ce): update bug report versions and use branch-agnostic GitHub links [PLA-1083] (#4125) | ported | ported |
 | `fc49ed488` | fix(stack): enforce namespace access on kubernetes stack inspect and file [C9S-504] (#4074) | ported | none |
-| `8547ef53d` | fix(helm): only create the release namespace when missing [R8S-1372] (#4148) | present (adapted) | none |
+| `8547ef53d` | fix(helm): only create the release namespace when missing [R8S-1372] (#4148) | ported (inside 3f7cd4738) | none |
 | `7388ef72d` | chore(ce): point contributors at the default branch in CONTRIBUTING.md [PLA-1083] (#4135) | none | none |
 | `a99369494` | fix(docker): skip the container query when there is no id [C9S-559] (#4143) | none | present (web-src/domains/containers/queries/useContainer.ts:34 (enabled !== false && !!containerId)) |
 | `77ef46d11` | fix(edgestacks): key the edge stack list by its params [C9S-561] (#4147) | none | ported |
