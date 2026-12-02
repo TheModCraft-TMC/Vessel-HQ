@@ -5,7 +5,7 @@ import { FormSection } from '@/ui/components/forms/FormSection';
 import { Input } from '@/ui/components/forms/Input';
 import { useDocsUrl } from '@/ui/layouts/view-layout';
 
-// this value is taken from https://github.com/portainer/portainer/blob/develop/api/portainer.go#L1628
+// this value is taken from https://github.com/portainer/portainer/blob/HEAD/api/portainer.go#L1628
 const DEFAULT_URL =
   'https://raw.githubusercontent.com/portainer/templates/v3/templates.json';
 
