@@ -82,7 +82,8 @@ type Deployer interface {
 	Deploy(ctx context.Context, filePaths []string, options DeployOptions) error
 	Remove(ctx context.Context, projectName string, options RemoveOptions) error
 	Validate(ctx context.Context, filePaths []string, options Options) error
-	WaitForStatus(ctx context.Context, projectName string, options Options, status libstack.Status) libstack.WaitResult
+	FailedTaskIDs(ctx context.Context, projectName string, options Options) (map[string]struct{}, error)
+	WaitForStatus(ctx context.Context, projectName string, options Options, status libstack.Status, failedBefore map[string]struct{}) libstack.WaitResult
 }
 
 // SwarmDeployer implements Deployer using the Docker API in-process.
@@ -827,15 +828,47 @@ func resolveFileObjectPaths(rawConfig map[string]any, section, root, composeDirR
 	}
 }
 
-// WaitForStatus blocks until all services in the stack reach the requested status,
-// or the context is cancelled. It polls the Docker API every second.
+// FailedTaskIDs returns the IDs of the stack's failed tasks. Pass them to WaitForStatus
+// after a deploy to ignore failures from before it.
+func (d *SwarmDeployer) FailedTaskIDs(ctx context.Context, projectName string, options Options) (map[string]struct{}, error) {
+	var ids map[string]struct{}
+
+	// WithCli replaces the context with Background internally, so we capture the
+	// caller's context here to preserve cancellation.
+	callerCtx := ctx
+
+	err := libstack.WithCli(
+		ctx,
+		cliOptions(options.Host, options.Registries),
+		func(_ context.Context, dockerCLI *command.DockerCli) error {
+			var err error
+			ids, err = readFailedTaskIDs(callerCtx, dockerCLI.Client(), projectName)
+
+			return err
+		})
+
+	return ids, err
+}
+
+func readFailedTaskIDs(ctx context.Context, apiClient client.APIClient, projectName string) (map[string]struct{}, error) {
+	tasks, err := getStackTasks(ctx, apiClient, projectName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list stack tasks: %w", err)
+	}
+
+	return failedTaskIDs(tasks), nil
+}
+
+// WaitForStatus checks the stack every second until it reaches status, a service fails,
+// or ctx ends. It ignores the tasks in failedBefore.
 func (d *SwarmDeployer) WaitForStatus(
 	ctx context.Context,
 	projectName string,
 	options Options,
 	status libstack.Status,
+	failedBefore map[string]struct{},
 ) libstack.WaitResult {
-	waitResult := libstack.WaitResult{Status: status}
+	var waitResult libstack.WaitResult
 
 	// WithCli replaces the context with Background internally, so we capture the
 	// caller's context here to preserve cancellation.
@@ -845,79 +878,9 @@ func (d *SwarmDeployer) WaitForStatus(
 		ctx,
 		libstack.DockerCliOptions{Host: options.Host, Registries: options.Registries},
 		func(_ context.Context, dockerCLI *command.DockerCli) error {
-			apiClient := dockerCLI.Client()
+			waitResult = waitForStatus(callerCtx, dockerCLI.Client(), projectName, status, failedBefore)
 
-			// Fetch all previously failed tasks for the stack before starting the polling loop.
-			var failedBefore map[string]struct{}
-
-			tasks, err := getStackTasks(callerCtx, apiClient, projectName)
-			if err != nil {
-				log.Warn().Err(err).Str("project_name", projectName).Msg("failed to list stack tasks")
-			} else {
-				failedBefore = failedTaskIDs(tasks)
-			}
-
-			for {
-				if callerCtx.Err() != nil {
-					waitResult.ErrorMsg = "failed to wait for status: " + callerCtx.Err().Error()
-					return nil
-				}
-
-				time.Sleep(time.Second)
-
-				servicesResult, err := apiClient.ServiceList(callerCtx, client.ServiceListOptions{
-					Filters: getStackFilter(projectName),
-					Status:  true,
-				})
-				services := servicesResult.Items
-				if err != nil {
-					log.Warn().
-						Str("project_name", projectName).Err(err).Msg("failed to list stack services")
-					continue
-				}
-
-				if len(services) == 0 && status == libstack.StatusRemoved {
-					return nil
-				}
-
-				tasks, err := getStackTasks(callerCtx, apiClient, projectName)
-				if err != nil {
-					log.Warn().Err(err).Str("project_name", projectName).Msg("failed to list stack tasks")
-					continue
-				}
-
-				// If reading the tasks outside the loop failed, note the failed tasks now,
-				// so crashes from before this deploy are ignored.
-				if failedBefore == nil {
-					failedBefore = failedTaskIDs(tasks)
-				}
-
-				newFailures := latestNewFailureByService(tasks, failedBefore)
-
-				var serviceStatuses []libstack.Status
-
-				for _, svc := range services {
-					svcStatus, errorMessage := getServiceStatus(svc, tasks, newFailures[svc.ID])
-					if errorMessage != "" {
-						// An error message means a service failed, so the result must reflect that.
-						waitResult.Status = libstack.StatusError
-						waitResult.ErrorMsg = errorMessage
-						return nil
-					}
-
-					serviceStatuses = append(serviceStatuses, svcStatus)
-				}
-
-				if aggregateStatus(serviceStatuses) == status {
-					return nil
-				}
-
-				log.Debug().
-					Str("project_name", projectName).
-					Str("required_status", string(status)).
-					Str("status", string(aggregateStatus(serviceStatuses))).
-					Msg("waiting for status")
-			}
+			return nil
 		})
 
 	if err != nil && waitResult.ErrorMsg == "" {
@@ -926,6 +889,81 @@ func (d *SwarmDeployer) WaitForStatus(
 	}
 
 	return waitResult
+}
+
+func waitForStatus(
+	ctx context.Context,
+	apiClient client.APIClient,
+	projectName string,
+	status libstack.Status,
+	failedBefore map[string]struct{},
+) libstack.WaitResult {
+	if failedBefore == nil {
+		ids, err := readFailedTaskIDs(ctx, apiClient, projectName)
+		if err != nil {
+			log.Warn().Err(err).Str("project_name", projectName).Msg("failed to list stack tasks")
+		}
+
+		failedBefore = ids
+	}
+
+	for {
+		if ctx.Err() != nil {
+			return libstack.WaitResult{Status: status, ErrorMsg: "failed to wait for status: " + ctx.Err().Error()}
+		}
+
+		time.Sleep(time.Second)
+
+		servicesResult, err := apiClient.ServiceList(ctx, client.ServiceListOptions{
+			Filters: getStackFilter(projectName),
+			Status:  true,
+		})
+		services := servicesResult.Items
+		if err != nil {
+			log.Warn().Str("project_name", projectName).Err(err).Msg("failed to list stack services")
+			continue
+		}
+
+		if len(services) == 0 && status == libstack.StatusRemoved {
+			return libstack.WaitResult{Status: status}
+		}
+
+		tasks, err := getStackTasks(ctx, apiClient, projectName)
+		if err != nil {
+			log.Warn().Err(err).Str("project_name", projectName).Msg("failed to list stack tasks")
+			continue
+		}
+
+		// If reading the tasks outside the loop failed, note the failed tasks now,
+		// so crashes from before this deploy are ignored.
+		if failedBefore == nil {
+			failedBefore = failedTaskIDs(tasks)
+		}
+
+		newFailures := latestNewFailureByService(tasks, failedBefore)
+
+		var serviceStatuses []libstack.Status
+
+		for _, svc := range services {
+			svcStatus, errorMessage := getServiceStatus(svc, tasks, newFailures[svc.ID])
+			if errorMessage != "" {
+				// An error message means a service failed, so the result must reflect that.
+				return libstack.WaitResult{Status: libstack.StatusError, ErrorMsg: errorMessage}
+			}
+
+			serviceStatuses = append(serviceStatuses, svcStatus)
+		}
+
+		if aggregateStatus(serviceStatuses) == status {
+			return libstack.WaitResult{Status: status}
+		}
+
+		log.Debug().
+			Str("project_name", projectName).
+			Str("required_status", string(status)).
+			Str("status", string(aggregateStatus(serviceStatuses))).
+			Msg("waiting for status")
+	}
 }
 
 func aggregateStatus(statuses []libstack.Status) libstack.Status {
