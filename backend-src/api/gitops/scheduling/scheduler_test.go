@@ -482,10 +482,10 @@ func TestSourceScheduler_TickSharesTmpClonesBetweenArtifacts(t *testing.T) {
 			require.NoError(t, err)
 
 			toDir := filesystem.JoinPaths(root, strconv.Itoa(int(id)))
-			err = tmpClones.Clone(req, hash, root, toDir, func(dst string) error {
+			_, err = tmpClones.Clone(req, hash, root, toDir, func(dst string) (string, error) {
 				clones++
 
-				return os.WriteFile(filesystem.JoinPaths(dst, "compose.yml"), []byte("services: {}"), 0o644)
+				return hash, os.WriteFile(filesystem.JoinPaths(dst, "compose.yml"), []byte("services: {}"), 0o644)
 			})
 			require.NoError(t, err)
 

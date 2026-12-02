@@ -90,17 +90,34 @@ func UpdateGitObject(ctx context.Context, gitService portainer.GitService, objId
 		}
 	}
 
-	if err := tmpClones.Clone(repoRequest, newHash, filepath.Dir(projectPath), toDir, func(dst string) error {
+	clonedHash, err := tmpClones.Clone(repoRequest, newHash, filepath.Dir(projectPath), toDir, func(dst string) (string, error) {
 		cloneParams.toDir = dst
 
 		return cloneGitRepository(ctx, gitService, &cloneParams)
-	}); err != nil {
+	})
+	if err == nil && clonedHash == "" {
+		err = errors.New("unable to determine the cloned commit")
+	}
+	if err == nil && enableVersionFolder && !strings.EqualFold(clonedHash, newHash) {
+		err = errors.Errorf("the reference moved from %s to %s while cloning", newHash, clonedHash)
+	}
+	if err != nil {
 		if enableVersionFolder {
 			if removeErr := os.RemoveAll(toDir); removeErr != nil {
 				log.Warn().Err(removeErr).Str("dir", toDir).Msg("failed to remove partial clone directory")
 			}
 		}
 		return false, "", errors.WithMessagef(err, "failed to do a fresh clone of %v", objId)
+	}
+
+	if !strings.EqualFold(clonedHash, newHash) {
+		log.Debug().
+			Str("expected_hash", newHash).
+			Str("cloned_hash", clonedHash).
+			Str("object", objId).
+			Msg("the reference moved after the commit lookup, recording the cloned commit")
+
+		newHash = clonedHash
 	}
 
 	log.Debug().
@@ -127,14 +144,15 @@ type gitAuth struct {
 	password string
 }
 
-func cloneGitRepository(ctx context.Context, gitService portainer.GitService, cloneParams *cloneRepositoryParameters) error {
+// cloneGitRepository clones the repository and returns the commit it checked out
+func cloneGitRepository(ctx context.Context, gitService portainer.GitService, cloneParams *cloneRepositoryParameters) (string, error) {
 	username, password := "", ""
 	if cloneParams.auth != nil {
 		username = cloneParams.auth.username
 		password = cloneParams.auth.password
 	}
 
-	return gitService.CloneRepository(
+	return gitService.CloneRepositoryWithCommit(
 		ctx,
 		cloneParams.toDir,
 		cloneParams.url,

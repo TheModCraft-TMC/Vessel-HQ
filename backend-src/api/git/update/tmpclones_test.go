@@ -3,6 +3,7 @@ package update
 import (
 	"errors"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -94,24 +95,25 @@ func TestTmpClonesClone(t *testing.T) {
 
 	req := RepoRequest{URL: "https://example.com/r.git"}
 	calls := 0
-	clone := func(dst string) error {
+	clone := func(dst string) (string, error) {
 		calls++
 
 		if err := os.MkdirAll(filesystem.JoinPaths(dst, "sub"), 0o755); err != nil {
-			return err
+			return "", err
 		}
 
 		if err := os.WriteFile(filesystem.JoinPaths(dst, "sub", "run.sh"), []byte("#!/bin/sh"), 0o755); err != nil {
-			return err
+			return "", err
 		}
 
-		return os.WriteFile(filesystem.JoinPaths(dst, "compose.yml"), []byte("services: {}"), 0o644)
+		return "cloned-" + strconv.Itoa(calls), os.WriteFile(filesystem.JoinPaths(dst, "compose.yml"), []byte("services: {}"), 0o644)
 	}
 
-	// two consumers of the same commit trigger a single clone
+	// two consumers of the same commit trigger a single clone and both get the commit it checked out
 	for _, name := range []string{"a", "b"} {
-		err := tc.Clone(req, "h1", root, filesystem.JoinPaths(root, name, "h1"), clone)
+		commit, err := tc.Clone(req, "h1", root, filesystem.JoinPaths(root, name, "h1"), clone)
 		require.NoError(t, err)
+		require.Equal(t, "cloned-1", commit)
 	}
 
 	require.Equal(t, 1, calls)
@@ -127,21 +129,22 @@ func TestTmpClonesClone(t *testing.T) {
 	}
 
 	// a different commit clones again
-	err := tc.Clone(req, "h2", root, filesystem.JoinPaths(root, "a", "h2"), clone)
+	commit, err := tc.Clone(req, "h2", root, filesystem.JoinPaths(root, "a", "h2"), clone)
 	require.NoError(t, err)
+	require.Equal(t, "cloned-2", commit)
 	require.Equal(t, 2, calls)
 
 	// a failed clone is remembered
 	failReq := RepoRequest{URL: "https://example.com/bad.git"}
 	failCalls := 0
-	failClone := func(string) error {
+	failClone := func(string) (string, error) {
 		failCalls++
 
-		return errors.New("boom")
+		return "", errors.New("boom")
 	}
 
 	for range 2 {
-		err := tc.Clone(failReq, "h1", root, filesystem.JoinPaths(root, "c", "h1"), failClone)
+		_, err := tc.Clone(failReq, "h1", root, filesystem.JoinPaths(root, "c", "h1"), failClone)
 		require.Error(t, err)
 	}
 
@@ -160,7 +163,7 @@ func TestTmpClonesClone(t *testing.T) {
 	// nil TmpClones clones straight into the destination
 	var nilClones *TmpClones
 	dst := filesystem.JoinPaths(root, "direct")
-	err = nilClones.Clone(req, "h1", root, dst, clone)
+	_, err = nilClones.Clone(req, "h1", root, dst, clone)
 	require.NoError(t, err)
 	require.FileExists(t, filesystem.JoinPaths(dst, "compose.yml"))
 }
@@ -193,8 +196,8 @@ func TestTmpClonesRemovesStaleLeftovers(t *testing.T) {
 	defer tc.Close()
 
 	req := RepoRequest{URL: "https://example.com/r.git"}
-	err = tc.Clone(req, "h1", root, filesystem.JoinPaths(root, "dst"), func(dst string) error {
-		return os.WriteFile(filesystem.JoinPaths(dst, "f"), nil, 0o644)
+	_, err = tc.Clone(req, "h1", root, filesystem.JoinPaths(root, "dst"), func(dst string) (string, error) {
+		return "h1", os.WriteFile(filesystem.JoinPaths(dst, "f"), nil, 0o644)
 	})
 	require.NoError(t, err)
 
@@ -218,16 +221,16 @@ func TestTmpClonesAfterClose(t *testing.T) {
 		return "abc", nil
 	}
 	clones := 0
-	clone := func(dst string) error {
+	clone := func(dst string) (string, error) {
 		clones++
 
-		return os.WriteFile(filesystem.JoinPaths(dst, "compose.yml"), nil, 0o644)
+		return "abc", os.WriteFile(filesystem.JoinPaths(dst, "compose.yml"), nil, 0o644)
 	}
 
 	_, err := tc.CommitID(req, fetch)
 	require.NoError(t, err)
 
-	err = tc.Clone(req, "abc", root, filesystem.JoinPaths(root, "before"), clone)
+	_, err = tc.Clone(req, "abc", root, filesystem.JoinPaths(root, "before"), clone)
 	require.NoError(t, err)
 	require.Equal(t, 1, commits)
 	require.Equal(t, 1, clones)
@@ -243,7 +246,7 @@ func TestTmpClonesAfterClose(t *testing.T) {
 	err = os.MkdirAll(after, 0o755)
 	require.NoError(t, err)
 
-	err = tc.Clone(req, "abc", root, after, clone)
+	_, err = tc.Clone(req, "abc", root, after, clone)
 	require.NoError(t, err)
 	require.Equal(t, 2, clones)
 	require.FileExists(t, filesystem.JoinPaths(after, "compose.yml"))

@@ -45,26 +45,26 @@ func (g *countingGitService) LatestCommitID(_ context.Context, _, _, _, _ string
 	return g.head, nil
 }
 
-func (g *countingGitService) CloneRepository(_ context.Context, destination, _, _, _, _ string, _ bool) error {
+func (g *countingGitService) CloneRepositoryWithCommit(_ context.Context, destination, _, _, _, _ string, _ bool) (string, error) {
 	g.mu.Lock()
 	g.clones++
-	scriptMode := g.scriptMode
+	head, scriptMode := g.head, g.scriptMode
 	g.mu.Unlock()
 
 	if err := os.MkdirAll(destination, 0o755); err != nil {
-		return err
+		return "", err
 	}
 
 	if err := os.WriteFile(filesystem.JoinPaths(destination, "compose.yml"), []byte("services: {}"), 0o644); err != nil {
-		return err
+		return "", err
 	}
 
 	script := filesystem.JoinPaths(destination, "run.sh")
 	if err := os.WriteFile(script, []byte("#!/bin/sh"), scriptMode); err != nil {
-		return err
+		return "", err
 	}
 
-	return os.Chmod(script, scriptMode)
+	return head, os.Chmod(script, scriptMode)
 }
 
 func (g *countingGitService) counts() (int, int) {
