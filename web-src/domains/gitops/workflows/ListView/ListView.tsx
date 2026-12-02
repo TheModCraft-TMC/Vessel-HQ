@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { PageContent } from '@console/layout/PageContent';
 
 import { PageHeader } from '@/ui/layouts/view-layout';
-import { asEnum } from '@/ui/components/data-table/useTableStateFromUrl';
+import { asEnum } from '@/shared/utils/enum';
 import { StatusSummaryBar } from '@/ui/components/StatusSummaryBar/StatusSummaryBar';
 import {
   SortableList,

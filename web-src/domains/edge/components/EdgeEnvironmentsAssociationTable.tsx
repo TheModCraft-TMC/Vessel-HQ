@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 
-import { useEnvironmentList } from '@/domains/environments';
+import { getSortType, useEnvironmentList } from '@/domains/environments';
 import { EdgeTypes, Environment } from '@/domains/environments';
 import { useGroups } from '@/core/environment-management/environment-groups/queries';
 import { useTags } from '@/domains/tags';
@@ -27,7 +27,7 @@ export function EdgeEnvironmentsAssociationTable({
     pageLimit: tableState.pageSize,
     page: page + 1,
     search: tableState.search,
-    sort: tableState.sortBy?.id as 'Group' | 'Name',
+    sort: getSortType(tableState.sortBy?.id),
     order: tableState.sortBy?.desc ? 'desc' : 'asc',
     types: EdgeTypes,
     ...query,

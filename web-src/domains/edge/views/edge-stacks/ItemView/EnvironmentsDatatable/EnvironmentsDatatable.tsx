@@ -1,8 +1,12 @@
 import { HardDrive } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import { EdgeStackStatus, StatusType } from '@/domains/edge/models/edge-stack';
-import { useEnvironmentList } from '@/domains/environments';
+import {
+  EdgeStackStatus,
+  StatusType,
+  getEdgeStackStatusType,
+} from '@/domains/edge/models/edge-stack';
+import { getSortType, useEnvironmentList } from '@/domains/environments';
 import { useParamState } from '@/core/hooks/useParamState';
 import { EnvironmentId } from '@/domains/environments';
 import { isBE } from '@/shared/feature-flags/feature-flags.service';
@@ -26,16 +30,16 @@ export function EnvironmentsDatatable() {
   const edgeStackQuery = useEdgeStack(stackId);
 
   const [page, setPage] = useState(0);
-  const [statusFilter, setStatusFilter] = useParamState<StatusType>(
+  const [statusFilter, setStatusFilter] = useParamState(
     'status',
-    (value) => (value ? Number.parseInt(value, 10) : undefined)
+    getEdgeStackStatusType
   );
   const tableState = useTableState(settingsStore, tableKey);
   const environmentsQuery = useEnvironmentList({
     pageLimit: tableState.pageSize,
     page: page + 1,
     search: tableState.search,
-    sort: tableState.sortBy?.id as 'Group' | 'Name',
+    sort: getSortType(tableState.sortBy?.id),
     order: tableState.sortBy?.desc ? 'desc' : 'asc',
     edgeStackId: stackId,
     edgeStackStatus: statusFilter,
