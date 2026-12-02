@@ -45,7 +45,7 @@ func CopyPath(path string, toDir string) error {
 
 	return RunWithTimeout(path, BackupTimeout, func() error {
 		if !info.IsDir() {
-			return copyFile(path, JoinPaths(toDir, info.Name()))
+			return copyFile(path, JoinPaths(toDir, info.Name()), false)
 		}
 
 		return CopyDir(path, toDir, true)
@@ -70,7 +70,18 @@ func RunWithTimeout(label string, timeout time.Duration, fn func() error) error 
 // CopyDir copies contents of fromDir to toDir.
 // When keepParent is true, contents will be copied with their immediate parent dir,
 // i.e. given /from/dirA and /to/dirB with keepParent == true, result will be /to/dirB/dirA/<children>
+// Files that already exist in toDir keep their mode.
 func CopyDir(fromDir, toDir string, keepParent bool) error {
+	return copyDir(fromDir, toDir, keepParent, false)
+}
+
+// ReplaceDirContents copies the contents of fromDir into toDir, giving every copied file the mode
+// of its source, including files that already exist in toDir.
+func ReplaceDirContents(fromDir, toDir string) error {
+	return copyDir(fromDir, toDir, false, true)
+}
+
+func copyDir(fromDir, toDir string, keepParent, keepSourceMode bool) error {
 	cleanedSourcePath := filepath.Clean(fromDir)
 	parentDirectory := filepath.Dir(cleanedSourcePath)
 	err := filepath.Walk(cleanedSourcePath, func(path string, info os.FileInfo, err error) error {
@@ -96,14 +107,15 @@ func CopyDir(fromDir, toDir string, keepParent bool) error {
 			return nil
 		}
 
-		return copyFile(path, destination)
+		return copyFile(path, destination, keepSourceMode)
 	})
 
 	return err
 }
 
-// copies regular a file from src to dst
-func copyFile(src, dst string) error {
+// copies regular a file from src to dst. A new file gets the source mode; an existing file keeps
+// its mode unless keepSourceMode is set
+func copyFile(src, dst string, keepSourceMode bool) error {
 	from, err := os.Open(src)
 	if err != nil {
 		return err
@@ -125,9 +137,10 @@ func copyFile(src, dst string) error {
 	}
 	defer logs.CloseAndLogErr(to)
 
-	// The open mode only applies to new files, so set it again for a file that already existed
-	if err := to.Chmod(info.Mode().Perm()); err != nil {
-		return err
+	if keepSourceMode {
+		if err := to.Chmod(info.Mode().Perm()); err != nil {
+			return err
+		}
 	}
 
 	_, err = io.Copy(to, from)

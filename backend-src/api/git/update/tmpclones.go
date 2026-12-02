@@ -124,7 +124,7 @@ func (t *TmpClones) Clone(req RepoRequest, hash, tmpParent, toDir string, clone 
 		return "", o.err
 	}
 
-	return o.commit, filesystem.CopyDir(o.val, toDir, false)
+	return o.commit, filesystem.ReplaceDirContents(o.val, toDir)
 }
 
 // Close removes the temporary clones. Calls made after it, for example by a deployment that
