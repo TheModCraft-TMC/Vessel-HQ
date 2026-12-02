@@ -111,6 +111,9 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 	}
 
 	if webhook {
+		// The webhook handler returns before the redeploy finishes, which cancels its request context.
+		ctx := context.WithoutCancel(ctx)
+
 		go func() {
 			if err := redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint); err != nil {
 				log.Error().Err(err).
@@ -239,7 +242,6 @@ func redeployWhenChangedSecondStage(
 	redeployStack := func(stack *portainer.Stack) error {
 		var err error
 		forceRecreate := stack.AutoUpdate != nil && stack.AutoUpdate.ForceUpdate
-
 
 		if err := ValidateStackForUser(ctx, stack, endpoint, user, networkAccess, deployer, fileService); err != nil {
 			return err
