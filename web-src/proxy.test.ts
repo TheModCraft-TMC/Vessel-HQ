@@ -43,6 +43,16 @@ describe('buildContentSecurityPolicy', () => {
     expect(policy).toContain("frame-ancestors 'none'");
   });
 
+  it('allows no third-party script, connect or frame origins', () => {
+    const policy = buildContentSecurityPolicy('test-nonce', false);
+
+    expect(policy).not.toContain('hsforms');
+    expect(policy).not.toContain('recaptcha');
+    expect(policy).not.toContain('cloudflareinsights');
+    expect(policy).toContain("connect-src 'self'");
+    expect(policy).toContain("frame-src 'none'");
+  });
+
   it('allows the Next.js evaluation runtime only in development', () => {
     const policy = buildContentSecurityPolicy('test-nonce', true);
 
