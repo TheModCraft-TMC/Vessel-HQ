@@ -4,6 +4,12 @@ Status: stable `1.3.2` is released; native extensions remain experimental. Futur
 
 Last updated: November 12, 2026.
 
+December 2 upstream integration targets Portainer `release/2.45` at
+`6b0f64bf2`. Map portable fixes to the current backend and frontend paths,
+verify equivalent changes already present, and review legacy-only changes
+before recording upstream ancestry. Preserve the Vessel release version and
+current compatibility baseline during the integration.
+
 November 15 continuation: the [open-issue ledger](open-issue-continuation-2026-11-15.md)
 covers all 35 current issues. Compose project portability is now implemented in
 the working tree with reviewed import/export and file-revision conflict checks;

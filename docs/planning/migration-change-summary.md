@@ -2310,3 +2310,8 @@ redeployment remain available from the same page.
 The full Darwin ARM64 backend suite passed 160 test packages. The signed-in
 Node4 Images table loaded on beta.3. Remaining runtime checks and the PR review
 status are recorded in the December 2 handoff.
+
+The separate Portainer 2.45 integration begins with the Compose restriction
+on inherited mounts (`0515df4f2`) and the Helm chart lint adjustment
+(`f217f5253`). The affected Go packages passed on Darwin ARM64. The original
+upstream commits remain outside the Vessel branch ancestry during review.
