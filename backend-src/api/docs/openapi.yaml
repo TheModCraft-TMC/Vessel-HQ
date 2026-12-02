@@ -3469,8 +3469,9 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/sources.SourceUpdatePayload"
-        description: Optional connection overrides; omitted fields fall back to stored
-          values
+        description: Optional changes to the stored settings, used only for this test. A
+          field that is not sent keeps its stored value. Fields other than name
+          and interval need write access to the source
       responses:
         "200":
           description: Connection test result
@@ -10145,6 +10146,13 @@ paths:
           required: true
           schema:
             type: integer
+        - description: Environment(Endpoint) identifier the stack belongs to. It can only
+            be used by an administrator to bind a legacy stack that has no
+            environment recorded.
+          in: query
+          name: endpointId
+          schema:
+            type: integer
       requestBody:
         content:
           application/json:
@@ -10239,13 +10247,6 @@ paths:
           in: path
           name: id
           required: true
-          schema:
-            type: integer
-        - description: Stacks created before version 1.18.0 might not have an associated
-            environment(endpoint) identifier. Use this optional parameter to set
-            the environment(endpoint) identifier used by the stack.
-          in: query
-          name: endpointId
           schema:
             type: integer
       requestBody:

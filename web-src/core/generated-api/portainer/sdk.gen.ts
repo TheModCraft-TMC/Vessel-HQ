@@ -1470,7 +1470,6 @@ import {
   zStackListResponse,
   zStackMigrateBody,
   zStackMigratePath,
-  zStackMigrateQuery,
   zStackMigrateResponse,
   zStackProjectInspectBody,
   zStackProjectInspectResponse,
@@ -4591,6 +4590,7 @@ export const gitOpsSourcesUpdateAccess = <ThrowOnError extends boolean = true>(
  * Test the connection of a stored source
  *
  * Tests connectivity for a GitOps source, applying optional overrides to the stored configuration.
+ * The test ignores the name and interval fields. To send any other field, the user must be the owner of the source or an administrator. Other users can only test the stored settings.
  * **Access policy**: authenticated
  */
 export const gitOpsSourcesTestById = <ThrowOnError extends boolean = true>(
@@ -10240,7 +10240,7 @@ export const stackUpdate = <ThrowOnError extends boolean = true>(
           body: zStackUpdateBody,
           headers: zStackUpdateHeaders.optional(),
           path: zStackUpdatePath,
-          query: zStackUpdateQuery,
+          query: zStackUpdateQuery.optional(),
         })
         .parseAsync(data),
     responseType: 'json',
@@ -10424,7 +10424,7 @@ export const stackMigrate = <ThrowOnError extends boolean = true>(
         .object({
           body: zStackMigrateBody,
           path: zStackMigratePath,
-          query: zStackMigrateQuery.optional(),
+          query: z.never().optional(),
         })
         .parseAsync(data),
     responseType: 'json',

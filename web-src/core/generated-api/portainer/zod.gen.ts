@@ -5827,7 +5827,7 @@ export const zGitOpsSourcesUpdateAccessPath = z.object({
 export const zGitOpsSourcesUpdateAccessResponse = zPortainerSource;
 
 /**
- * Optional connection overrides; omitted fields fall back to stored values
+ * Optional changes to the stored settings, used only for this test. A field that is not sent keeps its stored value. Fields other than name and interval need write access to the source
  */
 export const zGitOpsSourcesTestByIdBody = zSourcesSourceUpdatePayload;
 
@@ -7620,7 +7620,7 @@ export const zStackUpdatePath = z.object({
 });
 
 export const zStackUpdateQuery = z.object({
-  endpointId: z.int(),
+  endpointId: z.int().optional(),
 });
 
 /**
@@ -7699,10 +7699,6 @@ export const zStackMigrateBody = zStacksStackMigratePayload;
 
 export const zStackMigratePath = z.object({
   id: z.int(),
-});
-
-export const zStackMigrateQuery = z.object({
-  endpointId: z.int().optional(),
 });
 
 /**
