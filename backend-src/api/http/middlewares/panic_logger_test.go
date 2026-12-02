@@ -16,6 +16,8 @@ func TestWithPanicLoggerRecoversAndLogsRegularPanic(t *testing.T) {
 	t.Cleanup(func() { log.Logger = previousLogger })
 
 	buf := &bytes.Buffer{}
+	original := log.Logger
+	t.Cleanup(func() { log.Logger = original })
 	log.Logger = zerolog.New(buf)
 
 	handler := WithPanicLogger(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,6 +38,8 @@ func TestWithPanicLoggerRePanicsErrAbortHandler(t *testing.T) {
 	t.Cleanup(func() { log.Logger = previousLogger })
 
 	buf := &bytes.Buffer{}
+	original := log.Logger
+	t.Cleanup(func() { log.Logger = original })
 	log.Logger = zerolog.New(buf)
 
 	handler := WithPanicLogger(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
