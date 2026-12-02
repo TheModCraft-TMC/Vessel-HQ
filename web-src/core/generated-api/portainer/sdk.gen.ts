@@ -135,6 +135,9 @@ import type {
   DockerImagesListData,
   DockerImagesListErrors,
   DockerImagesListResponses,
+  DockerImageUpdateStatusData,
+  DockerImageUpdateStatusErrors,
+  DockerImageUpdateStatusResponses,
   DrainNodeData,
   DrainNodeErrors,
   DrainNodeResponses,
@@ -1001,6 +1004,10 @@ import {
   zDockerImagesListPath,
   zDockerImagesListQuery,
   zDockerImagesListResponse,
+  zDockerImageUpdateStatusHeaders,
+  zDockerImageUpdateStatusPath,
+  zDockerImageUpdateStatusQuery,
+  zDockerImageUpdateStatusResponse,
   zDrainNodeBody,
   zDrainNodePath,
   zDrainNodeResponse,
@@ -2183,6 +2190,40 @@ export const dockerImagesList = <ThrowOnError extends boolean = true>(
       await zDockerImagesListResponse.parseAsync(data),
     security: [{ name: 'Authorization', type: 'apiKey' }],
     url: '/docker/{environmentId}/images',
+    ...options,
+  });
+
+/**
+ * Check an installed image tag for updates
+ *
+ * **Access policy**: administrator with access to the Docker environment
+ */
+export const dockerImageUpdateStatus = <ThrowOnError extends boolean = true>(
+  options: Options<DockerImageUpdateStatusData, ThrowOnError>
+): RequestResult<
+  DockerImageUpdateStatusResponses,
+  DockerImageUpdateStatusErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    DockerImageUpdateStatusResponses,
+    DockerImageUpdateStatusErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          headers: zDockerImageUpdateStatusHeaders.optional(),
+          path: zDockerImageUpdateStatusPath,
+          query: zDockerImageUpdateStatusQuery,
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zDockerImageUpdateStatusResponse.parseAsync(data),
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/docker/{environmentId}/images/status',
     ...options,
   });
 

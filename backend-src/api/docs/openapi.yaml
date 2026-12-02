@@ -642,6 +642,54 @@ paths:
       summary: Fetch images
       tags:
         - docker
+  "/docker/{environmentId}/images/status":
+    get:
+      description: "**Access policy**: administrator with access to the Docker environment"
+      operationId: dockerImageUpdateStatus
+      parameters:
+        - description: Environment identifier
+          in: path
+          name: environmentId
+          required: true
+          schema:
+            type: integer
+        - description: Installed image identifier
+          in: query
+          name: imageId
+          required: true
+          schema:
+            type: string
+        - description: Repository tag currently attached to the image
+          in: query
+          name: tag
+          required: true
+          schema:
+            type: string
+        - description: Agent node hosting the image
+          in: header
+          name: X-PortainerAgent-Target
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/images.ImageUpdateStatusResponse"
+        "400":
+          description: Bad request
+        "403":
+          description: Forbidden
+        "404":
+          description: Image or tag not found
+        "500":
+          description: Internal server error
+      security:
+        - jwt: []
+      summary: Check an installed image tag for updates
+      tags:
+        - docker
   /edge_groups:
     get:
       description: "**Access policy**: administrator"
@@ -14232,6 +14280,27 @@ components:
             supplied only when withUsage is true
           type: boolean
       type: object
+    images.ImageUpdateStatusResponse:
+      properties:
+        status:
+          $ref: "#/components/schemas/images.Status"
+      type: object
+    images.Status:
+      enum:
+        - processing
+        - outdated
+        - updated
+        - skipped
+        - preparing
+        - error
+      type: string
+      x-enum-varnames:
+        - Processing
+        - Outdated
+        - Updated
+        - Skipped
+        - Preparing
+        - Error
     intstr.IntOrString:
       properties:
         IntVal:

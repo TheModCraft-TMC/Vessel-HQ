@@ -54,7 +54,7 @@ func NewHandler(bouncer security.BouncerService, authorizationService *authoriza
 	containersHandler := containers.NewHandler("/docker/{id}/containers", bouncer, dataStore, dockerClientFactory, containerService)
 	endpointRouter.PathPrefix("/containers").Handler(containersHandler)
 
-	imagesHandler := images.NewHandler("/docker/{id}/images", bouncer, dockerClientFactory)
+	imagesHandler := images.NewHandler("/docker/{id}/images", bouncer, dockerClientFactory, dataStore)
 	endpointRouter.PathPrefix("/images").Handler(imagesHandler)
 	return h
 }

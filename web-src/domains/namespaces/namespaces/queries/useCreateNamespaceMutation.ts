@@ -6,6 +6,7 @@ import { updateEnvironmentRegistryAccess } from '@/core/environment-management/e
 import { EnvironmentId } from '@/domains/environments';
 import { updateIngressControllerClassMap } from '@/domains/clusters';
 import type { IngressControllerClassMap } from '@/domains/clusters';
+import { notifyError } from '@/ui/components/toast/notifications';
 
 import { Namespaces, NamespacePayload, UpdateRegistryPayload } from '../types';
 
@@ -42,11 +43,27 @@ export function useCreateNamespaceMutation(environmentId: EnvironmentId) {
             )
           : Promise.resolve();
 
-      // return combined promises
-      return Promise.allSettled([
+      const results = await Promise.allSettled([
         updateIngressControllerPromise,
         ...updateRegistriesPromises,
       ]);
+      const [ingress, ...registries] = results;
+      if (ingress.status === 'rejected') {
+        notifyError(
+          'Namespace created, but ingress controllers could not be updated',
+          ingress.reason
+        );
+      }
+      const failedRegistry = registries.find(
+        (result) => result.status === 'rejected'
+      );
+      if (failedRegistry) {
+        notifyError(
+          'Namespace created, but registry access could not be granted',
+          failedRegistry.reason
+        );
+      }
+      return results;
     },
     {
       ...withError('Unable to create namespace'),

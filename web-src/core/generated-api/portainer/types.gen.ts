@@ -886,6 +886,39 @@ export type ImagesImageResponse = {
   used?: boolean;
 };
 
+export type ImagesImageUpdateStatusResponse = {
+  status?: ImagesStatus;
+};
+
+export const ImagesStatus = {
+  /**
+   * Processing
+   */
+  PROCESSING: 'processing',
+  /**
+   * Outdated
+   */
+  OUTDATED: 'outdated',
+  /**
+   * Updated
+   */
+  UPDATED: 'updated',
+  /**
+   * Skipped
+   */
+  SKIPPED: 'skipped',
+  /**
+   * Preparing
+   */
+  PREPARING: 'preparing',
+  /**
+   * Error
+   */
+  ERROR: 'error',
+} as const;
+
+export type ImagesStatus = (typeof ImagesStatus)[keyof typeof ImagesStatus];
+
 export type IntstrIntOrString = {
   IntVal?: number;
   StrVal?: string;
@@ -14736,6 +14769,62 @@ export type DockerImagesListResponses = {
 
 export type DockerImagesListResponse =
   DockerImagesListResponses[keyof DockerImagesListResponses];
+
+export type DockerImageUpdateStatusData = {
+  body?: never;
+  headers?: {
+    /**
+     * Agent node hosting the image
+     */
+    'X-PortainerAgent-Target'?: string;
+  };
+  path: {
+    /**
+     * Environment identifier
+     */
+    environmentId: number;
+  };
+  query: {
+    /**
+     * Installed image identifier
+     */
+    imageId: string;
+    /**
+     * Repository tag currently attached to the image
+     */
+    tag: string;
+  };
+  url: '/docker/{environmentId}/images/status';
+};
+
+export type DockerImageUpdateStatusErrors = {
+  /**
+   * Bad request
+   */
+  400: unknown;
+  /**
+   * Forbidden
+   */
+  403: unknown;
+  /**
+   * Image or tag not found
+   */
+  404: unknown;
+  /**
+   * Internal server error
+   */
+  500: unknown;
+};
+
+export type DockerImageUpdateStatusResponses = {
+  /**
+   * OK
+   */
+  200: ImagesImageUpdateStatusResponse;
+};
+
+export type DockerImageUpdateStatusResponse =
+  DockerImageUpdateStatusResponses[keyof DockerImageUpdateStatusResponses];
 
 export type EdgeGroupListData = {
   body?: never;
