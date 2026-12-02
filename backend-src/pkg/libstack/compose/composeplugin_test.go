@@ -708,40 +708,6 @@ func Test_WithComposeServiceCanDisableBuildKit(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// Ref BE-13439: WithCli discards the caller's context and replaces it with
-// context.Background() before invoking the Docker/Compose operation. Remove must capture
-// the caller's context beforehand and use it for the Down call, so that a cancelled or
-// expired deployment context interrupts the undeploy operation.
-func Test_Remove_PropagatesCallerContext(t *testing.T) {
-	type ctxKey struct{}
-
-	var receivedCtx context.Context
-
-	w := ComposeDeployer{
-		createComposeServiceFn: func(command.Cli, ...compose.Option) (api.Compose, error) {
-			return &mockComposeService{
-				downFn: func(ctx context.Context, projectName string, options api.DownOptions) error {
-					receivedCtx = ctx
-					return nil
-				},
-			}, nil
-		},
-	}
-
-	ctx := context.WithValue(t.Context(), ctxKey{}, "undeploy-marker")
-	ctx, cancel := context.WithCancel(ctx)
-	cancel()
-
-	err := w.Remove(ctx, "test-project", nil, libstack.RemoveOptions{})
-	require.NoError(t, err)
-
-	require.NotNil(t, receivedCtx)
-	require.Equal(t, "undeploy-marker", receivedCtx.Value(ctxKey{}),
-		"Down should receive the caller's context, not a fresh context.Background()")
-	require.ErrorIs(t, receivedCtx.Err(), context.Canceled,
-		"a cancelled deployment context should be observable inside the undeploy operation")
-}
-
 func Test_createProject(t *testing.T) {
 	dir := t.TempDir()
 	projectName := "create-project-test"

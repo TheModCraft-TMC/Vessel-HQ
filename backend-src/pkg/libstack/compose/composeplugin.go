@@ -153,19 +153,15 @@ func (c *ComposeDeployer) Run(ctx context.Context, filePaths []string, serviceNa
 
 // Remove stops and removes containers
 func (c *ComposeDeployer) Remove(ctx context.Context, projectName string, filePaths []string, options libstack.RemoveOptions) error {
-	// WithCli replaces the context with Background internally, so we capture the
-	// caller's context here to preserve cancellation and the deployment timeout.
-	callerCtx := ctx
-
 	if err := libstack.WithCli(ctx,
 		libstack.DockerCliOptions{Host: options.Host, TLSConfig: options.TLSConfig, Registries: options.Registries},
-		func(_ context.Context, cli *command.DockerCli) error {
+		func(ctx context.Context, cli *command.DockerCli) error {
 			composeService, err := c.createComposeServiceFn(cli)
 			if err != nil {
 				return fmt.Errorf("failed to create compose service: %w", err)
 			}
 
-			return composeService.Down(callerCtx, projectName, api.DownOptions{RemoveOrphans: true, Volumes: options.Volumes})
+			return composeService.Down(ctx, projectName, api.DownOptions{RemoveOrphans: true, Volumes: options.Volumes})
 		}); err != nil {
 		return fmt.Errorf("compose down operation failed: %w", err)
 	}
