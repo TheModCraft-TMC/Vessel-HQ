@@ -25,6 +25,7 @@ type stackFilesCase struct {
 	files       []string
 	extraFiles  map[string]string
 	stackEnv    []portainer.Pair
+	relative    bool
 	wantCompose string
 	wantSwarm   string
 }
@@ -80,6 +81,12 @@ func runStackFilesCases(t *testing.T, testCases []stackFilesCase, validate func(
 			t.Run(tc.name+"/"+stackTypeNames[stackType], func(t *testing.T) {
 				stack, fileService := newStackFiles(t, stackType, tc.files, tc.extraFiles)
 				stack.Env = tc.stackEnv
+
+				if tc.relative {
+					stack.WorkflowID = 1
+					stack.SupportRelativePath = true
+					stack.FilesystemPath = "/mnt/stacks"
+				}
 
 				err := validate(t, stack, fileService)
 				if want == "" {
@@ -198,7 +205,13 @@ func TestValidateStackFiles_SwarmStackIsValidatedAsSwarmLoadsIt(t *testing.T) {
 		{
 			name:       "an env file inside the project is allowed",
 			files:      []string{"services:\n  web:\n    image: alpine\n    env_file: [app.env]\n"},
-			extraFiles: map[string]string{"app.env": "MODE=app\n"},
+			extraFiles: map[string]string{"app.env": "MODE=app\nEMPTY=\n"},
+		},
+		{
+			name:       "an env file entry without a value is rejected for Swarm, which reads it from the process",
+			files:      []string{"services:\n  web:\n    image: alpine\n    env_file: [app.env]\n"},
+			extraFiles: map[string]string{"app.env": "MODE=app\nHOME\n"},
+			wantSwarm:  `variable "HOME" has no value`,
 		},
 		{
 			name: "an override can rely on the base file's image and networks",
@@ -238,6 +251,7 @@ func TestValidateStackFiles_SwarmStackIsValidatedAsSwarmLoadsIt(t *testing.T) {
 func TestValidateStackFiles_SwarmUsesDeployerEnvironment(t *testing.T) {
 	t.Setenv("PROCESS_VOLUME_TYPE", "volume")
 	t.Setenv("PORTAINER_TEST_VOLUME_TYPE", "volume")
+	t.Setenv("REVIEW_SERVER_SECRET", "s3cr3t")
 
 	dockerClient := newVolumeInspectClient(t, "mystack_data", volume.Volume{Name: "mystack_data", Driver: "local"})
 
@@ -267,6 +281,24 @@ func TestValidateStackFiles_SwarmUsesDeployerEnvironment(t *testing.T) {
 		{
 			name:  "Swarm reads PORTAINER_ prefixed process variables",
 			files: volumeOfType("PORTAINER_TEST_VOLUME_TYPE"),
+		},
+		{
+			name:      "the compose unpacker does not get PORTAINER_ prefixed process variables",
+			files:     volumeOfType("PORTAINER_TEST_VOLUME_TYPE"),
+			relative:  true,
+			wantSwarm: "bind-mount disabled",
+		},
+		{
+			name:     "the compose unpacker gets stack variables",
+			files:    volumeOfType("STACK_VOLUME_TYPE"),
+			stackEnv: []portainer.Pair{{Name: "STACK_VOLUME_TYPE", Value: "volume"}},
+			relative: true,
+		},
+		{
+			name:        "a stack file used as its own env file cannot copy a process variable",
+			files:       []string{"{\"services\":{\"web\":{\"image\":\"alpine\",\"env_file\":\"docker-compose.yml\"}},\"x-a\":[\nREVIEW_SERVER_SECRET\n]}\n"},
+			wantCompose: anyResult,
+			wantSwarm:   "has no value",
 		},
 	}
 

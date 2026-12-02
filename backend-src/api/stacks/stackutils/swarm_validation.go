@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/docker"
+	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/pkg/libstack/swarm"
 
 	"github.com/docker/cli/cli/compose/convert"
 	swarmtypes "github.com/docker/cli/cli/compose/types"
+	"github.com/docker/cli/pkg/kvfile"
 	dockerclient "github.com/moby/moby/client"
 )
 
@@ -27,8 +30,16 @@ func SwarmStackEnv(stack *portainer.Stack) []string {
 
 // loadSwarmConfigDetails reads the stack files with the loader, files and
 // variables the Swarm deployer uses, so validation checks what Swarm deploys.
+// Relative path stacks are deployed by the compose unpacker, which receives the
+// stack variables only.
 func loadSwarmConfigDetails(stack *portainer.Stack) (swarmtypes.ConfigDetails, error) {
-	return swarm.LoadConfigDetails(GetStackFilePaths(stack, true), stack.ProjectPath, SwarmStackEnv(stack))
+	filePaths := GetStackFilePaths(stack, true)
+
+	if IsRelativePathStack(stack) {
+		return swarm.LoadConfigDetailsWithEnv(filePaths, stack.ProjectPath, SwarmStackEnv(stack))
+	}
+
+	return swarm.LoadConfigDetails(filePaths, stack.ProjectPath, SwarmStackEnv(stack))
 }
 
 func validateSwarmStackFiles(ctx context.Context, stack *portainer.Stack, securitySettings *portainer.EndpointSecuritySettings, dockerClient *dockerclient.Client, networkAccess *NetworkAccess) error {
@@ -37,17 +48,21 @@ func validateSwarmStackFiles(ctx context.Context, stack *portainer.Stack, securi
 		return err
 	}
 
-	if !securitySettings.AllowBindMountsForRegularUsers {
-		// The loader reads env files while loading, so they are checked first.
-		envFiles, err := swarm.EnvFiles(details)
-		if err != nil {
-			return err
-		}
+	// The loader reads env files while loading, so they are checked first.
+	envFiles, err := swarm.EnvFiles(details)
+	if err != nil {
+		return err
+	}
 
-		for _, file := range envFiles {
+	for _, file := range envFiles {
+		if !securitySettings.AllowBindMountsForRegularUsers {
 			if err := checkFileObjectSource("env_file", file, file, stack.ProjectPath); err != nil {
 				return err
 			}
+		}
+
+		if err := checkEnvFileHasValues(file); err != nil {
+			return err
 		}
 	}
 
@@ -105,6 +120,32 @@ func validateSwarmStackFiles(ctx context.Context, stack *portainer.Stack, securi
 	created, external := swarm.StackNetworks(stack.Name, config)
 
 	return authorizeNetworkNames(ctx, external, created, dockerClient, networkAccess)
+}
+
+// checkEnvFileHasValues rejects env file entries without a value: the Swarm
+// loader fills them in from the Portainer process environment.
+func checkEnvFileHasValues(file string) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer logs.CloseAndLogErr(f)
+
+	var names []string
+
+	if _, err := kvfile.ParseFromReader(f, func(name string) (string, bool) {
+		names = append(names, name)
+
+		return "", false
+	}); err != nil {
+		return fmt.Errorf("env_file %q: %w", file, err)
+	}
+
+	if len(names) > 0 {
+		return fmt.Errorf("env_file %q: variable %q has no value; values from the Portainer environment are not allowed", file, names[0])
+	}
+
+	return nil
 }
 
 func validateSwarmService(service swarmtypes.ServiceConfig, securitySettings *portainer.EndpointSecuritySettings) error {

@@ -760,8 +760,15 @@ func LoadConfig(configDetails composetypes.ConfigDetails) (*composetypes.Config,
 }
 
 // LoadConfigDetails reads the stack files and the variables they are
-// interpolated with, as Deploy does.
+// interpolated with, as Deploy does: the PORTAINER_ prefixed process variables,
+// then env.
 func LoadConfigDetails(filePaths []string, workingDir string, env []string) (composetypes.ConfigDetails, error) {
+	return LoadConfigDetailsWithEnv(filePaths, workingDir, append(libstack.PortainerEnvVars(), env...))
+}
+
+// LoadConfigDetailsWithEnv reads the stack files like LoadConfigDetails, but
+// interpolates them with env only.
+func LoadConfigDetailsWithEnv(filePaths []string, workingDir string, env []string) (composetypes.ConfigDetails, error) {
 	var details composetypes.ConfigDetails
 
 	if len(filePaths) == 0 {
@@ -816,10 +823,6 @@ func LoadConfigDetails(filePaths []string, workingDir string, env []string) (com
 		if k != "" {
 			details.Environment[k] = v
 		}
-	}
-
-	for _, e := range libstack.PortainerEnvVars() {
-		addEnvVarFn(e)
 	}
 
 	for _, e := range env {
