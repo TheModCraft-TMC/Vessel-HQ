@@ -1,8 +1,10 @@
 package stackutils
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"path"
 	"path/filepath"
 	"slices"
@@ -17,6 +19,7 @@ import (
 	composetypes "github.com/compose-spec/compose-go/v2/types"
 	dockerclient "github.com/moby/moby/client"
 	"github.com/pkg/errors"
+	"go.yaml.in/yaml/v3"
 )
 
 const allProfilesWildcard = "*"
@@ -123,6 +126,10 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 	eachFileOptions := append(slices.Clone(loadOptions), skipConsistencyCheck)
 
 	for _, configFile := range configFiles {
+		if err := checkNoMergeTags(configFile.Content); err != nil {
+			return err
+		}
+
 		fileDetails := composeConfigDetails
 		fileDetails.ConfigFiles = []composetypes.ConfigFile{configFile}
 
@@ -147,6 +154,42 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 // network definitions it takes from the other stack files.
 func skipConsistencyCheck(o *composeloader.Options) {
 	o.SkipConsistencyCheck = true
+}
+
+// checkNoMergeTags rejects the compose-go `!reset` and `!override` tags. The
+// docker/cli loader used for Swarm ignores them and keeps the tagged value, so
+// compose-go would validate a different stack than the one Swarm deploys.
+func checkNoMergeTags(content []byte) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(content))
+
+	for {
+		var document yaml.Node
+		if err := decoder.Decode(&document); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+
+			return err
+		}
+
+		if err := checkNodeMergeTags(&document); err != nil {
+			return err
+		}
+	}
+}
+
+func checkNodeMergeTags(node *yaml.Node) error {
+	if node.Tag == "!reset" || node.Tag == "!override" {
+		return fmt.Errorf("line %d: the %s tag is not supported in Swarm stack files", node.Line, node.Tag)
+	}
+
+	for _, child := range node.Content {
+		if err := checkNodeMergeTags(child); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // isEmptyComposeFile reports whether compose-go rejected a file for having no
@@ -475,6 +518,10 @@ func ValidateComposeURLs(ctx context.Context, stack *portainer.Stack, fileServic
 	}
 
 	for _, content := range contents {
+		if err := checkNoMergeTags(content); err != nil {
+			return errors.Wrap(err, "stack file cannot be checked against the SSRF policy")
+		}
+
 		if err := checkComposeFileURLs(ctx, [][]byte{content}, env, workingDir, skipConsistencyCheck); err != nil && !isEmptyComposeFile(err) {
 			return errors.Wrap(err, "stack file contains a URL blocked by the SSRF policy")
 		}

@@ -2349,7 +2349,7 @@ services:
 # nothing to override
 `, "", "")
 
-	// an override holding only resets is valid
+	// an override holding only resets is valid for Compose; Swarm does not support the tag
 	f(`
 services:
   web:
@@ -2358,7 +2358,7 @@ services:
 services:
   web:
     environment: !reset []
-`, "", "")
+`, "", "tag is not supported")
 }
 
 func TestValidateComposeURLs_SwarmStackChecksEachFile(t *testing.T) {
@@ -2395,7 +2395,93 @@ services:
 	f(portainer.DockerSwarmStack, blockedBase, override, "SSRF policy")
 	f(portainer.DockerComposeStack, blockedBase, override, "")
 
-	// an override holding only comments or resets is valid
+	// an override holding only comments is valid
 	f(portainer.DockerSwarmStack, "services:\n  web:\n    image: nginx\n", "# nothing to override\n", "")
-	f(portainer.DockerSwarmStack, "services:\n  web:\n    image: nginx\n", "services:\n  web:\n    environment: !reset []\n", "")
+
+	// an override holding only resets is valid for Compose; Swarm does not support the tag
+	f(portainer.DockerComposeStack, "services:\n  web:\n    image: nginx\n", "services:\n  web:\n    environment: !reset []\n", "")
+	f(portainer.DockerSwarmStack, "services:\n  web:\n    image: nginx\n", "services:\n  web:\n    environment: !reset []\n", "tag is not supported")
+
+	// compose-go drops a tagged blocked registry, Swarm ignores the tag and pulls from it
+	const buildBase = "services:\n  web:\n    image: nginx\n    build: .\n"
+	const taggedRegistry = "services:\n  web:\n    image: !reset 169.254.169.254/image:latest\n"
+
+	f(portainer.DockerComposeStack, buildBase, taggedRegistry, "")
+	f(portainer.DockerSwarmStack, buildBase, taggedRegistry, "tag is not supported")
+}
+
+func TestIsValidStackFile_SwarmRejectsMergeTags(t *testing.T) {
+	t.Parallel()
+
+	dockerClient, access := newNetworkTestFixtures(t)
+
+	f := func(content string, wantComposeErr, wantSwarmErr string) {
+		t.Helper()
+
+		for validateEachFile, wantErr := range map[bool]string{false: wantComposeErr, true: wantSwarmErr} {
+			err := IsValidStackFile(t.Context(), StackFileValidationConfig{
+				Content:          []byte(content),
+				ValidateEachFile: validateEachFile,
+				SecuritySettings: &portainer.EndpointSecuritySettings{},
+				StackName:        "mystack",
+				DockerClient:     dockerClient,
+				NetworkAccess:    access,
+			})
+
+			if wantErr == "" {
+				require.NoError(t, err, "validate each file: %t", validateEachFile)
+
+				continue
+			}
+
+			require.ErrorContains(t, err, wantErr, "validate each file: %t", validateEachFile)
+		}
+	}
+
+	// compose-go drops a tagged volume list, docker/cli keeps the bind mount
+	f(`
+services:
+  web:
+    image: alpine
+    volumes: !reset
+      - /:/host
+`, "", "the !reset tag is not supported")
+
+	// compose-go drops tagged capabilities, docker/cli keeps them
+	f(`
+services:
+  web:
+    image: alpine
+    cap_add: !reset [SYS_ADMIN]
+`, "", "the !reset tag is not supported")
+
+	// compose-go drops a tagged long-syntax volume entry, docker/cli keeps it
+	f(`
+services:
+  web:
+    image: alpine
+    volumes:
+      - !reset
+        type: bind
+        source: /
+        target: /host
+`, "", "the !reset tag is not supported")
+
+	// the !override tag is rejected the same way
+	f(`
+services:
+  web:
+    image: alpine
+    environment: !override
+      - MODE=override
+`, "", "the !override tag is not supported")
+
+	// a file without tags is validated as before
+	f(`
+services:
+  web:
+    image: alpine
+    environment:
+      - MODE=plain
+`, "", "")
 }
