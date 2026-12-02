@@ -1527,7 +1527,7 @@ func createMockComposeService(command.Cli, ...compose.Option) (api.Compose, erro
 
 type mockComposeService struct {
 	api.Compose
-	downFn         func(ctx context.Context, projectName string, options api.DownOptions) error
+	downFn func(ctx context.Context, projectName string, options api.DownOptions) error
 }
 
 func (s *mockComposeService) Down(ctx context.Context, projectName string, options api.DownOptions) error {

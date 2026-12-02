@@ -44,7 +44,7 @@ func newNetworkInspectClient(t *testing.T, networks ...network.Inspect) *client.
 	}))
 	t.Cleanup(srv.Close)
 
-	cli, err := client.NewClientWithOpts(client.WithHost(srv.URL), client.WithHTTPClient(http.DefaultClient), client.WithVersion("1.51"))
+	cli, err := client.New(client.WithHost(srv.URL), client.WithHTTPClient(http.DefaultClient), client.WithAPIVersion("1.51"))
 	require.NoError(t, err)
 
 	return cli
