@@ -77,14 +77,15 @@ func (handler *Handler) updateKubernetesStack(tx dataservices.DataStoreTx, r *ht
 			return nil, nil, httperror.BadRequest("Invalid request payload", err)
 		}
 
+		previousGitConfig := *gitConfig
 		gitConfig.ReferenceName = payload.RepositoryReferenceName
 		gitConfig.TLSSkipVerify = payload.TLSSkipVerify
 		stack.AutoUpdate = payload.AutoUpdate
 
 		if payload.RepositoryAuthentication {
-			password := payload.RepositoryPassword
-			if password == "" && gitConfig.Authentication != nil {
-				password = gitConfig.Authentication.Password
+			password, err := gitPasswordForUpdate(&previousGitConfig, gitConfig, payload.RepositoryPassword)
+			if err != nil {
+				return nil, nil, httperror.BadRequest("Invalid request payload", err)
 			}
 
 			gitConfig.Authentication = &gittypes.GitAuthentication{

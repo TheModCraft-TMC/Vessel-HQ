@@ -230,18 +230,16 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 			return httperror.BadRequest("Source has no git configuration", errors.New("source has no git config"))
 		}
 	} else {
+		previousGitConfig := *gitConfig
 		gitConfig.TLSSkipVerify = payload.TLSSkipVerify
 		if payload.RepositoryURL != "" {
 			gitConfig.URL = payload.RepositoryURL
 		}
 
 		if payload.RepositoryAuthentication {
-			password := payload.RepositoryPassword
-
-			// When the existing stack is using the custom username/password and the password is not updated,
-			// the stack should keep using the saved username/password
-			if password == "" && gitConfig.Authentication != nil {
-				password = gitConfig.Authentication.Password
+			password, err := gitPasswordForUpdate(&previousGitConfig, gitConfig, payload.RepositoryPassword)
+			if err != nil {
+				return httperror.BadRequest("Invalid request payload", err)
 			}
 
 			gitConfig.Authentication = &gittypes.GitAuthentication{
@@ -302,4 +300,37 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 	}
 
 	return response.JSON(w, resp)
+}
+
+var errGitPasswordRequired = errors.New("a repository password is required when the repository URL or TLS verification setting changes")
+
+// gitPasswordForUpdate returns the password to use for an updated Git configuration. An empty
+// password keeps the stored one only when the repository URL and TLS verification setting are
+// unchanged, so stored credentials are never sent to a different repository or over a weaker
+// connection.
+func gitPasswordForUpdate(previous, updated *gittypes.RepoConfig, password string) (string, error) {
+	if password != "" || previous.Authentication == nil || previous.Authentication.Password == "" {
+		return password, nil
+	}
+
+	if !sameGitRepository(previous.URL, updated.URL) || previous.TLSSkipVerify != updated.TLSSkipVerify {
+		return "", errGitPasswordRequired
+	}
+
+	return previous.Authentication.Password, nil
+}
+
+// sameGitRepository compares repository URLs the way Git sources are stored and deduplicated.
+func sameGitRepository(a, b string) bool {
+	normalizedA, err := gittypes.NormalizeURL(gittypes.SanitizeURL(a))
+	if err != nil {
+		return false
+	}
+
+	normalizedB, err := gittypes.NormalizeURL(gittypes.SanitizeURL(b))
+	if err != nil {
+		return false
+	}
+
+	return normalizedA == normalizedB
 }
