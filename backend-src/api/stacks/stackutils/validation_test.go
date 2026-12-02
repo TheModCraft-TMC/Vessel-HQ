@@ -2221,3 +2221,181 @@ services:
     image: 169.254.169.254/image:latest
 `, "SSRF policy")
 }
+
+func newMultiFileStack(t *testing.T, stackType portainer.StackType, base, override string) (*portainer.Stack, portainer.FileService) {
+	t.Helper()
+
+	fileService, err := filesystem.NewService(t.TempDir(), "")
+	require.NoError(t, err)
+
+	projectPath := t.TempDir()
+	err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte(base), 0o600)
+	require.NoError(t, err)
+	err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.override.yml"), []byte(override), 0o600)
+	require.NoError(t, err)
+
+	return &portainer.Stack{
+		Name:            "mystack",
+		Type:            stackType,
+		ProjectPath:     projectPath,
+		EntryPoint:      "docker-compose.yml",
+		AdditionalFiles: []string{"docker-compose.override.yml"},
+	}, fileService
+}
+
+func TestValidateStackFiles_SwarmStackValidatesEachFile(t *testing.T) {
+	t.Parallel()
+
+	dockerClient, access := newNetworkTestFixtures(t)
+
+	f := func(base, override, wantComposeErr, wantSwarmErr string) {
+		t.Helper()
+
+		for stackType, wantErr := range map[portainer.StackType]string{
+			portainer.DockerComposeStack: wantComposeErr,
+			portainer.DockerSwarmStack:   wantSwarmErr,
+		} {
+			stack, fileService := newMultiFileStack(t, stackType, base, override)
+
+			err := ValidateStackFiles(t.Context(), stack, &portainer.EndpointSecuritySettings{}, fileService, dockerClient, access)
+			if wantErr == "" {
+				require.NoError(t, err, "stack type %d", stackType)
+
+				continue
+			}
+
+			require.ErrorContains(t, err, wantErr, "stack type %d", stackType)
+		}
+	}
+
+	// a bind mount reset by an override is still deployed by Swarm
+	f(`
+services:
+  web:
+    image: alpine
+    volumes:
+      - /:/host
+`, `
+services:
+  web:
+    volumes: !reset []
+`, "", "bind-mount disabled")
+
+	// capabilities reset by an override are still deployed by Swarm
+	f(`
+services:
+  web:
+    image: alpine
+    cap_add: [SYS_ADMIN]
+`, `
+services:
+  web:
+    cap_add: !reset []
+`, "", "container capabilities disabled")
+
+	// sysctls reset by an override are still deployed by Swarm
+	f(`
+services:
+  web:
+    image: alpine
+    sysctls:
+      net.ipv4.ip_forward: 1
+`, `
+services:
+  web:
+    sysctls: !reset {}
+`, "", "sysctl setting disabled")
+
+	// Swarm takes the override's network definition as a whole, so its default name is checked
+	f(`
+services:
+  web:
+    image: alpine
+    networks: [othernet]
+networks:
+  othernet:
+    external: true
+    name: ownnet
+`, `
+networks:
+  othernet:
+    external: true
+`, "", "forbidden to join this network")
+
+	// an override that relies on the base file's image and networks is valid for both
+	f(`
+services:
+  web:
+    image: alpine
+    networks: [x]
+networks:
+  x:
+    external: true
+    name: ownnet
+`, `
+services:
+  web:
+    networks: [x]
+    environment:
+      - MODE=override
+`, "", "")
+
+	// an override holding only comments is valid
+	f(`
+services:
+  web:
+    image: alpine
+`, `
+# nothing to override
+`, "", "")
+
+	// an override holding only resets is valid
+	f(`
+services:
+  web:
+    image: alpine
+`, `
+services:
+  web:
+    environment: !reset []
+`, "", "")
+}
+
+func TestValidateComposeURLs_SwarmStackChecksEachFile(t *testing.T) {
+	configureSSRF(t, portainer.SSRFModeEnforce, []string{"example.com"})
+
+	f := func(stackType portainer.StackType, base, override, wantErr string) {
+		t.Helper()
+
+		stack, fileService := newMultiFileStack(t, stackType, base, override)
+
+		err := ValidateComposeURLs(t.Context(), stack, fileService)
+		if wantErr == "" {
+			require.NoError(t, err)
+
+			return
+		}
+
+		require.ErrorContains(t, err, wantErr)
+	}
+
+	const blockedBase = `
+services:
+  web:
+    image: 169.254.169.254/image:latest
+`
+
+	const override = `
+services:
+  web:
+    image: nginx
+`
+
+	// a blocked registry replaced by an override is checked on its own for Swarm
+	f(portainer.DockerSwarmStack, blockedBase, override, "SSRF policy")
+	f(portainer.DockerComposeStack, blockedBase, override, "")
+
+	// an override holding only comments or resets is valid
+	f(portainer.DockerSwarmStack, "services:\n  web:\n    image: nginx\n", "# nothing to override\n", "")
+	f(portainer.DockerSwarmStack, "services:\n  web:\n    image: nginx\n", "services:\n  web:\n    environment: !reset []\n", "")
+}

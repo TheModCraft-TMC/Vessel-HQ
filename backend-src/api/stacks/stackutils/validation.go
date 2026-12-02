@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
@@ -24,13 +25,17 @@ type StackFileValidationConfig struct {
 	Content []byte
 	// AdditionalContents are the stack's override files, merged over Content in deployment order.
 	AdditionalContents [][]byte
-	SecuritySettings   *portainer.EndpointSecuritySettings
-	Env                map[string]string
-	WorkingDir         string
-	ProjectPath        string
-	StackName          string
-	DockerClient       *dockerclient.Client
-	NetworkAccess      *NetworkAccess
+	// ValidateEachFile also validates every file on its own. Swarm deploys with the docker/cli
+	// loader, which merges files differently from compose-go, so the merged project alone is
+	// not what it deploys.
+	ValidateEachFile bool
+	SecuritySettings *portainer.EndpointSecuritySettings
+	Env              map[string]string
+	WorkingDir       string
+	ProjectPath      string
+	StackName        string
+	DockerClient     *dockerclient.Client
+	NetworkAccess    *NetworkAccess
 }
 
 func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) error {
@@ -84,6 +89,10 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 			fileDetails.ConfigFiles = []composetypes.ConfigFile{configFile}
 
 			dict, err := composeloader.LoadModelWithContext(ctx, fileDetails, loadOptions...)
+			if isEmptyComposeFile(err) {
+				continue
+			}
+
 			if err != nil {
 				return err
 			}
@@ -103,6 +112,50 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 		return err
 	}
 
+	if err := validateProject(ctx, composeConfig, config); err != nil {
+		return err
+	}
+
+	if !config.ValidateEachFile {
+		return nil
+	}
+
+	eachFileOptions := append(slices.Clone(loadOptions), skipConsistencyCheck)
+
+	for _, configFile := range configFiles {
+		fileDetails := composeConfigDetails
+		fileDetails.ConfigFiles = []composetypes.ConfigFile{configFile}
+
+		project, err := composeloader.LoadWithContext(ctx, fileDetails, eachFileOptions...)
+		if isEmptyComposeFile(err) {
+			continue
+		}
+
+		if err != nil {
+			return err
+		}
+
+		if err := validateProject(ctx, project, config); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// skipConsistencyCheck lets a single override file load without the image or
+// network definitions it takes from the other stack files.
+func skipConsistencyCheck(o *composeloader.Options) {
+	o.SkipConsistencyCheck = true
+}
+
+// isEmptyComposeFile reports whether compose-go rejected a file for having no
+// content, such as an override holding only comments or `!reset` tags.
+func isEmptyComposeFile(err error) bool {
+	return err != nil && err.Error() == "empty compose file"
+}
+
+func validateProject(ctx context.Context, composeConfig *composetypes.Project, config StackFileValidationConfig) error {
 	if !config.SecuritySettings.AllowBindMountsForRegularUsers {
 		for volumeKey, volumeConfig := range composeConfig.Volumes {
 			if docker.IsBindMount(docker.MountDescriptor{Driver: volumeConfig.Driver, DriverOpts: volumeConfig.DriverOpts}) {
@@ -417,6 +470,16 @@ func ValidateComposeURLs(ctx context.Context, stack *portainer.Stack, fileServic
 		return errors.Wrap(err, "stack file contains a URL blocked by the SSRF policy")
 	}
 
+	if stack.Type != portainer.DockerSwarmStack {
+		return nil
+	}
+
+	for _, content := range contents {
+		if err := checkComposeFileURLs(ctx, [][]byte{content}, env, workingDir, skipConsistencyCheck); err != nil && !isEmptyComposeFile(err) {
+			return errors.Wrap(err, "stack file contains a URL blocked by the SSRF policy")
+		}
+	}
+
 	return nil
 }
 
@@ -435,7 +498,7 @@ func ValidateEdgeStackComposeContent(ctx context.Context, deploymentType portain
 	return nil
 }
 
-func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string]string, workingDir string) error {
+func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string]string, workingDir string, extraOptions ...func(*composeloader.Options)) error {
 	configFiles := make([]composetypes.ConfigFile, 0, len(contents))
 	for _, content := range contents {
 		configFiles = append(configFiles, composetypes.ConfigFile{Content: content})
@@ -447,12 +510,12 @@ func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string
 		WorkingDir:  workingDir,
 	}
 
-	composeConfig, err := composeloader.LoadWithContext(
-		ctx,
-		composeConfigDetails,
+	loadOptions := append([]func(*composeloader.Options){
 		composeloader.WithSkipValidation,
 		composeloader.WithProfiles([]string{allProfilesWildcard}),
-	)
+	}, extraOptions...)
+
+	composeConfig, err := composeloader.LoadWithContext(ctx, composeConfigDetails, loadOptions...)
 	if err != nil {
 		return err
 	}
@@ -518,6 +581,7 @@ func ValidateStackFiles(ctx context.Context, stack *portainer.Stack, securitySet
 	if err := IsValidStackFile(ctx, StackFileValidationConfig{
 		Content:            contents[0],
 		AdditionalContents: contents[1:],
+		ValidateEachFile:   stack.Type == portainer.DockerSwarmStack,
 		SecuritySettings:   securitySettings,
 		Env:                env,
 		WorkingDir:         workingDir,
