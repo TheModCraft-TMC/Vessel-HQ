@@ -10,20 +10,16 @@ The schedule offers monitor-only checks or automatic redeployment. Automatic
 redeployment requires additional grants and can restart workloads. Upload and
 approve a stack image update package with the matching scopes in **Extensions**.
 
-## Extension marketplace
+## Extension hub and sources
 
-Run `pnpm build:marketplace` to generate the static site in
-`dist/extension-marketplace`. It lists curated example packages by category
-and includes `.vesselhq` downloads, source links and SHA-256 checksums. The
-examples declare environment and stack IDs for their fixtures. When your IDs
-differ, adjust the manifest and repack using the
+The Stack network overview, Stack GitOps and Stack image updates sources live
+in [Vessel-HQ-Extensions](https://github.com/TheModCraft-TMC/Vessel-HQ-Extensions).
+That repository tests them against a pinned Vessel commit, publishes the
+[extension hub](https://themodcraft-tmc.github.io/Vessel-HQ-Extensions/) with
+`.vesselhq` downloads and SHA-256 checksums, and attaches packages to its own
+releases. The packages declare environment and stack IDs for their fixtures.
+When your IDs differ, adjust the manifest and repack using the
 [extension builder](../scripts/native-extensions/README.md) before uploading.
-
-To publish the catalog, set the repository’s **Settings → Pages → Source** to
-**GitHub Actions** and run the
-[Extension marketplace workflow](../.github/workflows/extension-marketplace.yml)
-from `develop`. Pull requests that change the marketplace or package sources
-build the catalog for validation. Publishing is triggered manually.
 
 ## Runtime safety stops
 
@@ -472,8 +468,8 @@ this recovery automatically; production lifecycle supervision remains future wor
 
 ## Stack delivery extensions (development)
 
-The authoring packages now include [Stack GitOps](../examples/native-extensions/stack-gitops/README.md)
-and [Stack image updates](../examples/native-extensions/stack-image-updates/README.md),
+The authoring packages now include [Stack GitOps](https://github.com/TheModCraft-TMC/Vessel-HQ-Extensions/blob/main/extensions/stack-gitops/README.md)
+and [Stack image updates](https://github.com/TheModCraft-TMC/Vessel-HQ-Extensions/blob/main/extensions/stack-image-updates/README.md),
 alongside Network Overview 0.4.0's resource tree. They require the new host and
 an isolated complete-set console build; uploading does not compile or activate them.
 

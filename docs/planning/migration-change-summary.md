@@ -4,6 +4,15 @@ Status: stable `1.3.2` published and production verified, updated October 31, 20
 
 The October 16 records below cover beta application/SDK publication, Docker Hub mirroring, independent SDK CI, frontend validation without publication, and an isolated Docker host smoke check. These are dated verification results, not checks rerun by this documentation refresh. SDK authoring now lives in an independent workspace while Vessel consumes the published immutable beta.1 module. Managed extension execution, production activation and rollback remain future work.
 
+## Extensions repository move — December 2, 2026
+
+The three stack extensions, the marketplace site and its build, Pages and
+packaging workflows moved to
+[Vessel-HQ-Extensions](https://github.com/TheModCraft-TMC/Vessel-HQ-Extensions).
+Vessel keeps the trusted builder, SDK types and test support. The
+[handoff](../agent-handoff/progress-2026-12-02.md#extensions-repository-move)
+records the change and its checks.
+
 ## Stack image updates and marketplace — November 29, 2026
 
 The working branch restores the Docker stack image-status indicator and adds
