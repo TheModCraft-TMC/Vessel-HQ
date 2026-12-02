@@ -5,13 +5,22 @@ import (
 	"errors"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 
 	"github.com/moby/moby/client"
 )
 
-func ValidateStackForUser(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, user *portainer.User, deployer BaseStackDeployer, fileService portainer.FileService) error {
+func LoadNetworkAccessTx(tx dataservices.DataStoreTx, endpointID portainer.EndpointID, user *portainer.User) (*stackutils.NetworkAccess, error) {
+	if stackutils.UserIsAdminOrEndpointAdmin(user) {
+		return &stackutils.NetworkAccess{Unrestricted: true}, nil
+	}
+
+	return stackutils.LoadNetworkAccess(tx.TeamMembership(), tx.ResourceControl(), endpointID, user.ID)
+}
+
+func ValidateStackForUser(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, user *portainer.User, networkAccess *stackutils.NetworkAccess, deployer BaseStackDeployer, fileService portainer.FileService) error {
 	if stack.Type != portainer.DockerComposeStack && stack.Type != portainer.DockerSwarmStack {
 		return nil
 	}
@@ -36,5 +45,5 @@ func ValidateStackForUser(ctx context.Context, stack *portainer.Stack, endpoint 
 		defer logs.CloseAndLogErr(dockerClient)
 	}
 
-	return stackutils.ValidateStackFiles(stack, &endpoint.SecuritySettings, fileService, dockerClient)
+	return stackutils.ValidateStackFiles(ctx, stack, &endpoint.SecuritySettings, fileService, dockerClient, networkAccess)
 }
