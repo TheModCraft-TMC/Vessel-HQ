@@ -59,6 +59,8 @@ export function buildContentSecurityPolicy(
       ? [`child-src 'self' blob:`, `worker-src 'self' blob:`]
       : []),
     `object-src 'none'`,
+    `base-uri 'self'`,
+    `form-action 'self'`,
     `frame-ancestors 'none'`,
     `frame-src 'none'`,
   ].join('; ');
