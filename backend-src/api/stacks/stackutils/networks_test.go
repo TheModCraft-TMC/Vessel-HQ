@@ -170,8 +170,77 @@ func TestReferencedNetworkNames(t *testing.T) {
 	f([]string{"", "default"}, nil)
 
 	// Docker's built-in networks need no authorization
-	f([]string{"bridge", "host", "none", "nat", "ingress"}, nil)
+	f([]string{"bridge", "host", "none", "ingress"}, nil)
+
+	// "nat" is only built in on Windows, so it is inspected like any other network
+	f([]string{"nat"}, []string{"nat"})
 
 	// another container's or compose service's network namespace is not a network
 	f([]string{"container:abc123", "service:db"}, nil)
+}
+
+func TestNetworkAccess_AuthorizeNetworks_NAT(t *testing.T) {
+	t.Parallel()
+
+	userNAT := network.Inspect{Network: network.Network{ID: "usernatid", Name: "nat", Driver: "bridge"}}
+	windowsNAT := network.Inspect{Network: network.Network{ID: "windowsnatid", Name: "nat", Driver: "nat"}}
+
+	f := func(nat network.Inspect, resourceControls []portainer.ResourceControl, wantForbidden bool) {
+		t.Helper()
+
+		access := &NetworkAccess{
+			EndpointID:       networkTestEndpointID,
+			UserID:           networkTestUserID,
+			ResourceControls: resourceControls,
+		}
+
+		err := access.AuthorizeNetworks(t.Context(), newNetworkInspectClient(t, nat), ReferencedNetworkNames([]string{"nat"}), false)
+		if wantForbidden {
+			require.ErrorIs(t, err, ErrNetworkAccessForbidden)
+
+			return
+		}
+
+		require.NoError(t, err)
+	}
+
+	// a user-made "nat" network on Linux without a resource control is forbidden
+	f(userNAT, nil, true)
+
+	// a user-made "nat" network on Linux owned by another user is forbidden
+	f(userNAT, []portainer.ResourceControl{
+		*authorization.NewPrivateResourceControl("usernatid", portainer.NetworkResourceControl, networkTestOtherID),
+	}, true)
+
+	// a user-made "nat" network on Linux owned by the user is allowed
+	f(userNAT, []portainer.ResourceControl{
+		*authorization.NewPrivateResourceControl("usernatid", portainer.NetworkResourceControl, networkTestUserID),
+	}, false)
+
+	// the built-in Windows "nat" network is allowed
+	f(windowsNAT, nil, false)
+
+	// an explicit resource control on the Windows "nat" network is honored
+	f(windowsNAT, []portainer.ResourceControl{
+		*authorization.NewPrivateResourceControl("windowsnatid", portainer.NetworkResourceControl, networkTestOtherID),
+	}, true)
+}
+
+func TestIsSystemNetwork(t *testing.T) {
+	t.Parallel()
+
+	f := func(name, driver string, want bool) {
+		t.Helper()
+
+		require.Equal(t, want, IsSystemNetwork(name, driver))
+	}
+
+	f("bridge", "bridge", true)
+	f("host", "host", true)
+	f("none", "null", true)
+	f("ingress", "overlay", true)
+	f("nat", "nat", true)
+	f("nat", "bridge", false)
+	f("nat", "", false)
+	f("mynet", "nat", false)
 }

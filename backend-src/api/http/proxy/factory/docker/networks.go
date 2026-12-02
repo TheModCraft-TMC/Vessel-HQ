@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"slices"
 
 	portainer "github.com/portainer/portainer/api"
 
@@ -23,6 +22,7 @@ import (
 const (
 	networkObjectIdentifier = "Id"
 	networkObjectName       = "Name"
+	networkObjectDriver     = "Driver"
 )
 
 func (transport *Transport) authorizeReferencedNetworks(userID portainer.UserID, networkNames []string, getClient func() (*client.Client, error)) error {
@@ -160,8 +160,9 @@ func findSystemNetworkResourceControl(networkObject map[string]any) *portainer.R
 
 	networkID := networkObject[networkObjectIdentifier].(string)
 	networkName := networkObject[networkObjectName].(string)
+	networkDriver, _ := networkObject[networkObjectDriver].(string)
 
-	if slices.Contains(stackutils.SystemNetworkNames, networkName) {
+	if stackutils.IsSystemNetwork(networkName, networkDriver) {
 		return authorization.NewSystemResourceControl(networkID, portainer.NetworkResourceControl)
 	}
 
