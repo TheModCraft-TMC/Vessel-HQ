@@ -100,7 +100,7 @@ func (handler *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) *htt
 	// This is a work-around for stacks created before Portainer version 1.18.0
 	// The EndpointID property is not set on these stacks. The optional EndpointID query parameter
 	// can be used to associate a valid environment(endpoint) identifier to the stack.
-	endpointID, err := request.RetrieveNumericQueryParameter(r, "endpointId", false)
+	endpointID, err := request.RetrieveNumericQueryParameter(r, "endpointId", true)
 	if err != nil {
 		return httperror.BadRequest("Invalid query parameter: endpointId", err)
 	}

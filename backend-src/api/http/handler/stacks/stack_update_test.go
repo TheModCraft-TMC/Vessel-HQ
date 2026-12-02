@@ -266,19 +266,6 @@ func TestStackUpdate(t *testing.T) {
 	jsonPayload, err := json.Marshal(payload)
 	require.NoError(t, err)
 
-	t.Run("Endpoint is not provided in query param nor header", func(t *testing.T) {
-		req := mockCreateStackRequestWithSecurityContext(
-			http.MethodPut,
-			fmt.Sprintf("/stacks/%d", stack.ID),
-			bytes.NewBuffer(jsonPayload),
-		)
-
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-
-		require.Equal(t, http.StatusBadRequest, rec.Code, "expected status BadRequest when endpoint is not provided")
-	})
-
 	t.Run("Stack doesn't exist", func(t *testing.T) {
 		req := mockCreateStackRequestWithSecurityContext(
 			http.MethodPut,
@@ -571,6 +558,50 @@ func Test_updateComposeStack_Prune(t *testing.T) {
 	}
 	assert.Equal(t, 1, deployer.DeployComposeCallCount, "DeployComposeStack should be called exactly once")
 	assert.True(t, deployer.LastPrune, "deployer should be invoked with prune=true")
+}
+
+func TestStackUpdate_WithoutEndpointIDUsesStoredEnvironment(t *testing.T) {
+	t.Parallel()
+	fips.InitFIPS(false)
+
+	const updatedContent = "version: '3'\nservices:\n  web:\n    image: nginx:v2"
+
+	stack := &portainer.Stack{
+		ID:         1,
+		Name:       "test-stack-no-endpoint-id",
+		EntryPoint: "docker-compose.yml",
+		Type:       portainer.DockerComposeStack,
+	}
+	setup := setupUpdateStackInTxTest(t, stack, &updateComposeStackPayload{StackFileContent: updatedContent})
+
+	req := mockCreateStackRequestWithSecurityContext(
+		http.MethodPut,
+		fmt.Sprintf("/stacks/%d", stack.ID),
+		bytes.NewBuffer(setup.jsonPayload),
+	)
+
+	rec := httptest.NewRecorder()
+	setup.handler.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var stackResponse portainer.Stack
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&stackResponse))
+	assert.Equal(t, setup.endpoint.ID, stackResponse.EndpointID)
+	assert.NotZero(t, stackResponse.UpdateDate)
+
+	require.Eventually(t, func() bool {
+		stored, err := setup.store.Stack().Read(stack.ID)
+		return err == nil && stored.Status != portainer.StackStatusDeploying
+	}, 5*time.Second, 10*time.Millisecond, "async deployment should finish")
+
+	stored, err := setup.store.Stack().Read(stack.ID)
+	require.NoError(t, err)
+	assert.Equal(t, setup.endpoint.ID, stored.EndpointID, "stack must stay on its stored environment")
+
+	content, err := setup.fileService.GetFileContent(stack.ProjectPath, stack.EntryPoint)
+	require.NoError(t, err)
+	assert.Equal(t, updatedContent, string(content))
 }
 
 func TestStackUpdate_RejectsRebindingToAnotherEnvironment(t *testing.T) {
