@@ -28,6 +28,10 @@ func ReplaceDirContents(fromDir, toDir string) error {
 	})
 }
 
+// replaceTmpPrefix names the temporary files; it does not include the destination name so that
+// names close to the file system limit can still be replaced
+const replaceTmpPrefix = ".replace-tmp-"
+
 func replaceFile(root, src, dst string) error {
 	rel, err := filepath.Rel(root, dst)
 	if err != nil {
@@ -57,7 +61,7 @@ func replaceFile(root, src, dst string) error {
 		return err
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".tmp-*")
+	tmp, err := os.CreateTemp(filepath.Dir(dst), replaceTmpPrefix+"*")
 	if err != nil {
 		return err
 	}

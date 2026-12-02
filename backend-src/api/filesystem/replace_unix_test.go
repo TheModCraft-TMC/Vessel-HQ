@@ -5,6 +5,7 @@ package filesystem
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -52,7 +53,7 @@ func requireReplaced(t *testing.T, to string) {
 	require.Equal(t, "services: {}", string(content))
 
 	err = walkNames(to, func(name string) {
-		require.NotContains(t, name, ".tmp-", "no temporary file may be left behind")
+		require.NotContains(t, name, replaceTmpPrefix, "no temporary file may be left behind")
 	})
 	require.NoError(t, err)
 }
@@ -225,4 +226,30 @@ func TestCopyDirs_KeepDotfilesWhenCopyingFromCurrentDir(t *testing.T) {
 			require.NoFileExists(t, JoinPaths(to, "env"))
 		}
 	}
+}
+
+func TestReplaceDirContents_ReplacesLongFileName(t *testing.T) {
+	t.Parallel()
+
+	from := t.TempDir()
+	to := t.TempDir()
+
+	name := strings.Repeat("a", 250)
+
+	err := os.WriteFile(JoinPaths(from, name), []byte("new"), 0o644)
+	require.NoError(t, err)
+
+	err = os.WriteFile(JoinPaths(to, name), []byte("old"), 0o644)
+	require.NoError(t, err)
+
+	err = ReplaceDirContents(from, to)
+	require.NoError(t, err)
+
+	content, err := os.ReadFile(JoinPaths(to, name))
+	require.NoError(t, err)
+	require.Equal(t, "new", string(content))
+
+	entries, err := os.ReadDir(to)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
 }
