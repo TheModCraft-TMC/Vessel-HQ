@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,8 +23,10 @@ import (
 	"github.com/docker/cli/cli/command"
 
 	"github.com/docker/cli/cli/compose/convert"
+	"github.com/docker/cli/cli/compose/interpolation"
 	composeloader "github.com/docker/cli/cli/compose/loader"
 	"github.com/docker/cli/cli/compose/schema"
+	"github.com/docker/cli/cli/compose/template"
 	composetypes "github.com/docker/cli/cli/compose/types"
 	configtypes "github.com/docker/cli/cli/config/types"
 
@@ -295,6 +299,61 @@ func getStackConfigs(ctx context.Context, apiClient client.APIClient, namespace 
 func getStackTasks(ctx context.Context, apiClient client.APIClient, namespace string) ([]swarm.Task, error) {
 	result, err := apiClient.TaskList(ctx, client.TaskListOptions{Filters: getStackFilter(namespace)})
 	return result.Items, err
+}
+
+// StackNetworks returns the names of the networks Deploy creates for config and
+// of the external networks it joins.
+func StackNetworks(projectName string, config *composetypes.Config) (created, external []string) {
+	networks, externalNetworks := convert.Networks(convert.NewNamespace(projectName), config.Networks, getServicesDeclaredNetworks(config.Services))
+
+	return slices.Sorted(maps.Keys(networks)), externalNetworks
+}
+
+// EnvFiles returns the env_file paths LoadConfig reads from the host, without
+// reading them: interpolated and resolved against the working directory the way
+// the loader does.
+func EnvFiles(configDetails composetypes.ConfigDetails) ([]string, error) {
+	var files []string
+
+	for _, configFile := range configDetails.ConfigFiles {
+		config, err := interpolation.Interpolate(configFile.Config, interpolation.Options{
+			LookupValue: configDetails.LookupEnv,
+			Substitute:  template.Substitute,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		services, _ := config["services"].(map[string]any)
+		for name, service := range services {
+			serviceConfig, _ := service.(map[string]any)
+
+			envFile := serviceConfig["env_file"]
+			if envFile == nil {
+				continue
+			}
+
+			entries, ok := envFile.([]any)
+			if !ok {
+				entries = []any{envFile}
+			}
+
+			for _, entry := range entries {
+				file, ok := entry.(string)
+				if !ok {
+					return nil, fmt.Errorf("service %s: invalid env_file entry %v", name, entry)
+				}
+
+				if !filepath.IsAbs(file) {
+					file = filepath.Join(configDetails.WorkingDir, file) //nolint:forbidigo
+				}
+
+				files = append(files, file)
+			}
+		}
+	}
+
+	return files, nil
 }
 
 func getServicesDeclaredNetworks(services []composetypes.ServiceConfig) map[string]struct{} {
@@ -661,11 +720,18 @@ func isTerminalState(state swarm.TaskState) bool {
 
 func getConfig(filePaths []string, workingDir string, env []string) (*composetypes.Config, error) {
 	// Load and parse the compose file(s).
-	configDetails, err := getConfigDetails(filePaths, workingDir, env)
+	configDetails, err := LoadConfigDetails(filePaths, workingDir, env)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load compose file: %w", err)
 	}
 
+	return LoadConfig(configDetails)
+}
+
+// LoadConfig loads the stack configuration Deploy deploys from the details
+// returned by LoadConfigDetails. It reads the services' env_file files; see
+// EnvFiles to check them first.
+func LoadConfig(configDetails composetypes.ConfigDetails) (*composetypes.Config, error) {
 	// Collect raw config dicts for unsupported/deprecated property checks.
 	dicts := make([]map[string]any, 0, len(configDetails.ConfigFiles))
 	for _, cf := range configDetails.ConfigFiles {
@@ -701,7 +767,16 @@ func getConfig(filePaths []string, workingDir string, env []string) (*composetyp
 	return config, nil
 }
 
-func getConfigDetails(filePaths []string, workingDir string, env []string) (composetypes.ConfigDetails, error) {
+// LoadConfigDetails reads the stack files and the variables they are
+// interpolated with, as Deploy does: the PORTAINER_ prefixed process variables,
+// then env.
+func LoadConfigDetails(filePaths []string, workingDir string, env []string) (composetypes.ConfigDetails, error) {
+	return LoadConfigDetailsWithEnv(filePaths, workingDir, append(libstack.PortainerEnvVars(), env...))
+}
+
+// LoadConfigDetailsWithEnv reads the stack files like LoadConfigDetails, but
+// interpolates them with env only.
+func LoadConfigDetailsWithEnv(filePaths []string, workingDir string, env []string) (composetypes.ConfigDetails, error) {
 	var details composetypes.ConfigDetails
 
 	if len(filePaths) == 0 {
@@ -756,10 +831,6 @@ func getConfigDetails(filePaths []string, workingDir string, env []string) (comp
 		if k != "" {
 			details.Environment[k] = v
 		}
-	}
-
-	for _, e := range libstack.PortainerEnvVars() {
-		addEnvVarFn(e)
 	}
 
 	for _, e := range env {
