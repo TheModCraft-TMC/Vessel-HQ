@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moby/moby/api/types/swarm"
+	"github.com/moby/moby/client"
 	"github.com/portainer/portainer/api/filesystem"
 	libstack "github.com/portainer/portainer/pkg/libstack"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -95,6 +98,114 @@ services:
 			require.Equal(t, testCase.ExpectedStatusMessage, result.ErrorMsg)
 		})
 	}
+}
+
+// Old failed tasks must not fail a later scale-up. The healthcheck keeps the
+// new replica starting for a few seconds, so the status check runs while fewer
+// tasks are running than wanted, which is when old failures used to be counted.
+func TestSwarmProjectStatus_IgnoresFailuresFromBeforeTheDeploy(t *testing.T) {
+	ensureIntegrationTest(t)
+	apiClient := ensureSwarmMode(t)
+
+	const (
+		killRounds  = 2
+		projectName = "swarm-status-old-failure"
+		serviceName = projectName + "_app"
+		stackFile   = `services:
+  app:
+    image: alpine:latest
+    command: ["sleep", "infinity"]
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 5s
+    deploy:
+      replicas: %d`
+	)
+
+	deployer := NewSwarmDeployer()
+	dir := t.TempDir()
+
+	deploy := func(replicas int) {
+		path := createComposeFile(t, dir, fmt.Sprintf("docker-compose-%d.yml", replicas), fmt.Sprintf(stackFile, replicas))
+		require.NoError(t, deployer.Deploy(t.Context(), []string{path}, DeployOptions{Options: Options{ProjectName: projectName}}))
+	}
+
+	deploy(2)
+	t.Cleanup(func() {
+		require.NoError(t, deployer.Remove(context.Background(), projectName, RemoveOptions{}))
+
+		result := waitForSwarmStatus(t, deployer, projectName, libstack.StatusRemoved)
+		require.Equal(t, libstack.StatusRemoved, result.Status, "error message: %s", result.ErrorMsg)
+	})
+
+	result := waitForSwarmStatus(t, deployer, projectName, libstack.StatusRunning)
+	require.Equal(t, libstack.StatusRunning, result.Status, "error message: %s", result.ErrorMsg)
+
+	for range killRounds {
+		killServiceContainers(t, apiClient, serviceName)
+		waitForRunningReplicas(t, apiClient, serviceName, 2)
+	}
+
+	deploy(3)
+
+	result = waitForSwarmStatus(t, deployer, projectName, libstack.StatusRunning)
+	require.Equal(t, libstack.StatusRunning, result.Status, "old failures should be ignored, error message: %s", result.ErrorMsg)
+	require.Empty(t, result.ErrorMsg)
+}
+
+// killServiceContainers kills every container of the service, as running out of
+// memory would, and waits until Swarm marks their tasks as failed.
+func killServiceContainers(t *testing.T, apiClient client.APIClient, serviceName string) {
+	t.Helper()
+
+	containersResult, err := apiClient.ContainerList(t.Context(), client.ContainerListOptions{
+		Filters: make(client.Filters).Add("label", "com.docker.swarm.service.name="+serviceName),
+	})
+	containers := containersResult.Items
+	require.NoError(t, err)
+	require.NotEmpty(t, containers)
+
+	for _, ctr := range containers {
+		_, err := apiClient.ContainerKill(t.Context(), ctr.ID, client.ContainerKillOptions{Signal: "KILL"})
+		require.NoError(t, err)
+	}
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		tasksResult, err := apiClient.TaskList(t.Context(), client.TaskListOptions{
+			Filters: make(client.Filters).Add("service", serviceName),
+		})
+		tasks := tasksResult.Items
+		require.NoError(c, err)
+
+		failed := map[string]struct{}{}
+		for _, task := range tasks {
+			if task.Status.State == swarm.TaskStateFailed && task.Status.ContainerStatus != nil {
+				failed[task.Status.ContainerStatus.ContainerID] = struct{}{}
+			}
+		}
+
+		for _, ctr := range containers {
+			assert.Contains(c, failed, ctr.ID, "the killed container's task should be recorded as failed")
+		}
+	}, 30*time.Second, time.Second)
+}
+
+// waitForRunningReplicas waits until the service has the given number of running
+// tasks. It asks Docker directly, so it does not rely on the code under test.
+func waitForRunningReplicas(t *testing.T, apiClient client.APIClient, serviceName string, replicas uint64) {
+	t.Helper()
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		servicesResult, err := apiClient.ServiceList(t.Context(), client.ServiceListOptions{
+			Filters: make(client.Filters).Add("name", serviceName),
+			Status:  true,
+		})
+		services := servicesResult.Items
+		require.NoError(c, err)
+		require.Len(c, services, 1)
+		require.NotNil(c, services[0].ServiceStatus)
+		assert.Equal(c, replicas, services[0].ServiceStatus.RunningTasks, "the killed tasks should be replaced")
+	}, time.Minute, time.Second)
 }
 
 func waitForSwarmStatus(
