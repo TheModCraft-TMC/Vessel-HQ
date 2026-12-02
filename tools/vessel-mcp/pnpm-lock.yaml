@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
+
 importers:
 
   .:
@@ -59,21 +62,18 @@ packages:
     engines: {node: '>=18'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@unchartedfr/zapcode-linux-x64-gnu@1.5.3':
     resolution: {integrity: sha512-Q3MEOvAee9n+4/5ZgEbpw365hq7O3rd57k/Wsawk+bk/I26dIuN+r73VBzOvxScldWU1Ay8a9pg5Q+fI6Qj03w==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@unchartedfr/zapcode-linux-x64-musl@1.5.3':
     resolution: {integrity: sha512-H7TyTVKkKZwASP9GTuUdbScILRmragFSYnl4F/XpBnTjHnV1gFEnQlcVrpjEdnCeBYrLC0IH7N+9FaI0UDIrgA==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@unchartedfr/zapcode-win32-arm64-msvc@1.5.3':
     resolution: {integrity: sha512-cHxwwSEE31RQzuAh1IsstWB4Q7ANMRzM936miE4NnP+LVx6F2pIqfefRqx799V067UZNEPwR7tmGVVA2NrD1Sg==}
@@ -97,8 +97,8 @@ packages:
   base64-js@1.5.1:
     resolution: {integrity: sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.0:
+    resolution: {integrity: sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw==}
     engines: {node: '>= 8'}
 
   eventsource-parser@3.1.1:
@@ -160,7 +160,7 @@ snapshots:
   '@modelcontextprotocol/client@2.3.1':
     dependencies:
       '@modelcontextprotocol/core': 2.3.1
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.0
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       jose: 6.2.13
@@ -216,7 +216,7 @@ snapshots:
 
   base64-js@1.5.1: {}
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.0:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
