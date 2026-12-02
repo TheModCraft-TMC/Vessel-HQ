@@ -73,7 +73,6 @@ require (
 	k8s.io/metrics v0.37.1
 	oras.land/oras-go/v2 v2.6.2
 	sigs.k8s.io/gateway-api v1.5.1
-	sigs.k8s.io/kustomize/kyaml v0.21.1
 	sigs.k8s.io/yaml v1.6.0
 )
 
@@ -81,6 +80,7 @@ require (
 	github.com/distribution/distribution/v3 v3.1.2 // indirect
 	github.com/docker/cli-docs-tool v0.11.0 // indirect
 	go.etcd.io/raft/v3 v3.6.0 // indirect
+	sigs.k8s.io/kustomize/kyaml v0.21.1 // indirect
 )
 
 require (
