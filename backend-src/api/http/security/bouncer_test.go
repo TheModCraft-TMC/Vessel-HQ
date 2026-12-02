@@ -624,7 +624,39 @@ func TestCSPHeaderDefault(t *testing.T) {
 		require.NoError(t, err)
 	}()
 
-	require.Contains(t, resp.Header, "Content-Security-Policy")
+	require.Equal(t, ContentSecurityPolicy, resp.Header.Get("Content-Security-Policy"))
+	require.Equal(t, "nosniff", resp.Header.Get("X-Content-Type-Options"))
+	require.Equal(t, ReferrerPolicy, resp.Header.Get("Referrer-Policy"))
+}
+
+func TestContentSecurityPolicyDirectives(t *testing.T) {
+	t.Parallel()
+
+	directives := map[string]string{}
+	for directive := range strings.SplitSeq(ContentSecurityPolicy, ";") {
+		name, value, _ := strings.Cut(strings.TrimSpace(directive), " ")
+		directives[name] = value
+	}
+
+	tests := []struct {
+		directive string
+		want      string
+	}{
+		{"default-src", "'self'"},
+		{"script-src", "'self'"},
+		{"connect-src", "'self'"},
+		{"frame-src", "'none'"},
+		{"object-src", "'none'"},
+		{"base-uri", "'self'"},
+		{"form-action", "'self'"},
+		{"frame-ancestors", "'none'"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.directive, func(t *testing.T) {
+			require.Equal(t, tt.want, directives[tt.directive])
+		})
+	}
 }
 
 func TestCSPHeaderDisabled(t *testing.T) {
@@ -645,6 +677,7 @@ func TestCSPHeaderDisabled(t *testing.T) {
 	}()
 
 	require.NotContains(t, resp.Header, "Content-Security-Policy")
+	require.Equal(t, ReferrerPolicy, resp.Header.Get("Referrer-Policy"))
 }
 
 func TestAuthCookieHonorsTransportSecurityForSetAndDelete(t *testing.T) {

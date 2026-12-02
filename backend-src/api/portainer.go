@@ -2316,7 +2316,7 @@ const (
 )
 
 // List of supported features
-var SupportedFeatureFlags = []featureflags.Feature{"hsts", "csp"}
+var SupportedFeatureFlags = []featureflags.Feature{"hsts"}
 
 const (
 	_ AuthenticationMethod = iota
