@@ -21,19 +21,26 @@ import (
 const allProfilesWildcard = "*"
 
 type StackFileValidationConfig struct {
-	Content          []byte
-	SecuritySettings *portainer.EndpointSecuritySettings
-	Env              map[string]string
-	WorkingDir       string
-	ProjectPath      string
-	StackName        string
-	DockerClient     *dockerclient.Client
-	NetworkAccess    *NetworkAccess
+	Content []byte
+	// AdditionalContents are the stack's override files, merged over Content in deployment order.
+	AdditionalContents [][]byte
+	SecuritySettings   *portainer.EndpointSecuritySettings
+	Env                map[string]string
+	WorkingDir         string
+	ProjectPath        string
+	StackName          string
+	DockerClient       *dockerclient.Client
+	NetworkAccess      *NetworkAccess
 }
 
 func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) error {
+	configFiles := []composetypes.ConfigFile{{Content: config.Content}}
+	for _, content := range config.AdditionalContents {
+		configFiles = append(configFiles, composetypes.ConfigFile{Content: content})
+	}
+
 	composeConfigDetails := composetypes.ConfigDetails{
-		ConfigFiles: []composetypes.ConfigFile{{Content: config.Content}},
+		ConfigFiles: configFiles,
 		Environment: config.Env,
 		WorkingDir:  config.WorkingDir,
 	}
@@ -72,17 +79,22 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 	}
 
 	if !config.SecuritySettings.AllowBindMountsForRegularUsers {
-		dict, err := composeloader.LoadModelWithContext(ctx, composeConfigDetails, loadOptions...)
-		if err != nil {
-			return err
-		}
+		for _, configFile := range configFiles {
+			fileDetails := composeConfigDetails
+			fileDetails.ConfigFiles = []composetypes.ConfigFile{configFile}
 
-		if err := checkIncludeDisabled(dict); err != nil {
-			return err
-		}
+			dict, err := composeloader.LoadModelWithContext(ctx, fileDetails, loadOptions...)
+			if err != nil {
+				return err
+			}
 
-		if err := checkEnvAndLabelFileSources(dict, config.ProjectPath); err != nil {
-			return err
+			if err := checkIncludeDisabled(dict); err != nil {
+				return err
+			}
+
+			if err := checkEnvAndLabelFileSources(dict, config.ProjectPath); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -375,9 +387,9 @@ func checkFileObjectSource(kind, name, file, projectPath string) error {
 	return nil
 }
 
-// ValidateComposeURLs parses each stack file and checks that every external URL
-// (build contexts and image registry hostnames) is permitted by the active SSRF
-// policy. It is a no-op when SSRF protection is disabled.
+// ValidateComposeURLs loads the stack files as one project and checks that every
+// external URL (build contexts and image registry hostnames) is permitted by the
+// active SSRF policy. It is a no-op when SSRF protection is disabled.
 func ValidateComposeURLs(ctx context.Context, stack *portainer.Stack, fileService portainer.FileService) error {
 	if !ssrf.IsEnabled() {
 		return nil
@@ -390,15 +402,19 @@ func ValidateComposeURLs(ctx context.Context, stack *portainer.Stack, fileServic
 
 	workingDir := filesystem.JoinPaths(stack.ProjectPath, path.Dir(stack.EntryPoint))
 
+	var contents [][]byte
+
 	for _, file := range GetStackFilePaths(stack, false) {
 		stackContent, err := fileService.GetFileContent(stack.ProjectPath, file)
 		if err != nil {
 			return errors.Wrap(err, "failed to get stack file content")
 		}
 
-		if err := checkComposeFileURLs(ctx, stackContent, env, workingDir); err != nil {
-			return errors.Wrap(err, "stack file contains a URL blocked by the SSRF policy")
-		}
+		contents = append(contents, stackContent)
+	}
+
+	if err := checkComposeFileURLs(ctx, contents, env, workingDir); err != nil {
+		return errors.Wrap(err, "stack file contains a URL blocked by the SSRF policy")
 	}
 
 	return nil
@@ -412,16 +428,21 @@ func ValidateEdgeStackComposeContent(ctx context.Context, deploymentType portain
 		return nil
 	}
 
-	if err := checkComposeFileURLs(ctx, content, nil, ""); err != nil {
+	if err := checkComposeFileURLs(ctx, [][]byte{content}, nil, ""); err != nil {
 		return errors.Wrap(err, "stack file contains a URL blocked by the SSRF policy")
 	}
 
 	return nil
 }
 
-func checkComposeFileURLs(ctx context.Context, content []byte, env map[string]string, workingDir string) error {
+func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string]string, workingDir string) error {
+	configFiles := make([]composetypes.ConfigFile, 0, len(contents))
+	for _, content := range contents {
+		configFiles = append(configFiles, composetypes.ConfigFile{Content: content})
+	}
+
 	composeConfigDetails := composetypes.ConfigDetails{
-		ConfigFiles: []composetypes.ConfigFile{{Content: content}},
+		ConfigFiles: configFiles,
 		Environment: env,
 		WorkingDir:  workingDir,
 	}
@@ -483,24 +504,29 @@ func ValidateStackFiles(ctx context.Context, stack *portainer.Stack, securitySet
 
 	workingDir := filesystem.JoinPaths(stack.ProjectPath, path.Dir(stack.EntryPoint))
 
+	var contents [][]byte
+
 	for _, file := range GetStackFilePaths(stack, false) {
 		stackContent, err := fileService.GetFileContent(stack.ProjectPath, file)
 		if err != nil {
 			return errors.Wrap(err, "failed to get stack file content")
 		}
 
-		if err := IsValidStackFile(ctx, StackFileValidationConfig{
-			Content:          stackContent,
-			SecuritySettings: securitySettings,
-			Env:              env,
-			WorkingDir:       workingDir,
-			ProjectPath:      stack.ProjectPath,
-			StackName:        stack.Name,
-			DockerClient:     dockerClient,
-			NetworkAccess:    networkAccess,
-		}); err != nil {
-			return errors.Wrap(err, "stack config file is invalid")
-		}
+		contents = append(contents, stackContent)
+	}
+
+	if err := IsValidStackFile(ctx, StackFileValidationConfig{
+		Content:            contents[0],
+		AdditionalContents: contents[1:],
+		SecuritySettings:   securitySettings,
+		Env:                env,
+		WorkingDir:         workingDir,
+		ProjectPath:        stack.ProjectPath,
+		StackName:          stack.Name,
+		DockerClient:       dockerClient,
+		NetworkAccess:      networkAccess,
+	}); err != nil {
+		return errors.Wrap(err, "stack config file is invalid")
 	}
 
 	return nil

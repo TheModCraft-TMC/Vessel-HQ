@@ -2066,3 +2066,158 @@ services:
     network_mode: othernet
 `, nil, &NetworkAccess{Unrestricted: true}, "")
 }
+
+func TestValidateStackFiles_MultiFileStackIsValidatedAsMergedProject(t *testing.T) {
+	t.Parallel()
+
+	dockerClient, access := newNetworkTestFixtures(t)
+
+	f := func(base, override string, wantErrSubstring string) {
+		t.Helper()
+
+		fileService, err := filesystem.NewService(t.TempDir(), "")
+		require.NoError(t, err)
+
+		projectPath := t.TempDir()
+		err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte(base), 0o600)
+		require.NoError(t, err)
+		err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.override.yml"), []byte(override), 0o600)
+		require.NoError(t, err)
+
+		stack := &portainer.Stack{
+			Name:            "mystack",
+			ProjectPath:     projectPath,
+			EntryPoint:      "docker-compose.yml",
+			AdditionalFiles: []string{"docker-compose.override.yml"},
+		}
+
+		err = ValidateStackFiles(t.Context(), stack, &portainer.EndpointSecuritySettings{}, fileService, dockerClient, access)
+		if wantErrSubstring == "" {
+			require.NoError(t, err)
+
+			return
+		}
+
+		require.ErrorContains(t, err, wantErrSubstring)
+	}
+
+	// an override can rely on the image declared in the base file
+	f(`
+services:
+  web:
+    image: alpine
+`, `
+services:
+  web:
+    environment:
+      - MODE=override
+`, "")
+
+	// an override can point an external network at a network the user owns
+	f(`
+services:
+  web:
+    image: alpine
+    networks: [x]
+networks:
+  x:
+    external: true
+    name: missingnet
+`, `
+networks:
+  x:
+    name: ownnet
+`, "")
+
+	// an override cannot point an external network at another user's network
+	f(`
+services:
+  web:
+    image: alpine
+    networks: [x]
+networks:
+  x:
+    external: true
+    name: ownnet
+`, `
+networks:
+  x:
+    name: othernet
+`, "forbidden to join this network")
+
+	// restricted settings in an override are still rejected
+	f(`
+services:
+  web:
+    image: alpine
+`, `
+services:
+  web:
+    privileged: true
+`, "privileged mode disabled")
+
+	// per-file restrictions still apply to an override
+	f(`
+services:
+  web:
+    image: alpine
+`, `
+include:
+  - other.yml
+`, "include is disabled")
+}
+
+func TestValidateComposeURLs_MultiFileStackIsCheckedAsMergedProject(t *testing.T) {
+	configureSSRF(t, portainer.SSRFModeEnforce, []string{"example.com"})
+
+	f := func(base, override string, wantErrSubstring string) {
+		t.Helper()
+
+		fileService, err := filesystem.NewService(t.TempDir(), "")
+		require.NoError(t, err)
+
+		projectPath := t.TempDir()
+		err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte(base), 0o600)
+		require.NoError(t, err)
+		err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.override.yml"), []byte(override), 0o600)
+		require.NoError(t, err)
+
+		stack := &portainer.Stack{
+			ProjectPath:     projectPath,
+			EntryPoint:      "docker-compose.yml",
+			AdditionalFiles: []string{"docker-compose.override.yml"},
+		}
+
+		err = ValidateComposeURLs(t.Context(), stack, fileService)
+		if wantErrSubstring == "" {
+			require.NoError(t, err)
+
+			return
+		}
+
+		require.ErrorContains(t, err, wantErrSubstring)
+	}
+
+	// an override can rely on the image declared in the base file
+	f(`
+services:
+  web:
+    image: nginx
+`, `
+services:
+  web:
+    environment:
+      - MODE=override
+`, "")
+
+	// a blocked registry in an override is still caught
+	f(`
+services:
+  web:
+    image: nginx
+`, `
+services:
+  web:
+    image: 169.254.169.254/image:latest
+`, "SSRF policy")
+}
