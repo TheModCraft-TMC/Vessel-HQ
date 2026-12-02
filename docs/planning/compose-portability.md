@@ -107,6 +107,14 @@ of Docker run's `-d` flag. A volume can use an absolute target and an absolute
 or named source with `ro` or `rw` access. Unsupported options such as `--rm`,
 shell pipelines and shell expansion produce an error before generating YAML.
 
+The November 27 disposable Docker workflow verified that an external edit
+changed the project revision and survived a Vessel backend restart. An update
+using the old revision returned HTTP 409 without changing the file. An
+explicit update using the reviewed revision deployed the changed labels to
+the running container. The authenticated 390px browser check also verified
+preview, unsupported-flag handling and insertion into an empty editor.
+Docker Compose ran generated YAML with quoted arguments and literal dollars.
+
 ## Separate follow-up slices
 
 - Compose diagnostics: preserve locations and redact source-dependent values in
