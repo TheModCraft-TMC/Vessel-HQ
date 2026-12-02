@@ -684,7 +684,7 @@ func TestStackUpdate_RejectsStackAlreadyDeploying(t *testing.T) {
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 }
 
-func Test_updateStack_postDeploy_StackFile(t *testing.T) {
+func Test_stackDeploy_StackFile(t *testing.T) {
 	t.Parallel()
 	fips.InitFIPS(false)
 
@@ -697,13 +697,15 @@ func Test_updateStack_postDeploy_StackFile(t *testing.T) {
 		name        string
 		stackType   portainer.StackType
 		deployErr   error
+		wantStatus  portainer.StackStatus
 		wantContent string
 	}{
-		{"compose deploy succeeds: keeps the new file", portainer.DockerComposeStack, nil, updatedContent},
-		{"compose deploy fails: restores the old file", portainer.DockerComposeStack, errors.New("deployment failed"), initialContent},
-		{"swarm deploy succeeds: keeps the new file", portainer.DockerSwarmStack, nil, updatedContent},
-		{"swarm deploy fails: keeps the new file", portainer.DockerSwarmStack, errors.New("deployment failed: task: non-zero exit (137)"), updatedContent},
-		{"swarm deploy rejected before submission: restores the old file", portainer.DockerSwarmStack, stderrors.Join(deployments.ErrDeployRejected, errors.New("network not allowed")), initialContent},
+		{"compose deploy succeeds: keeps the new file", portainer.DockerComposeStack, nil, portainer.StackStatusActive, updatedContent},
+		{"compose deploy fails: restores the old file", portainer.DockerComposeStack, errors.New("deployment failed"), portainer.StackStatusError, initialContent},
+		{"swarm deploy succeeds: keeps the new file", portainer.DockerSwarmStack, nil, portainer.StackStatusActive, updatedContent},
+		{"swarm deploy fails: keeps the new file", portainer.DockerSwarmStack, errors.New("deployment failed: task: non-zero exit (137)"), portainer.StackStatusError, updatedContent},
+		{"swarm deploy rejected before submission: restores the old file", portainer.DockerSwarmStack, stderrors.Join(deployments.ErrDeployRejected, errors.New("network not allowed")), portainer.StackStatusError, initialContent},
+		{"swarm engine rejects before submission: restores the old file", portainer.DockerSwarmStack, libstack.NotSubmitted(errors.New("failed to load compose file")), portainer.StackStatusError, initialContent},
 	}
 
 	for _, tt := range tests {
@@ -725,90 +727,30 @@ func Test_updateStack_postDeploy_StackFile(t *testing.T) {
 				setup = setupUpdateStackInTxTest(t, stack, &updateComposeStackPayload{StackFileContent: updatedContent})
 			}
 
-			var postDeploy postDeployFunc
-			err := setup.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			updateStack := func(req *http.Request) (postDeployFunc, *httperror.HandlerError) {
+				var postDeploy postDeployFunc
 				var handlerErr *httperror.HandlerError
-				_, _, postDeploy, handlerErr = setup.handler.updateStackInTx(tx, setup.req, setup.stack.ID, setup.endpoint.ID)
-				if handlerErr != nil {
-					return handlerErr
-				}
-				return nil
-			})
-			require.NoError(t, err)
+				_ = setup.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+					_, _, postDeploy, handlerErr = setup.handler.updateStackInTx(tx, req, stack.ID, setup.endpoint.ID)
+					if handlerErr != nil {
+						return handlerErr
+					}
+					return nil
+				})
 
-			postDeploy(t.Context(), tt.deployErr)
-
-			content, err := setup.fileService.GetFileContent(stack.ProjectPath, stack.EntryPoint)
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantContent, string(content))
-
-			assert.NoFileExists(t, filesystem.JoinPaths(stack.ProjectPath, stack.EntryPoint+".bak"), "the stack file backup should be removed")
-		})
-	}
-}
-
-func Test_stackDeploy_KeepsStackLockedUntilStackFileIsSettled(t *testing.T) {
-	t.Parallel()
-	fips.InitFIPS(false)
-
-	const (
-		initialContent = "version: '3'\nservices:\n  web:\n    image: nginx:v1"
-		updatedContent = "version: '3'\nservices:\n  web:\n    image: nginx:v2"
-	)
-
-	tests := []struct {
-		name        string
-		stackType   portainer.StackType
-		deployErr   error
-		wantStatus  portainer.StackStatus
-		wantContent string
-	}{
-		{"compose deploy succeeds", portainer.DockerComposeStack, nil, portainer.StackStatusActive, updatedContent},
-		{"compose deploy fails", portainer.DockerComposeStack, errors.New("deployment failed"), portainer.StackStatusError, initialContent},
-		{"swarm deploy rejected before submission", portainer.DockerSwarmStack, libstack.NotSubmitted(errors.New("failed to load compose file")), portainer.StackStatusError, initialContent},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			stack := &portainer.Stack{
-				ID:         1,
-				Name:       "test-stack-locked",
-				EntryPoint: "docker-compose.yml",
-				Type:       tt.stackType,
+				return postDeploy, handlerErr
 			}
 
-			var setup *updateStackInTxTestSetup
-			if tt.stackType == portainer.DockerSwarmStack {
-				setup = setupUpdateStackInTxTest(t, stack, &updateSwarmStackPayload{StackFileContent: updatedContent})
-				setup.handler.SwarmStackManager = swarmStackManager{}
-			} else {
-				setup = setupUpdateStackInTxTest(t, stack, &updateComposeStackPayload{StackFileContent: updatedContent})
-			}
-
-			var postDeploy postDeployFunc
-			err := setup.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
-				var handlerErr *httperror.HandlerError
-				_, _, postDeploy, handlerErr = setup.handler.updateStackInTx(tx, setup.req, setup.stack.ID, setup.endpoint.ID)
-				if handlerErr != nil {
-					return handlerErr
-				}
-				return nil
-			})
-			require.NoError(t, err)
+			postDeploy, handlerErr := updateStack(setup.req)
+			require.Nil(t, handlerErr)
 
 			var secondEditErr *httperror.HandlerError
 			guardedPostDeploy := func(ctx context.Context, deployErr error) {
-				req := mockCreateStackRequestWithSecurityContext(
+				_, secondEditErr = updateStack(mockCreateStackRequestWithSecurityContext(
 					http.MethodPut,
 					fmt.Sprintf("/stacks/%d?endpointId=%d", stack.ID, setup.endpoint.ID),
 					bytes.NewBuffer(setup.jsonPayload),
-				)
-				_ = setup.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
-					_, _, _, secondEditErr = setup.handler.updateStackInTx(tx, req, stack.ID, setup.endpoint.ID)
-					return secondEditErr
-				})
+				))
 
 				postDeploy(ctx, deployErr)
 			}
@@ -825,7 +767,7 @@ func Test_stackDeploy_KeepsStackLockedUntilStackFileIsSettled(t *testing.T) {
 			content, err := setup.fileService.GetFileContent(stack.ProjectPath, stack.EntryPoint)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantContent, string(content))
-			assert.NoFileExists(t, filesystem.JoinPaths(stack.ProjectPath, stack.EntryPoint+".bak"))
+			assert.NoFileExists(t, filesystem.JoinPaths(stack.ProjectPath, stack.EntryPoint+".bak"), "the stack file backup should be removed")
 		})
 	}
 }
