@@ -3,6 +3,7 @@ package stacks
 import (
 	"bytes"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -700,6 +701,7 @@ func Test_updateStack_postDeploy_StackFile(t *testing.T) {
 		{"compose deploy fails: restores the old file", portainer.DockerComposeStack, errors.New("deployment failed"), initialContent},
 		{"swarm deploy succeeds: keeps the new file", portainer.DockerSwarmStack, nil, updatedContent},
 		{"swarm deploy fails: keeps the new file", portainer.DockerSwarmStack, errors.New("deployment failed: task: non-zero exit (137)"), updatedContent},
+		{"swarm deploy rejected before submission: restores the old file", portainer.DockerSwarmStack, stderrors.Join(deployments.ErrDeployRejected, errors.New("network not allowed")), initialContent},
 	}
 
 	for _, tt := range tests {

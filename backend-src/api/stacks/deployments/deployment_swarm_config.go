@@ -65,15 +65,15 @@ func CreateSwarmStackDeploymentConfigTx(tx dataservices.DataStoreTx, securityCon
 func (config *SwarmStackDeploymentConfig) Deploy(ctx context.Context) error {
 	if config.FileService == nil || config.StackDeployer == nil {
 		log.Println("[deployment, swarm] file service or stack deployer is not initialised")
-		return errors.New("file service or stack deployer cannot be nil")
+		return rejected(errors.New("file service or stack deployer cannot be nil"))
 	}
 
 	if err := ValidateStackForUser(ctx, config.stack, config.endpoint, config.user, config.networkAccess, config.StackDeployer, config.FileService); err != nil {
-		return err
+		return rejected(err)
 	}
 
 	if err := stackutils.ValidateComposeURLs(ctx, config.stack, config.FileService); err != nil {
-		return err
+		return rejected(err)
 	}
 
 	if stackutils.IsRelativePathStack(config.stack) {

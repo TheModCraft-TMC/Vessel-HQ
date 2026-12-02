@@ -57,7 +57,7 @@ func (d *stackDeployer) DeploySwarmStack(ctx context.Context, stack *portainer.S
 
 	resolvedStack, err := stackWithResolvedSecrets(ctx, d.dataStore, stack)
 	if err != nil {
-		return err
+		return rejected(err)
 	}
 
 	return d.swarmStackManager.Deploy(ctx, resolvedStack, prune, pullImage, endpoint, registries)

@@ -412,7 +412,14 @@ func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Re
 		}
 	}
 
-	postDeploy := func(context.Context, error) {
+	postDeploy := func(_ context.Context, deployErr error) {
+		if errors.Is(deployErr, deployments.ErrDeployRejected) {
+			if rollbackErr := handler.FileService.RollbackStackFile(stackFolder, stack.EntryPoint); rollbackErr != nil {
+				log.Warn().Err(rollbackErr).Msg("rollback stack file error")
+			}
+			return
+		}
+
 		if err := handler.FileService.RemoveStackFileBackup(stackFolder, stack.EntryPoint); err != nil {
 			log.Warn().Err(err).Msg("remove stack file backup error")
 		}

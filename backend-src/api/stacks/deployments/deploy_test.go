@@ -796,3 +796,46 @@ func Test_ValidateStackForUser_DockerClientCreationFails(t *testing.T) {
 	err = ValidateStackForUser(t.Context(), stack, endpoint, user, nil, factoryDeployer{}, fileService)
 	require.ErrorContains(t, err, "environment not supported")
 }
+
+type failingSwarmDeployer struct {
+	noopDeployer
+	called atomic.Bool
+}
+
+func (d *failingSwarmDeployer) DeploySwarmStack(context.Context, *portainer.Stack, *portainer.Endpoint, []portainer.Registry, bool, bool) error {
+	d.called.Store(true)
+
+	return errors.New("swarm rejected the update")
+}
+
+func Test_SwarmStackDeploymentConfig_MarksRejectionsBeforeSubmission(t *testing.T) {
+	t.Parallel()
+
+	fileService, err := filesystem.NewService(t.TempDir(), "")
+	require.NoError(t, err)
+
+	projectPath := t.TempDir()
+	err = os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte("services:\n  web:\n    image: alpine\n    volumes:\n      - /:/host\n"), 0o600)
+	require.NoError(t, err)
+
+	newConfig := func(user *portainer.User, deployer StackDeployer) *SwarmStackDeploymentConfig {
+		return &SwarmStackDeploymentConfig{
+			stack:         &portainer.Stack{Name: "s", ProjectPath: projectPath, EntryPoint: "docker-compose.yml", Type: portainer.DockerSwarmStack},
+			endpoint:      &portainer.Endpoint{ID: 1},
+			user:          user,
+			FileService:   fileService,
+			StackDeployer: deployer,
+		}
+	}
+
+	deployer := &failingSwarmDeployer{}
+	err = newConfig(&portainer.User{ID: 2, Role: portainer.StandardUserRole}, deployer).Deploy(t.Context())
+	require.ErrorContains(t, err, "bind-mount disabled for non administrator users")
+	require.ErrorIs(t, err, ErrDeployRejected)
+	require.False(t, deployer.called.Load())
+
+	err = newConfig(&portainer.User{ID: 1, Role: portainer.AdministratorRole}, deployer).Deploy(t.Context())
+	require.EqualError(t, err, "swarm rejected the update")
+	require.NotErrorIs(t, err, ErrDeployRejected)
+	require.True(t, deployer.called.Load())
+}
