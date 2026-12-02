@@ -77,6 +77,12 @@ func (handler *Handler) stackInspect(w http.ResponseWriter, r *http.Request) *ht
 			}
 			stack.ReadOnly = !canWrite
 		}
+
+		if stack.Type == portainer.KubernetesStack {
+			if httpErr := handler.authorizeKubernetesStackRead(securityContext, endpoint, stack); httpErr != nil {
+				return httpErr
+			}
+		}
 	}
 
 	if stack.ReadOnly {

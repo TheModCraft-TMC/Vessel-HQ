@@ -97,6 +97,12 @@ func (handler *Handler) stackFile(w http.ResponseWriter, r *http.Request) *httpe
 			}
 			readOnly = !canWrite
 		}
+
+		if stack.Type == portainer.KubernetesStack {
+			if httpErr := handler.authorizeKubernetesStackRead(securityContext, endpoint, stack); httpErr != nil {
+				return httpErr
+			}
+		}
 	}
 
 	var gitConfig *gittypes.RepoConfig
