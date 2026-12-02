@@ -142,6 +142,10 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		return httperror.Forbidden("Stack files are not allowed for this user", err)
 	}
 
+	if err := stackutils.ValidateComposeURLs(r.Context(), stack, handler.FileService); err != nil {
+		return httperror.Forbidden("Stack files contain a URL blocked by the SSRF policy", err)
+	}
+
 	if err := handler.startStack(context.TODO(), securityContext.UserID, stack, endpoint, securityContext); err != nil {
 		stack.Status = portainer.StackStatusError
 		stack.DeploymentStatus = append(stack.DeploymentStatus, portainer.StackDeploymentStatus{

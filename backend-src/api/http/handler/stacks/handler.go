@@ -130,14 +130,24 @@ func (handler *Handler) userCanUseStackResourceControl(
 
 // authorizeKubernetesStackRead returns an error unless the caller may read the Kubernetes stack as
 // deployed: a kube admin, or granted every namespace the stack deploys into.
+// The cluster is queried after the datastore transaction ends.
 func (handler *Handler) authorizeKubernetesStackRead(securityContext *security.RestrictedRequestContext, endpoint *portainer.Endpoint, stack *portainer.Stack) *httperror.HandlerError {
-	var allowed bool
-	err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+	var group *portainer.EndpointGroup
+	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
 		var err error
-		allowed, err = workflows.AuthorizeKubeStackRead(tx, handler.KubernetesClientFactory, securityContext, endpoint, stack)
+		group, err = workflows.ReadEndpointGroup(tx, endpoint.GroupID)
 
 		return err
-	})
+	}); err != nil {
+		return httperror.InternalServerError("Unable to verify user authorizations to validate stack access", err)
+	}
+
+	access, err := workflows.ResolveKubeAccess(handler.KubernetesClientFactory, securityContext, endpoint, group)
+	if err != nil {
+		return httperror.InternalServerError("Unable to verify user authorizations to validate stack access", err)
+	}
+
+	allowed, err := workflows.CanReadKubeStack(access, stack)
 	if err != nil {
 		return httperror.InternalServerError("Unable to verify user authorizations to validate stack access", err)
 	}
