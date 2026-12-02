@@ -11,6 +11,10 @@ LABEL org.opencontainers.image.title="Vessel HQ" \
     com.docker.desktop.extension.api.version=">= 0.2.2" \
     com.docker.extension.detailed-description="<p>Vessel HQ provides a focused interface for managing Docker, Kubernetes, and Swarm environments.</p><ul><li>Inspect containers and logs</li><li>Open container consoles</li><li>Deploy applications and stacks</li><li>Manage reusable templates</li></ul>"
 
+# Use the CA bundle from portainer/base instead of Alpine's. It leaves
+# out the eMudhra emSign roots (related to the CVE-2026-111943 incident).
+COPY --from=portainer/base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+
 ENV HOSTNAME=127.0.0.1 \
   PORT=8999 \
   PORTAINER_FRONTEND_ORIGIN=http://127.0.0.1:8999
