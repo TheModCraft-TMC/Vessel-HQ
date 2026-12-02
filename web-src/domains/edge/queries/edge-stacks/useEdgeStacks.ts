@@ -21,7 +21,7 @@ export function useEdgeStacks<T extends EdgeStack[] = EdgeStack[]>({
   params?: QueryParams;
 } = {}) {
   return useQuery({
-    queryKey: queryKeys.base(),
+    queryKey: queryKeys.list(params),
     queryFn: () => getEdgeStacks<T>(params),
     ...withError('Failed loading Edge stack'),
   });
