@@ -2289,3 +2289,16 @@ green with zero reachable advisory findings.
 The new read-only Go dependency workflow checks published identities/checksums
 and reachable advisories; extension integration also invokes it. No deployment
 or issue closure is implied.
+
+### December 2 beta.3 production verification
+
+The signed-in production console showed beta.3 and three registered extensions.
+Stack Image Updates reported that its native UI was absent from the build. The
+built-in Docker Image updates page rendered its stack selector. Schedule save,
+readback and execution remain pending, along with Node4/Node3 HA and live Azure
+ACI. See the [December 2 handoff](../agent-handoff/progress-2026-12-02.md) for the
+verification scope and blockers. Issue #299 remains open.
+
+The follow-up adds a clickable image status pill and brings in four focused
+backports from the upstream 2.45 line. Cross-host HA is deferred for separate
+maintainer testing. The handoff lists the upstream commits and check results.
