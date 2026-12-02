@@ -90,7 +90,7 @@ func TestStackList_ExcludesStacksOnInaccessibleEnvironments(t *testing.T) {
 	assert.Equal(t, []portainer.StackID{accessibleStackID}, gotIDs)
 }
 
-func TestStackList_RedactsWebhookWhenUserCannotManageStacks(t *testing.T) {
+func TestStackListAndInspect_RedactWebhookWhenUserCannotManageStacks(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -158,6 +158,14 @@ func TestStackList_RedactsWebhookWhenUserCannotManageStacks(t *testing.T) {
 			require.Len(t, got, 1)
 			require.NotNil(t, got[0].AutoUpdate)
 			require.Equal(t, tc.expectedWebhook, got[0].AutoUpdate.Webhook)
+
+			rr = serveAsUser(handler, tc.userID, "/stacks/1")
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+			var inspected portainer.Stack
+			require.NoError(t, json.NewDecoder(rr.Body).Decode(&inspected))
+			require.NotNil(t, inspected.AutoUpdate)
+			require.Equal(t, tc.expectedWebhook, inspected.AutoUpdate.Webhook)
 		})
 	}
 }
