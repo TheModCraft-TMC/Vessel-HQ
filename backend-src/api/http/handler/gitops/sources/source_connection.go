@@ -80,6 +80,8 @@ func (h *Handler) sourceTestConnection(w http.ResponseWriter, r *http.Request) *
 		}
 		if err := ApplyGitSourceChanges(src, payload); errors.Is(err, ErrNotGitSource) {
 			return httperror.BadRequest("Source is not a Git source", err)
+		} else if errors.Is(err, ErrInvalidSourceUpdate) {
+			return httperror.BadRequest("Invalid source update", err)
 		} else if err != nil {
 			return httperror.InternalServerError("Unable to apply source changes", err)
 		}

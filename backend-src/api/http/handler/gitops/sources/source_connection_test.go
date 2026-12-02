@@ -144,9 +144,21 @@ func TestSourceTestConnection_OverridesRequireWriteAccess(t *testing.T) {
 	// a read-only user cannot disable TLS verification for the stored credentials
 	f(2, portainer.StandardUserRole, publicSrcID, &GitSourceUpdatePayload{TLSSkipVerify: new(true)}, http.StatusForbidden, "", nil)
 
-	// an administrator overriding the URL keeps the stored credentials
-	f(1, portainer.AdministratorRole, publicSrcID, &GitSourceUpdatePayload{URL: new(otherURL)}, http.StatusOK, otherURL, storedAuth)
+	// an administrator overriding the URL must provide a password, the stored one is not sent
+	f(1, portainer.AdministratorRole, publicSrcID, &GitSourceUpdatePayload{URL: new(otherURL)}, http.StatusBadRequest, "", nil)
 
-	// the owner overriding the URL keeps the stored credentials, which the settings form relies on
-	f(ownerID, portainer.StandardUserRole, ownedSrcID, &GitSourceUpdatePayload{URL: new(otherURL)}, http.StatusOK, otherURL, ownedAuth)
+	// the owner overriding the URL must provide a password too
+	f(ownerID, portainer.StandardUserRole, ownedSrcID, &GitSourceUpdatePayload{URL: new(otherURL)}, http.StatusBadRequest, "", nil)
+
+	// the owner disabling TLS verification must provide a password
+	f(ownerID, portainer.StandardUserRole, ownedSrcID, &GitSourceUpdatePayload{TLSSkipVerify: new(true)}, http.StatusBadRequest, "", nil)
+
+	// a variant of the stored URL tests the stored URL with the stored credentials
+	f(ownerID, portainer.StandardUserRole, ownedSrcID, &GitSourceUpdatePayload{URL: new("https://github.com/org/owned-repo.git/")}, http.StatusOK, "https://github.com/org/owned-repo", ownedAuth)
+
+	// the owner overriding the URL with a new password sends that password
+	f(ownerID, portainer.StandardUserRole, ownedSrcID, &GitSourceUpdatePayload{
+		URL:            new(otherURL),
+		Authentication: &GitAuthenticationUpdatePayload{Password: new("new-secret")},
+	}, http.StatusOK, otherURL, &gittypes.GitAuthentication{Username: "owner", Password: "new-secret"})
 }

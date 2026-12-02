@@ -172,22 +172,34 @@ func isJSONDecodeError(err error) bool {
 	return ok
 }
 
-// ApplyGitSourceChanges applies the payload changes to the source in place
+// ApplyGitSourceChanges applies the payload changes to the source in place. A stored password is
+// kept only when the URL is unchanged and TLS verification is not newly disabled; otherwise the
+// payload must provide a password or clear the authentication.
 func ApplyGitSourceChanges(src *portainer.Source, payload GitSourceUpdatePayload) error {
+	var previous gittypes.GitSource
+	if src != nil && src.Git != nil {
+		previous = *src.Git
+	}
+
 	if err := ApplyBaseGitSourceChanges(src, payload); err != nil {
 		return err
 	}
 
-	if payload.Authentication == nil {
-		return nil
+	if payload.Authentication != nil {
+		if *payload.Authentication == (GitAuthenticationUpdatePayload{}) {
+			src.Git.Authentication = nil
+			return nil
+		}
+
+		src.Git.Authentication = ApplyAuthChanges(src.Git.Authentication, *payload.Authentication)
 	}
 
-	if *payload.Authentication == (GitAuthenticationUpdatePayload{}) {
-		src.Git.Authentication = nil
-		return nil
-	}
+	passwordProvided := payload.Authentication != nil && payload.Authentication.Password != nil
+	keepsStoredPassword := !passwordProvided && src.Git.Authentication != nil && src.Git.Authentication.Password != ""
 
-	src.Git.Authentication = ApplyAuthChanges(src.Git.Authentication, *payload.Authentication)
+	if keepsStoredPassword && !gittypes.CredentialsReusable(previous.URL, previous.TLSSkipVerify, src.Git.URL, src.Git.TLSSkipVerify) {
+		return errors.Join(ErrInvalidSourceUpdate, gittypes.ErrPasswordRequired)
+	}
 
 	return nil
 }
@@ -211,7 +223,7 @@ func ApplyBaseGitSourceChanges(src *portainer.Source, payload GitSourceUpdatePay
 		src.Git = &gittypes.GitSource{}
 	}
 
-	if payload.URL != nil {
+	if payload.URL != nil && !gittypes.SameRepository(src.Git.URL, *payload.URL) {
 		src.Git.URL = *payload.URL
 	}
 
