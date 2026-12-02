@@ -56,13 +56,12 @@ jobs:
           path: dist/security/npm-audit.json
           if-no-files-found: error
           retention-days: 30
-      - name: Validate frontend and extension tooling
+      - name: Validate frontend and extension host tooling
         run: |
           pnpm check:frontend-modernization
           pnpm check:frontend-boundaries
           pnpm check:app-router-compliance
           pnpm typecheck
-          pnpm test:extensions --maxWorkers=4
           pnpm test --maxWorkers=4
           pnpm lint:ci
           node --test scripts/native-extensions/*.test.mjs
@@ -84,9 +83,6 @@ jobs:
         run: |
           ./scripts/build-release-context.sh
           mkdir -p dist/prerelease
-          for extension in stack-network-overview; do
-            node scripts/native-extensions/builder.mjs pack "examples/native-extensions/$extension" "dist/prerelease/$extension.vesselhq"
-          done
           for arch in amd64 arm64; do
             tar -czf "dist/prerelease/vessel-hq-$APPLICATION_VERSION-linux-$arch.tar.gz" \
               -C dist/release-context "$arch/portainer" next next-entrypoint.js mustache-templates
@@ -98,7 +94,7 @@ jobs:
             printf '# Vessel HQ %s\n\nSee IMAGE.txt for the verified image digest.\n' \
               "$APPLICATION_VERSION" > dist/prerelease/README.md
           fi
-          (cd dist/prerelease && sha256sum *.tar.gz *.vesselhq > SHA256SUMS)
+          (cd dist/prerelease && sha256sum -- *.tar.gz > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: vessel-native-extension-prerelease

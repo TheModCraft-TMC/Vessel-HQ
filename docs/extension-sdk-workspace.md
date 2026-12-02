@@ -8,7 +8,7 @@ Issue #299 publishes the standalone module `github.com/TheModCraft-TMC/Vessel-HQ
 
 The independent project owns the Go module, `proto/v1`, generation script, SDK race tests, native UI contract types, environment-summary and persistent-notes Go CLIs, operator development certificate helper, SDK source packager and CI. Its `plugins/` directory contains the minimal environment-summary UI, environment-summary-service template and persistent-notes UI. Its root README explains build, package and mTLS setup.
 
-Vessel retains the React Flow Stack Network Overview authoring extension, trusted package builder, registration/grant storage, scoped host gRPC/HTTP implementation and host integration tests. Already installed native UI under `web-src/core/native-extensions/packages/` is assembled console input, rather than a second authoring workspace. Keeping the installed notes payload preserves the working console while its source is maintained in the SDK project.
+The Stack network overview, Stack GitOps and Stack image updates sources live in [Vessel-HQ-Extensions](https://github.com/TheModCraft-TMC/Vessel-HQ-Extensions). Vessel retains the trusted package builder, native UI SDK types and test support, registration/grant storage, scoped host gRPC/HTTP implementation and host integration tests. Already installed native UI under `web-src/core/native-extensions/packages/` is assembled console input, rather than a second authoring workspace. Keeping the installed notes payload preserves the working console while its source is maintained in the SDK project.
 
 ## Independent development
 

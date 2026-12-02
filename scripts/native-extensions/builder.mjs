@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { constants } from 'node:fs';
+import { constants, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -21,8 +21,6 @@ const roots = [
   'pnpm-lock.yaml',
   'eslint.config.mjs',
   'vitest.config.mts',
-  'vitest.extensions.config.mts',
-  'examples/native-extensions',
   '.prettierrc',
   '.prettierignore',
   '.node-version',
@@ -388,7 +386,7 @@ export async function stage(root, baselineFile, digest, output, packageRoots) {
   return receipt;
 }
 
-const checks = ['check:frontend-modernization', 'check:frontend-boundaries', 'check:app-router-compliance', 'typecheck', 'test:extensions', 'test', 'lint:ci', 'build'];
+const checks = ['check:frontend-modernization', 'check:frontend-boundaries', 'check:app-router-compliance', 'typecheck', 'test', 'lint:ci', 'build'];
 // Operator configuration only; extension inputs never select the host executable.
 export async function resolveDockerExecutable(configured = process.env.VESSEL_DOCKER_BINARY) {
   if (configured !== undefined && (!configured || !path.isAbsolute(configured)))
@@ -602,7 +600,16 @@ async function main() {
     );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+// Compare real paths: Node runs the real module file, while argv[1] may contain symlinks (e.g. /tmp on macOS).
+function invokedDirectly() {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly())
   main().catch((error) => {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;

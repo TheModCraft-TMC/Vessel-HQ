@@ -1,7 +1,7 @@
 // Explicit development-only operator pipeline. Never invoked by an upload or
 // extension package. Credentials remain in this trusted host process.
 import { createHash, randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { promises as fs, realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFile } from 'node:child_process';
@@ -204,7 +204,16 @@ async function main() {
   process.stdout.write(json(await developmentPipeline(options)));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+// Compare real paths: Node runs the real module file, while argv[1] may contain symlinks (e.g. /tmp on macOS).
+function invokedDirectly() {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly())
   main().catch((error) => {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, cp } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
 
-const checks = new Set(['check:frontend-modernization', 'check:frontend-boundaries', 'check:app-router-compliance', 'typecheck', 'test:extensions', 'test', 'lint:ci', 'build']);
+const checks = new Set(['check:frontend-modernization', 'check:frontend-boundaries', 'check:app-router-compliance', 'typecheck', 'test', 'lint:ci', 'build']);
 // Select the trusted literal rather than forwarding the caller's raw argument.
 const requestedCheck = process.argv[2];
 const check = [...checks].find((operation) => operation === requestedCheck);
@@ -27,7 +27,7 @@ const toolEnvironment = {
   HOME: '/tmp',
 };
 if (spawnSync('/usr/bin/git', ['init', '--quiet', '/workspace'], { env: toolEnvironment }).status !== 0) throw new Error('Cannot initialize disposable build metadata');
-const child = spawn('/usr/local/bin/pnpm', ['run', check, ...(['test', 'test:extensions'].includes(check) ? ['--maxWorkers=4'] : [])], {
+const child = spawn('/usr/local/bin/pnpm', ['run', check, ...(check === 'test' ? ['--maxWorkers=4'] : [])], {
   cwd: '/workspace',
   stdio: 'inherit',
   env: {

@@ -341,3 +341,36 @@ test('translation inputs are protected and copied into isolated candidates', asy
   await fs.writeFile(translations, '{"label":"changed"}\n');
   await assert.rejects(verify(f.root, f.file, sha(bytes)), /integrity mismatch/);
 });
+
+test('relocated extension sources are neither protected nor staged', async (t) => {
+  const f = await fixture(t);
+  // Extension sources and their test config moved to TheModCraft-TMC/Vessel-HQ-Extensions.
+  await fs.mkdir(path.join(f.root, 'examples/native-extensions/stack-gitops'), { recursive: true });
+  await fs.writeFile(path.join(f.root, 'examples/native-extensions/stack-gitops/manifest.json'), '{}');
+  await fs.writeFile(path.join(f.root, 'vitest.extensions.config.mts'), 'export default {};');
+  const entries = Object.keys((await baseline(f.root)).entries);
+  assert.ok(entries.includes('web-src/app/permissions.tsx'));
+  assert.ok(!entries.some((entry) => entry.startsWith('examples') || entry === 'vitest.extensions.config.mts'));
+  await verify(f.root, f.file, f.digest);
+  const candidate = path.join(f.temp, 'candidate');
+  await stage(f.root, f.file, f.digest, candidate, [example]);
+  await assert.rejects(fs.stat(path.join(candidate, 'examples')));
+  await assert.rejects(fs.stat(path.join(candidate, 'vitest.extensions.config.mts')));
+});
+
+test('CLI runs when invoked through a symlinked path', async (t) => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'vessel-builder-link-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const link = path.join(temp, 'native-extensions');
+  await fs.symlink(import.meta.dirname, link, 'dir');
+  const run = (script, args) => spawnSync(process.execPath, [path.join(link, script), ...args], { encoding: 'utf8', timeout: 30000 });
+  const digest = run('builder.mjs', ['digest', example]);
+  assert.equal(digest.status, 0, digest.stderr);
+  assert.equal(digest.stdout.trim(), (await inspectPackage(example)).manifest.packageDigest);
+  const usage = run('builder.mjs', []);
+  assert.equal(usage.status, 1);
+  assert.match(usage.stderr, /Usage: builder\.mjs/);
+  const develop = run('develop.mjs', []);
+  assert.equal(develop.status, 1);
+  assert.notEqual(develop.stderr.trim(), '');
+});
