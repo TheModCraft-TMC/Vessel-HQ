@@ -48,7 +48,7 @@ func (manager *SwarmStackManager) Deploy(
 ) error {
 	url, proxy, err := fetchEndpointProxy(manager.proxyManager, endpoint)
 	if err != nil {
-		return fmt.Errorf("failed to fetch environment proxy: %w", err)
+		return libstack.NotSubmitted(fmt.Errorf("failed to fetch environment proxy: %w", err))
 	}
 
 	if proxy != nil {
