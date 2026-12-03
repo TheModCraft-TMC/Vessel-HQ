@@ -71,11 +71,14 @@ func (d *stackDeployer) DeployRemoteComposeStack(
 		if err != nil {
 			return err
 		}
+
+		redactor := NewSecretRedactor(stack, resolvedStack)
 		if err := d.composeStackManager.Pull(ctx, resolvedStack, endpoint, options); err != nil {
-			return err
+			return redactor.Redact(err)
 		}
 
-		// Deploy what was pulled, without reading Vault again
+		// Deploy what was pulled, without reading Vault again, and redact what the unpacker prints
+		ctx = ContextWithSecretRedactor(ctx, redactor)
 		stack = resolvedStack
 	}
 
@@ -211,12 +214,17 @@ func (d *stackDeployer) StopRemoteSwarmStack(
 // * deploy compose-unpacker container
 // * wait for deployment to end
 // * gather deployment logs and bubble them up
-func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID, stack *portainer.Stack, endpoint *portainer.Endpoint, operation StackRemoteOperation, opts unpackerCmdBuilderOptions) error {
+func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID, stack *portainer.Stack, endpoint *portainer.Endpoint, operation StackRemoteOperation, opts unpackerCmdBuilderOptions) (err error) {
+	// The unpacker output quotes resolved values: redact the callers' secrets and the ones resolved here
+	redactor := secretRedactorFromContext(ctx)
+	defer func() { err = redactor.Redact(err) }()
+
 	if operationResolvesSecrets(operation) {
 		resolvedStack, err := stackWithResolvedSecrets(ctx, d.dataStore, stack)
 		if err != nil {
 			return err
 		}
+		redactor = redactor.merge(NewSecretRedactor(stack, resolvedStack))
 		stack = resolvedStack
 	}
 
@@ -344,7 +352,7 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 			log.Warn().Err(err).Msg("unable to parse logs from unpacker container")
 		} else {
 			log.Info().
-				Str("output", stdErr.String()).
+				Str("output", redactor.RedactString(stdErr.String())).
 				Msg("Stack deployment output")
 		}
 	}

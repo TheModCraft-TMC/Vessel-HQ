@@ -107,10 +107,15 @@ func newVaultSource(t *testing.T, store *datastore.Store, secrets map[string]any
 type recordingComposeStackManager struct {
 	portainer.ComposeStackManager
 	deployed *portainer.Stack
+	upErr    func(stack *portainer.Stack) error
 }
 
 func (m *recordingComposeStackManager) Up(_ context.Context, stack *portainer.Stack, _ *portainer.Endpoint, _ portainer.ComposeUpOptions) error {
 	m.deployed = stack
+
+	if m.upErr != nil {
+		return m.upErr(stack)
+	}
 
 	return nil
 }
@@ -230,16 +235,122 @@ func TestRedactResolvedSecrets(t *testing.T) {
 	stored := &portainer.Stack{Env: []portainer.Pair{{Name: "PUBLIC", Value: "visible"}}}
 	resolved := &portainer.Stack{Env: []portainer.Pair{
 		{Name: "PUBLIC", Value: "visible"},
-		{Name: "SHORT", Value: "abc"},
+		{Name: "SHORT", Value: "abcd"},
 		{Name: "LONG", Value: "abcdef"},
 	}}
 
-	err := RedactResolvedSecrets(errors.New("visible abcdef abc"), stored, resolved)
+	err := RedactResolvedSecrets(errors.New("visible abcdef abcd"), stored, resolved)
 	require.EqualError(t, err, "visible [redacted] [redacted]")
 
-	original := errors.New("unchanged abc")
+	original := errors.New("unchanged abcd")
 	require.Same(t, original, RedactResolvedSecrets(original, stored, stored))
 	require.NoError(t, RedactResolvedSecrets(nil, stored, resolved))
+}
+
+func TestRedactResolvedSecrets_TransformedForms(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		value   string
+		message string
+		secrets []string
+	}{
+		{
+			name:    "dotenv strips quotes",
+			value:   `'vault-secret-value'`,
+			message: `cpus: invalid value vault-secret-value`,
+			secrets: []string{"vault-secret-value"},
+		},
+		{
+			name:    "dotenv strips a trailing comment",
+			value:   `vault-secret-value # rotated monthly`,
+			message: `restart policy "vault-secret-value" is invalid`,
+			secrets: []string{"vault-secret-value"},
+		},
+		{
+			name:    "Go quoting escapes a double quote",
+			value:   `s"ecret`,
+			message: fmt.Sprintf("invalid value %q", `s"ecret`),
+			secrets: []string{`s"ecret`, `s\"ecret`},
+		},
+		{
+			name:    "Go quoting escapes a backslash",
+			value:   `secret\value`,
+			message: fmt.Sprintf("invalid value %q", `secret\value`),
+			secrets: []string{`secret\value`, `secret\\value`},
+		},
+		{
+			name:    "each line of a multi-line value",
+			value:   "first-line-secret\nsecond-line-secret",
+			message: `parse error near "second-line-secret"`,
+			secrets: []string{"second-line-secret"},
+		},
+		{
+			name:    "host of an image reference in an SSRF error",
+			value:   "10.11.12.13:5000/team/app:1.0",
+			message: `service "web": image registry "10.11.12.13:5000" blocked: destination 10.11.12.13 is not allowed`,
+			secrets: []string{"10.11.12.13:5000", "10.11.12.13"},
+		},
+		{
+			name:    "host of a URL",
+			value:   "https://user:pw@vault.internal.example:8200/v1/x",
+			message: `dial tcp vault.internal.example:8200: refused (vault.internal.example)`,
+			secrets: []string{"vault.internal.example"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolved := &portainer.Stack{Env: []portainer.Pair{{Name: "SECRET", Value: test.value}}}
+
+			err := RedactResolvedSecrets(errors.New(test.message), &portainer.Stack{}, resolved)
+			for _, secret := range test.secrets {
+				require.NotContains(t, err.Error(), secret)
+			}
+			require.Contains(t, err.Error(), redactedSecretValue)
+		})
+	}
+}
+
+func TestRedactResolvedSecrets_KeepsShortValuesAndSentinels(t *testing.T) {
+	t.Parallel()
+
+	resolved := &portainer.Stack{Env: []portainer.Pair{{Name: "FLAG", Value: "e"}, {Name: "TOKEN", Value: "vault-secret-value"}}}
+
+	short := errors.New("privileged mode disabled for non administrator users")
+	require.Same(t, short, RedactResolvedSecrets(short, &portainer.Stack{}, resolved), "values shorter than 4 characters are not replaced")
+
+	err := RedactResolvedSecrets(rejected(errors.New("invalid token vault-secret-value")), &portainer.Stack{}, resolved)
+	require.ErrorIs(t, err, ErrDeployRejected)
+	require.NotContains(t, err.Error(), "vault-secret-value")
+}
+
+// An admin skips validation, so the deployment itself is where compose quotes a resolved value
+func TestComposeDeploy_AdminDeployErrorsDoNotDiscloseSecrets(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, false, true)
+	src, _ := newVaultSource(t, store, map[string]any{"CPUS": "vault-secret-value"})
+
+	errComposeLoad := errors.New("failed to load the compose file")
+	config, composeManager := newComposeDeploymentConfig(t, store,
+		"services:\n  web:\n    image: alpine\n",
+		&portainer.Stack{
+			Name:           "app",
+			SecretMappings: []portainer.StackSecretMapping{{SourceID: src.ID, Path: "secret/app"}},
+		})
+	config.user = &portainer.User{ID: 1, Role: portainer.AdministratorRole}
+	composeManager.upErr = func(stack *portainer.Stack) error {
+		return fmt.Errorf("%w: services.web.cpus: invalid value %q", errComposeLoad, stack.Env[0].Value)
+	}
+
+	err := config.Deploy(t.Context())
+	require.ErrorIs(t, err, errComposeLoad)
+	require.NotContains(t, err.Error(), "vault-secret-value")
+	require.Contains(t, err.Error(), redactedSecretValue)
 }
 
 func TestStackWithResolvedSecrets_ReadsEachVaultPathOnce(t *testing.T) {

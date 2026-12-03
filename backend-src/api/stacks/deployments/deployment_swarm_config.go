@@ -74,19 +74,23 @@ func (config *SwarmStackDeploymentConfig) Deploy(ctx context.Context) error {
 		return rejected(err)
 	}
 
+	// Validation and deployment errors can quote resolved values
+	redactor := NewSecretRedactor(config.stack, stack)
+	ctx = ContextWithSecretRedactor(ctx, redactor)
+
 	if err := ValidateStackForUser(ctx, stack, config.endpoint, config.user, config.networkAccess, config.StackDeployer, config.FileService); err != nil {
-		return rejected(RedactResolvedSecrets(err, config.stack, stack))
+		return rejected(redactor.Redact(err))
 	}
 
 	if err := stackutils.ValidateComposeURLs(ctx, stack, config.FileService); err != nil {
-		return rejected(RedactResolvedSecrets(err, config.stack, stack))
+		return rejected(redactor.Redact(err))
 	}
 
 	if stackutils.IsRelativePathStack(stack) {
-		return config.StackDeployer.DeployRemoteSwarmStack(ctx, config.user.ID, stack, config.endpoint, config.registries, config.prune, config.pullImage)
+		return redactor.Redact(config.StackDeployer.DeployRemoteSwarmStack(ctx, config.user.ID, stack, config.endpoint, config.registries, config.prune, config.pullImage))
 	}
 
-	return config.StackDeployer.DeploySwarmStack(ctx, stack, config.endpoint, config.registries, config.prune, config.pullImage)
+	return redactor.Redact(config.StackDeployer.DeploySwarmStack(ctx, stack, config.endpoint, config.registries, config.prune, config.pullImage))
 }
 
 func (config *SwarmStackDeploymentConfig) Undeploy(ctx context.Context) error {

@@ -147,15 +147,19 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		return httperror.InternalServerError("Unable to resolve stack secret mappings", err)
 	}
 
+	// Validation and start errors can quote resolved values, and the start error is stored
+	redactor := deployments.NewSecretRedactor(stack, resolvedStack)
+
 	if err := deployments.ValidateStackForUser(r.Context(), resolvedStack, endpoint, securityContext.User, networkAccess, handler.StackDeployer, handler.FileService); err != nil {
-		return httperror.Forbidden("Stack files are not allowed for this user", deployments.RedactResolvedSecrets(err, stack, resolvedStack))
+		return httperror.Forbidden("Stack files are not allowed for this user", redactor.Redact(err))
 	}
 
 	if err := stackutils.ValidateComposeURLs(r.Context(), resolvedStack, handler.FileService); err != nil {
-		return httperror.Forbidden("Stack files contain a URL blocked by the SSRF policy", deployments.RedactResolvedSecrets(err, stack, resolvedStack))
+		return httperror.Forbidden("Stack files contain a URL blocked by the SSRF policy", redactor.Redact(err))
 	}
 
-	if err := handler.startStack(context.TODO(), securityContext.UserID, resolvedStack, endpoint, securityContext); err != nil {
+	startCtx := deployments.ContextWithSecretRedactor(context.TODO(), redactor)
+	if err := redactor.Redact(handler.startStack(startCtx, securityContext.UserID, resolvedStack, endpoint, securityContext)); err != nil {
 		stack.Status = portainer.StackStatusError
 		stack.DeploymentStatus = append(stack.DeploymentStatus, portainer.StackDeploymentStatus{
 			Status:  portainer.StackStatusError,

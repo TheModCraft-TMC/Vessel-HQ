@@ -62,7 +62,10 @@ func (d *stackDeployer) DeploySwarmStack(ctx context.Context, stack *portainer.S
 		return rejected(err)
 	}
 
-	return d.swarmStackManager.Deploy(ctx, resolvedStack, prune, pullImage, endpoint, registries)
+	// Callers that resolved the stack themselves redact; this covers the ones that did not
+	redactor := NewSecretRedactor(stack, resolvedStack)
+
+	return redactor.Redact(d.swarmStackManager.Deploy(ctx, resolvedStack, prune, pullImage, endpoint, registries))
 }
 
 func (d *stackDeployer) DeployComposeStack(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, registries []portainer.Registry, prune, forcePullImage, forceRecreate bool) error {
@@ -74,20 +77,22 @@ func (d *stackDeployer) DeployComposeStack(ctx context.Context, stack *portainer
 		return err
 	}
 
+	// Callers that resolved the stack themselves redact; this covers the ones that did not
+	redactor := NewSecretRedactor(stack, resolvedStack)
 	options := portainer.ComposeOptions{Registries: registries}
 
 	// --force-recreate doesn't pull updated images
 	if forcePullImage {
 		if err := d.composeStackManager.Pull(ctx, resolvedStack, endpoint, options); err != nil {
-			return err
+			return redactor.Redact(err)
 		}
 	}
 
-	return d.composeStackManager.Up(ctx, resolvedStack, endpoint, portainer.ComposeUpOptions{
+	return redactor.Redact(d.composeStackManager.Up(ctx, resolvedStack, endpoint, portainer.ComposeUpOptions{
 		ComposeOptions: options,
 		ForceRecreate:  forceRecreate,
 		Prune:          prune,
-	})
+	}))
 }
 
 func (d *stackDeployer) UndeployComposeStack(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint) error {
@@ -121,7 +126,8 @@ func (d *stackDeployer) DeployKubernetesStack(ctx context.Context, stack *portai
 	k8sDeploymentConfig := CreateKubernetesStackDeploymentConfig(resolvedStack, d.kubernetesDeployer, appLabels, user, endpoint)
 
 	if err := k8sDeploymentConfig.Deploy(ctx); err != nil {
-		return errors.Wrap(err, "failed to deploy kubernetes application")
+		// Redeploys pass Kubernetes stacks unresolved, so their errors are redacted here
+		return NewSecretRedactor(stack, resolvedStack).Redact(errors.Wrap(err, "failed to deploy kubernetes application"))
 	}
 
 	return nil
