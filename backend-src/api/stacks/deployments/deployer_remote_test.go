@@ -12,6 +12,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/datastore"
+	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 
@@ -302,4 +303,21 @@ func Test_resolveUnpackerRegistryAuth(t *testing.T) {
 	decoded, err := base64.StdEncoding.DecodeString(auth)
 	require.NoError(t, err)
 	require.Contains(t, string(decoded), "someuser")
+}
+
+func TestDeployRemoteComposeStackDeploysThePulledResolvedStack(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, false, true)
+	src, reads := newVaultSource(t, store, map[string]any{"IMAGE_TAG": "vault-release"})
+
+	composeManager := &capturePullComposeManager{}
+	// The Azure environment makes the unpacker stage stop right after the resolution step
+	deployer := NewStackDeployer(nil, composeManager, nil, dockerclient.NewClientFactory(nil, nil), store)
+	stack := &portainer.Stack{SecretMappings: []portainer.StackSecretMapping{{SourceID: src.ID, Path: "secret/app", Key: "IMAGE_TAG"}}}
+
+	err := deployer.DeployRemoteComposeStack(t.Context(), 1, stack, &portainer.Endpoint{Type: portainer.AzureEnvironment}, nil, false, true, false)
+	require.ErrorContains(t, err, "environment not supported")
+	require.NotNil(t, composeManager.pulledStack)
+	assert.Equal(t, int32(1), reads.Load(), "the unpacker must deploy the stack that was resolved for the pull")
 }

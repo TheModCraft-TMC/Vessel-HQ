@@ -74,6 +74,9 @@ func (d *stackDeployer) DeployRemoteComposeStack(
 		if err := d.composeStackManager.Pull(ctx, resolvedStack, endpoint, options); err != nil {
 			return err
 		}
+
+		// Deploy what was pulled, without reading Vault again
+		stack = resolvedStack
 	}
 
 	return d.remoteStack(
