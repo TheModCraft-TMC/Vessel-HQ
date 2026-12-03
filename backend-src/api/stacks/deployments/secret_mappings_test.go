@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -239,4 +240,31 @@ func TestRedactResolvedSecrets(t *testing.T) {
 	original := errors.New("unchanged abc")
 	require.Same(t, original, RedactResolvedSecrets(original, stored, stored))
 	require.NoError(t, RedactResolvedSecrets(nil, stored, resolved))
+}
+
+func TestStackWithResolvedSecrets_ReadsEachVaultPathOnce(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, false, true)
+	src, reads := newVaultSource(t, store, map[string]any{"USER": "app-user", "PASSWORD": "app-password"})
+
+	stack := &portainer.Stack{SecretMappings: []portainer.StackSecretMapping{
+		{SourceID: src.ID, Path: "secret/app", Key: "USER", Name: "DB_USER"},
+		{SourceID: src.ID, Path: "secret/app", Key: "PASSWORD", Name: "DB_PASSWORD"},
+		{SourceID: src.ID, Path: "secret/app"},
+	}}
+
+	resolved, err := stackWithResolvedSecrets(t.Context(), store, stack)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []portainer.Pair{
+		{Name: "DB_USER", Value: "app-user"},
+		{Name: "DB_PASSWORD", Value: "app-password"},
+		{Name: "PASSWORD", Value: "app-password"},
+		{Name: "USER", Value: "app-user"},
+	}, resolved.Env)
+	assert.Equal(t, int32(1), reads.Load(), "mappings that share a Vault path must use one read")
+
+	stack.SecretMappings = append(stack.SecretMappings, portainer.StackSecretMapping{SourceID: src.ID, Path: "secret/app", Key: "MISSING"})
+	_, err = stackWithResolvedSecrets(t.Context(), store, stack)
+	require.EqualError(t, err, fmt.Sprintf(`failed to resolve secret MISSING from source %d: vault secret key "MISSING" was not found`, src.ID))
 }
