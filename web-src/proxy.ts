@@ -53,7 +53,13 @@ export function buildContentSecurityPolicy(
     : '';
 
   return [
+    `default-src 'self'`,
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${developmentScriptPolicy}${logRocketScriptPolicy}`,
+    // React style attributes and runtime-injected <style> elements (editors, selects) carry no nonce
+    `style-src 'self' 'unsafe-inline'`,
+    // Administrators set custom logos, and templates and extensions use remote icons
+    `img-src 'self' data: blob: https: http:`,
+    `font-src 'self'`,
     `connect-src 'self'${logRocketConnectPolicy}`,
     ...(development
       ? [`child-src 'self' blob:`, `worker-src 'self' blob:`]

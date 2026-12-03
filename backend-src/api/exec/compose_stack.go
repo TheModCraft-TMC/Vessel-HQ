@@ -3,9 +3,7 @@ package exec
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
-	"path"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
@@ -174,48 +172,10 @@ func createEnvFile(stack *portainer.Stack) (string, error) {
 	}
 	defer logs.CloseAndLogErr(envfile)
 
-	// Copy from default .env file
-	defaultEnvPath := filesystem.JoinPaths(stack.ProjectPath, path.Dir(stack.EntryPoint), ".env")
-	if err := copyDefaultEnvFile(envfile, defaultEnvPath); err != nil {
-		return "", err
-	}
-
-	// Copy from stack env vars
-	if err := copyConfigEnvVars(envfile, stack.Env); err != nil {
+	// Validation reads the same content (see stackutils.BuildEnvMap)
+	if err := stackutils.WriteStackEnvFile(envfile, stack); err != nil {
 		return "", err
 	}
 
 	return envFilePath, nil
-}
-
-// copyDefaultEnvFile copies the default .env file if it exists to the provided writer
-func copyDefaultEnvFile(w io.Writer, defaultEnvFilePath string) error {
-	defaultEnvFile, err := os.Open(defaultEnvFilePath)
-	if err != nil {
-		// If cannot open a default file, then don't need to copy it.
-		// We could as well stat it and check if it exists, but this is more efficient.
-		return nil
-	}
-
-	defer logs.CloseAndLogErr(defaultEnvFile)
-
-	if _, err = io.Copy(w, defaultEnvFile); err == nil {
-		if _, err = fmt.Fprintf(w, "\n"); err != nil {
-			return fmt.Errorf("failed to copy default env file: %w", err)
-		}
-	}
-
-	return nil
-	// If couldn't copy the .env file, then ignore the error and try to continue
-}
-
-// copyConfigEnvVars write the environment variables from stack configuration to the writer
-func copyConfigEnvVars(w io.Writer, envs []portainer.Pair) error {
-	for _, v := range envs {
-		if _, err := fmt.Fprintf(w, "%s=%s\n", v.Name, v.Value); err != nil {
-			return fmt.Errorf("failed to copy config env vars: %w", err)
-		}
-	}
-
-	return nil
 }

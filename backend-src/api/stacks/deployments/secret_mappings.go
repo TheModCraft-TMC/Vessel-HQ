@@ -13,6 +13,13 @@ import (
 	"github.com/portainer/portainer/api/gitops/secrets"
 )
 
+// ResolveStackSecrets returns a copy of the stack with its secret mappings resolved into Env.
+// The copy has no secret mappings left, so the deployer does not resolve them again: validate
+// the copy, pass it to the deployer, and never persist it.
+func (d *stackDeployer) ResolveStackSecrets(ctx context.Context, stack *portainer.Stack) (*portainer.Stack, error) {
+	return stackWithResolvedSecrets(ctx, d.dataStore, stack)
+}
+
 func stackWithResolvedSecrets(ctx context.Context, dataStore dataservices.DataStore, stack *portainer.Stack) (*portainer.Stack, error) {
 	if stack == nil || len(stack.SecretMappings) == 0 {
 		return stack, nil
@@ -22,6 +29,29 @@ func stackWithResolvedSecrets(ctx context.Context, dataStore dataservices.DataSt
 	indexByName := make(map[string]int, len(resolvedEnv))
 	for i, pair := range resolvedEnv {
 		indexByName[pair.Name] = i
+	}
+
+	// Read each Vault secret once per resolution, so mappings that share a path
+	// cannot mix values from before and after a rotation
+	type vaultSecretPath struct {
+		sourceID portainer.SourceID
+		path     string
+	}
+	readValues := make(map[vaultSecretPath]map[string]string)
+	resolveValues := func(src *portainer.Source, path string) (map[string]string, error) {
+		cacheKey := vaultSecretPath{sourceID: src.ID, path: path}
+		if values, ok := readValues[cacheKey]; ok {
+			return values, nil
+		}
+
+		values, err := secrets.ResolveVaultSecretValues(ctx, src.Vault, path)
+		if err != nil {
+			return nil, err
+		}
+
+		readValues[cacheKey] = values
+
+		return values, nil
 	}
 
 	for _, mapping := range stack.SecretMappings {
@@ -38,7 +68,7 @@ func stackWithResolvedSecrets(ctx context.Context, dataStore dataservices.DataSt
 
 		key := strings.TrimSpace(mapping.Key)
 		if key == "" {
-			values, err := secrets.ResolveVaultSecretValues(ctx, src.Vault, mapping.Path)
+			values, err := resolveValues(src, mapping.Path)
 			if err != nil {
 				return nil, fmt.Errorf("failed to resolve secrets from source %d: %w", mapping.SourceID, err)
 			}
@@ -65,9 +95,14 @@ func stackWithResolvedSecrets(ctx context.Context, dataStore dataservices.DataSt
 			name = key
 		}
 
-		value, err := secrets.ResolveVaultSecret(ctx, src.Vault, mapping.Path, key)
+		values, err := resolveValues(src, mapping.Path)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve secret %s from source %d: %w", name, mapping.SourceID, err)
+		}
+
+		value, ok := values[key]
+		if !ok {
+			return nil, fmt.Errorf("failed to resolve secret %s from source %d: vault secret key %q was not found", name, mapping.SourceID, key)
 		}
 
 		upsertEnv(&resolvedEnv, indexByName, name, value)
@@ -75,6 +110,7 @@ func stackWithResolvedSecrets(ctx context.Context, dataStore dataservices.DataSt
 
 	resolvedStack := *stack
 	resolvedStack.Env = resolvedEnv
+	resolvedStack.SecretMappings = nil
 
 	return &resolvedStack, nil
 }

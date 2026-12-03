@@ -241,7 +241,7 @@ func redeployWhenChangedSecondStage(
 		return err
 	}
 
-	redeployStack := func(stack *portainer.Stack) error {
+	deployResolvedStack := func(ctx context.Context, stack *portainer.Stack) error {
 		var err error
 		forceRecreate := stack.AutoUpdate != nil && stack.AutoUpdate.ForceUpdate
 
@@ -286,6 +286,22 @@ func redeployWhenChangedSecondStage(
 		}
 
 		return nil
+	}
+
+	redeployStack := func(storedStack *portainer.Stack) error {
+		// Validate and deploy the same resolved content; the stored stack stays unresolved
+		stack := storedStack
+		if stack.Type == portainer.DockerComposeStack || stack.Type == portainer.DockerSwarmStack {
+			var err error
+			if stack, err = deployer.ResolveStackSecrets(ctx, storedStack); err != nil {
+				return err
+			}
+		}
+
+		// The deployment status stores this error, which can quote resolved values
+		redactor := NewSecretRedactor(storedStack, stack)
+
+		return redactor.Redact(deployResolvedStack(ContextWithSecretRedactor(ctx, redactor), stack))
 	}
 
 	deployErr := redeployStack(stack)

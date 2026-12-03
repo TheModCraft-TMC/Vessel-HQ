@@ -138,15 +138,28 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		return httperror.InternalServerError("Unable to load network access information", err)
 	}
 
-	if err := deployments.ValidateStackForUser(r.Context(), stack, endpoint, securityContext.User, networkAccess, handler.StackDeployer, handler.FileService); err != nil {
-		return httperror.Forbidden("Stack files are not allowed for this user", err)
+	// Deploy under the normalized name, and validate and deploy the same resolved content.
+	// The resolved copy is never persisted.
+	handler.normalizeStackName(stack)
+
+	resolvedStack, err := handler.StackDeployer.ResolveStackSecrets(r.Context(), stack)
+	if err != nil {
+		return httperror.InternalServerError("Unable to resolve stack secret mappings", err)
 	}
 
-	if err := stackutils.ValidateComposeURLs(r.Context(), stack, handler.FileService); err != nil {
-		return httperror.Forbidden("Stack files contain a URL blocked by the SSRF policy", err)
+	// Validation and start errors can quote resolved values, and the start error is stored
+	redactor := deployments.NewSecretRedactor(stack, resolvedStack)
+
+	if err := deployments.ValidateStackForUser(r.Context(), resolvedStack, endpoint, securityContext.User, networkAccess, handler.StackDeployer, handler.FileService); err != nil {
+		return httperror.Forbidden("Stack files are not allowed for this user", redactor.Redact(err))
 	}
 
-	if err := handler.startStack(context.TODO(), securityContext.UserID, stack, endpoint, securityContext); err != nil {
+	if err := stackutils.ValidateComposeURLs(r.Context(), resolvedStack, handler.FileService); err != nil {
+		return httperror.Forbidden("Stack files contain a URL blocked by the SSRF policy", redactor.Redact(err))
+	}
+
+	startCtx := deployments.ContextWithSecretRedactor(context.TODO(), redactor)
+	if err := redactor.Redact(handler.startStack(startCtx, securityContext.UserID, resolvedStack, endpoint, securityContext)); err != nil {
 		stack.Status = portainer.StackStatusError
 		stack.DeploymentStatus = append(stack.DeploymentStatus, portainer.StackDeploymentStatus{
 			Status:  portainer.StackStatusError,
@@ -203,16 +216,12 @@ func (handler *Handler) startStack(
 
 	switch stack.Type {
 	case portainer.DockerComposeStack:
-		stack.Name = handler.ComposeStackManager.NormalizeStackName(stack.Name)
-
 		if stackutils.IsRelativePathStack(stack) {
 			return handler.StackDeployer.StartRemoteComposeStack(ctx, userID, stack, endpoint, filteredRegistries)
 		}
 
 		return handler.StackDeployer.DeployComposeStack(ctx, stack, endpoint, filteredRegistries, false, false, false)
 	case portainer.DockerSwarmStack:
-		stack.Name = handler.SwarmStackManager.NormalizeStackName(stack.Name)
-
 		if stackutils.IsRelativePathStack(stack) {
 			return handler.StackDeployer.StartRemoteSwarmStack(ctx, userID, stack, endpoint, filteredRegistries)
 		}
@@ -221,4 +230,13 @@ func (handler *Handler) startStack(
 	}
 
 	return nil
+}
+
+func (handler *Handler) normalizeStackName(stack *portainer.Stack) {
+	switch stack.Type {
+	case portainer.DockerComposeStack:
+		stack.Name = handler.ComposeStackManager.NormalizeStackName(stack.Name)
+	case portainer.DockerSwarmStack:
+		stack.Name = handler.SwarmStackManager.NormalizeStackName(stack.Name)
+	}
 }

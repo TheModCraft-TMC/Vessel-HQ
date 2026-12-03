@@ -89,6 +89,10 @@ func (s noopDeployer) GetDockerClientFactory() *dockerclient.ClientFactory {
 	return nil
 }
 
+func (s noopDeployer) ResolveStackSecrets(_ context.Context, stack *portainer.Stack) (*portainer.Stack, error) {
+	return stack, nil
+}
+
 // without unpacker
 func (s noopDeployer) DeploySwarmStack(_ context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, registries []portainer.Registry, prune, pullImage bool) error {
 	return nil

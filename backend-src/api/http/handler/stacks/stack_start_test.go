@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,14 +34,30 @@ type stubStackDeployer struct {
 	deployments.StackDeployer
 	deployErr       error
 	composeDeployed bool
+	deployedStack   *portainer.Stack
+	// secretEnv is what ResolveStackSecrets adds, the way Vault mappings resolve
+	secretEnv []portainer.Pair
 }
 
 func (s *stubStackDeployer) GetDockerClientFactory() *dockerclient.ClientFactory {
 	return nil
 }
 
-func (s *stubStackDeployer) DeployComposeStack(_ context.Context, _ *portainer.Stack, _ *portainer.Endpoint, _ []portainer.Registry, _, _, _ bool) error {
+func (s *stubStackDeployer) ResolveStackSecrets(_ context.Context, stack *portainer.Stack) (*portainer.Stack, error) {
+	if len(s.secretEnv) == 0 {
+		return stack, nil
+	}
+
+	resolved := *stack
+	resolved.Env = append(slices.Clone(stack.Env), s.secretEnv...)
+	resolved.SecretMappings = nil
+
+	return &resolved, nil
+}
+
+func (s *stubStackDeployer) DeployComposeStack(_ context.Context, stack *portainer.Stack, _ *portainer.Endpoint, _ []portainer.Registry, _, _, _ bool) error {
 	s.composeDeployed = true
+	s.deployedStack = stack
 
 	return s.deployErr
 }
@@ -253,6 +270,46 @@ func TestStackStart_StartFailure_StackStatusSetToError(t *testing.T) {
 	lastEntry := updated.DeploymentStatus[0]
 	assert.Equal(t, portainer.StackStatusError, lastEntry.Status)
 	assert.Equal(t, deployErr.Error(), lastEntry.Message)
+}
+
+func TestStackStart_DeploysResolvedSecretsAndStoresRedactedErrors(t *testing.T) {
+	t.Parallel()
+	h, store := newStackStartHandler(t)
+	_, err := mockCreateUser(store)
+	require.NoError(t, err)
+	endpoint, err := mockCreateEndpoint(store)
+	require.NoError(t, err)
+
+	storedEnv := []portainer.Pair{{Name: "MODE", Value: "safe"}}
+	mappings := []portainer.StackSecretMapping{{SourceID: 1, Path: "secret/app"}}
+	stack := newStartableStack(endpoint.ID)
+	stack.Env = storedEnv
+	stack.SecretMappings = mappings
+	require.NoError(t, store.Stack().Create(stack))
+
+	deployer := &stubStackDeployer{
+		secretEnv: []portainer.Pair{{Name: "TOKEN", Value: "vault-secret-value"}},
+		deployErr: errors.New(`services.web.cpus: invalid value "vault-secret-value"`),
+	}
+	h.ComposeStackManager = &stubComposeStackManager{}
+	h.StackDeployer = deployer
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, stackStartRequest(stack.ID, endpoint.ID))
+
+	require.Equal(t, http.StatusInternalServerError, w.Code)
+	require.NotContains(t, w.Body.String(), "vault-secret-value")
+
+	require.NotNil(t, deployer.deployedStack)
+	assert.Contains(t, deployer.deployedStack.Env, portainer.Pair{Name: "TOKEN", Value: "vault-secret-value"})
+
+	updated, err := store.Stack().Read(stack.ID)
+	require.NoError(t, err)
+	assert.Equal(t, storedEnv, updated.Env)
+	assert.Equal(t, mappings, updated.SecretMappings)
+	require.Len(t, updated.DeploymentStatus, 1)
+	assert.NotContains(t, updated.DeploymentStatus[0].Message, "vault-secret-value")
+	assert.Contains(t, updated.DeploymentStatus[0].Message, "[redacted]")
 }
 
 func TestStackStart_NonAdminRestrictedCompose_IsRejectedWithoutErrorStatus(t *testing.T) {

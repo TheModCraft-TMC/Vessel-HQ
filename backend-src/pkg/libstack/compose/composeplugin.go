@@ -274,7 +274,19 @@ func addServiceLabels(project *types.Project, oneOff bool, edgeStackID portainer
 	}
 }
 
-func createProject(ctx context.Context, configFilepaths []string, options libstack.Options) (*types.Project, error) {
+// ProjectEnvironment returns the interpolation environment that loading the project uses, so
+// stack validation interpolates the compose files exactly like the deployment: PORTAINER_* and
+// COMPOSE_* process variables, then options.Env, then env files for the keys still unset.
+func ProjectEnvironment(configFilepaths []string, options libstack.Options) (map[string]string, error) {
+	projectOptions, _, err := newProjectOptions(configFilepaths, options)
+	if err != nil {
+		return nil, err
+	}
+
+	return maps.Clone(projectOptions.Environment), nil
+}
+
+func newProjectOptions(configFilepaths []string, options libstack.Options) (*cli.ProjectOptions, string, error) {
 	var workingDir string
 	if len(configFilepaths) > 0 {
 		workingDir = filepath.Dir(configFilepaths[0])
@@ -321,7 +333,16 @@ func createProject(ctx context.Context, configFilepaths []string, options libsta
 		cli.WithConfigFileEnv,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load the compose file options : %w", err)
+		return nil, "", fmt.Errorf("failed to load the compose file options : %w", err)
+	}
+
+	return projectOptions, workingDir, nil
+}
+
+func createProject(ctx context.Context, configFilepaths []string, options libstack.Options) (*types.Project, error) {
+	projectOptions, workingDir, err := newProjectOptions(configFilepaths, options)
+	if err != nil {
+		return nil, err
 	}
 
 	project, err := projectOptions.LoadProject(ctx)

@@ -28,14 +28,24 @@ describe('proxy authentication routing', () => {
   });
 });
 
+function parseDirectives(policy: string) {
+  return new Map(
+    policy.split('; ').map((directive) => {
+      const [name, ...sources] = directive.split(' ');
+      return [name, sources];
+    })
+  );
+}
+
 describe('buildContentSecurityPolicy', () => {
-  it('keeps the production policy nonce-only', () => {
+  it('keeps the production script policy nonce-only', () => {
     const policy = buildContentSecurityPolicy('test-nonce', false);
 
-    expect(policy).toContain(
-      "script-src 'self' 'nonce-test-nonce' 'strict-dynamic'"
-    );
-    expect(policy).not.toContain("'unsafe-inline'");
+    expect(parseDirectives(policy).get('script-src')).toEqual([
+      "'self'",
+      "'nonce-test-nonce'",
+      "'strict-dynamic'",
+    ]);
     expect(policy).not.toContain("'unsafe-eval'");
     expect(policy).not.toContain('logrocket');
     expect(policy).not.toContain('lr-ingest');
@@ -53,6 +63,48 @@ describe('buildContentSecurityPolicy', () => {
     expect(policy).not.toContain('cloudflareinsights');
     expect(policy).toContain("connect-src 'self'");
     expect(policy).toContain("frame-src 'none'");
+  });
+
+  it.each([false, true])(
+    'restricts unlisted resource types to the console origin (development: %s)',
+    (development) => {
+      const directives = parseDirectives(
+        buildContentSecurityPolicy('test-nonce', development)
+      );
+
+      expect(directives.get('default-src')).toEqual(["'self'"]);
+      expect(directives.get('font-src')).toEqual(["'self'"]);
+      expect(directives.get('style-src')).toEqual([
+        "'self'",
+        "'unsafe-inline'",
+      ]);
+      expect(directives.get('img-src')).toEqual([
+        "'self'",
+        'data:',
+        'blob:',
+        'https:',
+        'http:',
+      ]);
+    }
+  );
+
+  it('sends the policy on console and login redirect responses', () => {
+    const consoleResponse = proxy(
+      new NextRequest('https://vessel.example/stacks', {
+        headers: { cookie: 'portainer_api_key=token' },
+      })
+    );
+    const redirectResponse = proxy(
+      new NextRequest('https://vessel.example/stacks')
+    );
+
+    for (const response of [consoleResponse, redirectResponse]) {
+      const directives = parseDirectives(
+        response.headers.get('Content-Security-Policy') ?? ''
+      );
+      expect(directives.get('default-src')).toEqual(["'self'"]);
+      expect(directives.get('object-src')).toEqual(["'none'"]);
+    }
   });
 
   it('allows the Next.js evaluation runtime only in development', () => {

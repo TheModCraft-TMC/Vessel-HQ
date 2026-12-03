@@ -71,21 +71,31 @@ func (config *ComposeStackDeploymentConfig) Deploy(ctx context.Context) error {
 		return errors.New("file service or stack deployer cannot be nil")
 	}
 
-	if config.endpoint != nil {
-		if err := ValidateStackForUser(ctx, config.stack, config.endpoint, config.user, config.networkAccess, config.StackDeployer, config.FileService); err != nil {
-			return err
-		}
-	}
-
-	if err := stackutils.ValidateComposeURLs(ctx, config.stack, config.FileService); err != nil {
+	// Validate and deploy the same resolved content; config.stack stays unresolved for persistence
+	stack, err := config.StackDeployer.ResolveStackSecrets(ctx, config.stack)
+	if err != nil {
 		return err
 	}
 
-	if stackutils.IsRelativePathStack(config.stack) {
-		return config.StackDeployer.DeployRemoteComposeStack(ctx, config.user.ID, config.stack, config.endpoint, config.registries, config.prune, config.forcePullImage, config.ForceCreate)
+	// Validation and deployment errors can quote resolved values
+	redactor := NewSecretRedactor(config.stack, stack)
+	ctx = ContextWithSecretRedactor(ctx, redactor)
+
+	if config.endpoint != nil {
+		if err := ValidateStackForUser(ctx, stack, config.endpoint, config.user, config.networkAccess, config.StackDeployer, config.FileService); err != nil {
+			return redactor.Redact(err)
+		}
 	}
 
-	return config.StackDeployer.DeployComposeStack(ctx, config.stack, config.endpoint, config.registries, config.prune, config.forcePullImage, config.ForceCreate)
+	if err := stackutils.ValidateComposeURLs(ctx, stack, config.FileService); err != nil {
+		return redactor.Redact(err)
+	}
+
+	if stackutils.IsRelativePathStack(stack) {
+		return redactor.Redact(config.StackDeployer.DeployRemoteComposeStack(ctx, config.user.ID, stack, config.endpoint, config.registries, config.prune, config.forcePullImage, config.ForceCreate))
+	}
+
+	return redactor.Redact(config.StackDeployer.DeployComposeStack(ctx, stack, config.endpoint, config.registries, config.prune, config.forcePullImage, config.ForceCreate))
 }
 
 func (config *ComposeStackDeploymentConfig) Undeploy(ctx context.Context) error {
