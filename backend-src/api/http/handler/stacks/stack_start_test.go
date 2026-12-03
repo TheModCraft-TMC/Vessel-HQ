@@ -2,11 +2,6 @@ package stacks
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
-	"strconv"
-	"testing"
-
 	"github.com/pkg/errors"
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/datastore"
@@ -19,7 +14,12 @@ import (
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strconv"
+	"strings"
+	"testing"
 )
 
 // Stubs
@@ -58,40 +58,143 @@ func newStackStartHandler(t *testing.T) (*Handler, *datastore.Store) {
 	return h, store
 }
 
-func TestStackStart_ActiveStack_ReturnsConflict(t *testing.T) {
-	t.Parallel()
+func newStackStartStatusHandler(t *testing.T, status portainer.StackStatus) (*Handler, *portainer.Stack) {
+	t.Helper()
 	h, store := newStackStartHandler(t)
-	stack := &portainer.Stack{ID: 1, Status: portainer.StackStatusActive}
+	_, err := mockCreateUser(store)
+	require.NoError(t, err)
+	endpoint, err := mockCreateEndpoint(store)
+	require.NoError(t, err)
+	stack := newStartableStack(endpoint.ID)
+	stack.Status = status
 	require.NoError(t, store.Stack().Create(stack))
 
+	return h, stack
+}
+
+func TestStackStart_ActiveStack_ReturnsConflict(t *testing.T) {
+	t.Parallel()
+	h, stack := newStackStartStatusHandler(t, portainer.StackStatusActive)
+
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, stackStartRequest(stack.ID, 1))
+	h.ServeHTTP(w, stackStartRequest(stack.ID, stack.EndpointID))
 
 	assert.Equal(t, http.StatusConflict, w.Code)
 }
 
 func TestStackStart_DeployingStack_ReturnsConflict(t *testing.T) {
 	t.Parallel()
-	h, store := newStackStartHandler(t)
-	stack := &portainer.Stack{ID: 1, Status: portainer.StackStatusDeploying}
-	require.NoError(t, store.Stack().Create(stack))
+	h, stack := newStackStartStatusHandler(t, portainer.StackStatusDeploying)
 
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, stackStartRequest(stack.ID, 1))
+	h.ServeHTTP(w, stackStartRequest(stack.ID, stack.EndpointID))
 
 	assert.Equal(t, http.StatusConflict, w.Code)
 }
 
 func TestStackStart_ErrorStack_ReturnsConflict(t *testing.T) {
 	t.Parallel()
-	h, store := newStackStartHandler(t)
-	stack := &portainer.Stack{ID: 1, Status: portainer.StackStatusError}
-	require.NoError(t, store.Stack().Create(stack))
+	h, stack := newStackStartStatusHandler(t, portainer.StackStatusError)
 
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, stackStartRequest(stack.ID, 1))
+	h.ServeHTTP(w, stackStartRequest(stack.ID, stack.EndpointID))
 
 	assert.Equal(t, http.StatusConflict, w.Code)
+}
+
+func TestStackStart_StatusIsHiddenWithoutAccess(t *testing.T) {
+	t.Parallel()
+
+	const secretMessage = "pull access denied for registry.internal.example/secret-image"
+
+	errorStack := func(endpointID portainer.EndpointID) *portainer.Stack {
+		stack := newStartableStack(endpointID)
+		stack.Status = portainer.StackStatusError
+		stack.DeploymentStatus = []portainer.StackDeploymentStatus{{Status: portainer.StackStatusError, Message: secretMessage}}
+
+		return stack
+	}
+
+	owner := &portainer.User{ID: 3, Username: "owner", Role: portainer.StandardUserRole}
+
+	testCases := []struct {
+		name              string
+		createEndpoint    bool
+		requestEndpointID portainer.EndpointID
+		resourceControl   *portainer.ResourceControl
+		expectedStatus    int
+	}{
+		{
+			name:              "stack owned by another user",
+			createEndpoint:    true,
+			requestEndpointID: 1,
+			resourceControl: &portainer.ResourceControl{
+				ResourceID:   stackutils.ResourceControlID(1, "test-stack"),
+				Type:         portainer.StackResourceControl,
+				UserAccesses: []portainer.UserResourceAccess{{UserID: owner.ID, AccessLevel: portainer.ReadWriteAccessLevel}},
+			},
+			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:              "stack without resource control",
+			createEndpoint:    true,
+			requestEndpointID: 1,
+			expectedStatus:    http.StatusForbidden,
+		},
+		{
+			name:              "environment that is not the stack's",
+			createEndpoint:    true,
+			requestEndpointID: 2,
+			expectedStatus:    http.StatusForbidden,
+		},
+		{
+			name:              "missing environment",
+			requestEndpointID: 1,
+			expectedStatus:    http.StatusNotFound,
+		},
+	}
+
+	for _, tc := range testCases {
+		for stackTypeName, stackType := range map[string]portainer.StackType{"compose": portainer.DockerComposeStack, "kubernetes": portainer.KubernetesStack} {
+			t.Run(tc.name+"/"+stackTypeName, func(t *testing.T) {
+				t.Parallel()
+				h, store := newStackStartHandler(t)
+
+				user := &portainer.User{ID: 2, Username: "user", Role: portainer.StandardUserRole}
+				require.NoError(t, store.User().Create(user))
+				require.NoError(t, store.User().Create(owner))
+
+				if tc.createEndpoint {
+					_, err := mockCreateEndpoint(store)
+					require.NoError(t, err)
+				}
+
+				stack := errorStack(1)
+				stack.Type = stackType
+				require.NoError(t, store.Stack().Create(stack))
+
+				if tc.resourceControl != nil {
+					require.NoError(t, store.ResourceControl().Create(tc.resourceControl))
+				}
+
+				deployer := &stubStackDeployer{}
+				h.ComposeStackManager = &stubComposeStackManager{}
+				h.StackDeployer = deployer
+
+				req := httptest.NewRequest(http.MethodPost, "/stacks/"+strconv.Itoa(int(stack.ID))+"/start?endpointId="+strconv.Itoa(int(tc.requestEndpointID)), nil)
+				req = req.WithContext(security.StoreRestrictedRequestContext(req, &security.RestrictedRequestContext{UserID: user.ID, User: user}))
+
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, req)
+
+				require.Equal(t, tc.expectedStatus, w.Code)
+				require.NotContains(t, w.Body.String(), secretMessage)
+				require.NotContains(t, w.Body.String(), "error state")
+				require.NotContains(t, strings.ToLower(w.Body.String()), "kubernetes")
+				require.False(t, deployer.composeDeployed)
+			})
+		}
+	}
 }
 
 func newStartableStack(endpointID portainer.EndpointID) *portainer.Stack {
@@ -200,6 +303,18 @@ func TestStackStart_NonAdminRestrictedCompose_IsRejectedWithoutErrorStatus(t *te
 	require.NoError(t, err)
 	require.Equal(t, portainer.StackStatusInactive, updated.Status, "a preflight rejection must not flag the stack as errored")
 	require.Empty(t, updated.DeploymentStatus)
+}
+
+func TestStackStart_KubernetesStack_ReturnsBadRequest(t *testing.T) {
+	t.Parallel()
+	h, stack := newStackStartStatusHandler(t, portainer.StackStatusInactive)
+	stack.Type = portainer.KubernetesStack
+	require.NoError(t, h.DataStore.Stack().Update(stack.ID, stack))
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, stackStartRequest(stack.ID, stack.EndpointID))
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 type staticAllowListService struct {

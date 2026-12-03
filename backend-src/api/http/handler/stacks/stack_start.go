@@ -55,29 +55,6 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		return httperror.InternalServerError("Unable to find a stack with the specified identifier inside the database", err)
 	}
 
-	if stack.Type == portainer.KubernetesStack {
-		return httperror.BadRequest("Starting a kubernetes stack is not supported", err)
-	}
-
-	// Check stack status before checking endpoint access to avoid unnecessary database
-	// calls in case of invalid stack status
-	switch stack.Status {
-	case portainer.StackStatusActive:
-		return httperror.Conflict("Unable to start stack", errors.New("Stack is already active"))
-	case portainer.StackStatusDeploying:
-		return httperror.Conflict("Unable to start stack", errors.New("Stack deployment is already in progress"))
-	case portainer.StackStatusError:
-		errMessage := "Stack is in error state"
-		if len(stack.DeploymentStatus) > 0 {
-			lastDeploymentStatus := stack.DeploymentStatus[len(stack.DeploymentStatus)-1]
-			if lastDeploymentStatus.Status == portainer.StackStatusError && lastDeploymentStatus.Message != "" {
-				errMessage = lastDeploymentStatus.Message
-			}
-		}
-
-		return httperror.Conflict("Unable to start stack", errors.New(errMessage))
-	}
-
 	endpointID, err := request.RetrieveNumericQueryParameter(r, "endpointId", false)
 	if err != nil {
 		return httperror.BadRequest("Invalid query parameter: endpointId", err)
@@ -108,15 +85,6 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		return httperror.Forbidden(errMsg, errors.New(errMsg))
 	}
 
-	isUnique, err := handler.checkUniqueStackNameInDocker(endpoint, stack.Name, stack.ID, stack.SwarmID != "")
-	if err != nil {
-		return httperror.InternalServerError("Unable to check for name collision", err)
-	}
-	if !isUnique {
-		errorMessage := fmt.Sprintf("A stack with the name '%s' is already running", stack.Name)
-		return httperror.Conflict(errorMessage, errors.New(errorMessage))
-	}
-
 	resourceControl, err := handler.DataStore.ResourceControl().ResourceControlByResourceIDAndType(stackutils.ResourceControlID(stack.EndpointID, stack.Name), portainer.StackResourceControl)
 	if err != nil {
 		return httperror.InternalServerError("Unable to retrieve a resource control associated to the stack", err)
@@ -128,6 +96,36 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 	}
 	if !access {
 		return httperror.Forbidden("Access denied to resource", httperrors.ErrResourceAccessDenied)
+	}
+
+	if stack.Type == portainer.KubernetesStack {
+		return httperror.BadRequest("Starting a kubernetes stack is not supported", errors.New("kubernetes stacks cannot be started"))
+	}
+
+	switch stack.Status {
+	case portainer.StackStatusActive:
+		return httperror.Conflict("Unable to start stack", errors.New("Stack is already active"))
+	case portainer.StackStatusDeploying:
+		return httperror.Conflict("Unable to start stack", errors.New("Stack deployment is already in progress"))
+	case portainer.StackStatusError:
+		errMessage := "Stack is in error state"
+		if len(stack.DeploymentStatus) > 0 {
+			lastDeploymentStatus := stack.DeploymentStatus[len(stack.DeploymentStatus)-1]
+			if lastDeploymentStatus.Status == portainer.StackStatusError && lastDeploymentStatus.Message != "" {
+				errMessage = lastDeploymentStatus.Message
+			}
+		}
+
+		return httperror.Conflict("Unable to start stack", errors.New(errMessage))
+	}
+
+	isUnique, err := handler.checkUniqueStackNameInDocker(endpoint, stack.Name, stack.ID, stack.SwarmID != "")
+	if err != nil {
+		return httperror.InternalServerError("Unable to check for name collision", err)
+	}
+	if !isUnique {
+		errorMessage := fmt.Sprintf("A stack with the name '%s' is already running", stack.Name)
+		return httperror.Conflict(errorMessage, errors.New(errorMessage))
 	}
 
 	var networkAccess *stackutils.NetworkAccess
