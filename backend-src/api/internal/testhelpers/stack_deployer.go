@@ -21,6 +21,10 @@ func (d *TestStackDeployer) GetDockerClientFactory() *dockerclient.ClientFactory
 	return nil
 }
 
+func (d *TestStackDeployer) ResolveStackSecrets(_ context.Context, stack *portainer.Stack) (*portainer.Stack, error) {
+	return stack, nil
+}
+
 func (d *TestStackDeployer) DeployComposeStack(_ context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, registries []portainer.Registry, prune, forcePullImage, forceRecreate bool) error {
 	d.DeployComposeCallCount++
 	d.LastPrune = prune

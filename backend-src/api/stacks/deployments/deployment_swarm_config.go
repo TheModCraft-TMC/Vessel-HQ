@@ -68,19 +68,25 @@ func (config *SwarmStackDeploymentConfig) Deploy(ctx context.Context) error {
 		return rejected(errors.New("file service or stack deployer cannot be nil"))
 	}
 
-	if err := ValidateStackForUser(ctx, config.stack, config.endpoint, config.user, config.networkAccess, config.StackDeployer, config.FileService); err != nil {
+	// Validate and deploy the same resolved content; config.stack stays unresolved for persistence
+	stack, err := config.StackDeployer.ResolveStackSecrets(ctx, config.stack)
+	if err != nil {
 		return rejected(err)
 	}
 
-	if err := stackutils.ValidateComposeURLs(ctx, config.stack, config.FileService); err != nil {
-		return rejected(err)
+	if err := ValidateStackForUser(ctx, stack, config.endpoint, config.user, config.networkAccess, config.StackDeployer, config.FileService); err != nil {
+		return rejected(RedactResolvedSecrets(err, config.stack, stack))
 	}
 
-	if stackutils.IsRelativePathStack(config.stack) {
-		return config.StackDeployer.DeployRemoteSwarmStack(ctx, config.user.ID, config.stack, config.endpoint, config.registries, config.prune, config.pullImage)
+	if err := stackutils.ValidateComposeURLs(ctx, stack, config.FileService); err != nil {
+		return rejected(RedactResolvedSecrets(err, config.stack, stack))
 	}
 
-	return config.StackDeployer.DeploySwarmStack(ctx, config.stack, config.endpoint, config.registries, config.prune, config.pullImage)
+	if stackutils.IsRelativePathStack(stack) {
+		return config.StackDeployer.DeployRemoteSwarmStack(ctx, config.user.ID, stack, config.endpoint, config.registries, config.prune, config.pullImage)
+	}
+
+	return config.StackDeployer.DeploySwarmStack(ctx, stack, config.endpoint, config.registries, config.prune, config.pullImage)
 }
 
 func (config *SwarmStackDeploymentConfig) Undeploy(ctx context.Context) error {

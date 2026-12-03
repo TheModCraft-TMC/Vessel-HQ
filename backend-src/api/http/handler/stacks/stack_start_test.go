@@ -39,6 +39,10 @@ func (s *stubStackDeployer) GetDockerClientFactory() *dockerclient.ClientFactory
 	return nil
 }
 
+func (s *stubStackDeployer) ResolveStackSecrets(_ context.Context, stack *portainer.Stack) (*portainer.Stack, error) {
+	return stack, nil
+}
+
 func (s *stubStackDeployer) DeployComposeStack(_ context.Context, _ *portainer.Stack, _ *portainer.Endpoint, _ []portainer.Registry, _, _, _ bool) error {
 	s.composeDeployed = true
 

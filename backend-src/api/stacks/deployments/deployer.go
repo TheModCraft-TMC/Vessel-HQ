@@ -17,6 +17,8 @@ type BaseStackDeployer interface {
 	UndeployComposeStack(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint) error
 	DeployKubernetesStack(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, user *portainer.User) error
 	GetDockerClientFactory() *dockerclient.ClientFactory
+	// ResolveStackSecrets resolves the stack's secret mappings once, for validation and deployment
+	ResolveStackSecrets(ctx context.Context, stack *portainer.Stack) (*portainer.Stack, error)
 }
 
 type StackDeployer interface {

@@ -241,17 +241,25 @@ func redeployWhenChangedSecondStage(
 		return err
 	}
 
-	redeployStack := func(stack *portainer.Stack) error {
+	redeployStack := func(storedStack *portainer.Stack) error {
 		var err error
-		forceRecreate := stack.AutoUpdate != nil && stack.AutoUpdate.ForceUpdate
+		forceRecreate := storedStack.AutoUpdate != nil && storedStack.AutoUpdate.ForceUpdate
+
+		// Validate and deploy the same resolved content; the stored stack stays unresolved
+		stack := storedStack
+		if stack.Type == portainer.DockerComposeStack || stack.Type == portainer.DockerSwarmStack {
+			if stack, err = deployer.ResolveStackSecrets(ctx, storedStack); err != nil {
+				return err
+			}
+		}
 
 		if err := ValidateStackForUser(ctx, stack, endpoint, user, networkAccess, deployer, fileService); err != nil {
-			return err
+			return RedactResolvedSecrets(err, storedStack, stack)
 		}
 
 		if stack.Type == portainer.DockerComposeStack || stack.Type == portainer.DockerSwarmStack {
 			if err := stackutils.ValidateComposeURLs(ctx, stack, fileService); err != nil {
-				return err
+				return RedactResolvedSecrets(err, storedStack, stack)
 			}
 		}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -12,6 +13,50 @@ import (
 	sourceDS "github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/gitops/secrets"
 )
+
+// redactedSecretValue replaces resolved secret values in messages that leave the deployment.
+const redactedSecretValue = "[redacted]"
+
+// ResolveStackSecrets returns a copy of the stack with its secret mappings resolved into Env.
+// The copy has no secret mappings left, so the deployer does not resolve them again: validate
+// the copy, pass it to the deployer, and never persist it.
+func (d *stackDeployer) ResolveStackSecrets(ctx context.Context, stack *portainer.Stack) (*portainer.Stack, error) {
+	return stackWithResolvedSecrets(ctx, d.dataStore, stack)
+}
+
+// RedactResolvedSecrets removes from err the secret values that resolving the stack added to
+// its environment, so validation errors on resolved content cannot disclose them.
+func RedactResolvedSecrets(err error, stack, resolvedStack *portainer.Stack) error {
+	if err == nil || stack == nil || resolvedStack == nil || stack == resolvedStack {
+		return err
+	}
+
+	stored := make(map[portainer.Pair]struct{}, len(stack.Env))
+	for _, pair := range stack.Env {
+		stored[pair] = struct{}{}
+	}
+
+	var secretValues []string
+	for _, pair := range resolvedStack.Env {
+		if _, ok := stored[pair]; !ok && pair.Value != "" {
+			secretValues = append(secretValues, pair.Value)
+		}
+	}
+
+	if len(secretValues) == 0 {
+		return err
+	}
+
+	// Replace longer values first so a value that contains another is not partially kept
+	slices.SortFunc(secretValues, func(a, b string) int { return len(b) - len(a) })
+
+	message := err.Error()
+	for _, value := range secretValues {
+		message = strings.ReplaceAll(message, value, redactedSecretValue)
+	}
+
+	return errors.New(message)
+}
 
 func stackWithResolvedSecrets(ctx context.Context, dataStore dataservices.DataStore, stack *portainer.Stack) (*portainer.Stack, error) {
 	if stack == nil || len(stack.SecretMappings) == 0 {
@@ -75,6 +120,7 @@ func stackWithResolvedSecrets(ctx context.Context, dataStore dataservices.DataSt
 
 	resolvedStack := *stack
 	resolvedStack.Env = resolvedEnv
+	resolvedStack.SecretMappings = nil
 
 	return &resolvedStack, nil
 }
