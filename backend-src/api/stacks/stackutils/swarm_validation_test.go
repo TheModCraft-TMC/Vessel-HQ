@@ -276,9 +276,10 @@ func TestValidateStackFiles_SwarmUsesDeployerEnvironment(t *testing.T) {
 			wantSwarm:  "bind-mount disabled",
 		},
 		{
-			name:      "Swarm does not read process variables",
-			files:     volumeOfType("PROCESS_VOLUME_TYPE"),
-			wantSwarm: "bind-mount disabled",
+			name:        "Swarm and compose do not read process variables",
+			files:       volumeOfType("PROCESS_VOLUME_TYPE"),
+			wantCompose: "bind-mount disabled",
+			wantSwarm:   "bind-mount disabled",
 		},
 		{
 			name:     "Swarm reads stack variables",
@@ -290,10 +291,11 @@ func TestValidateStackFiles_SwarmUsesDeployerEnvironment(t *testing.T) {
 			files: volumeOfType("PORTAINER_TEST_VOLUME_TYPE"),
 		},
 		{
-			name:      "the compose unpacker does not get PORTAINER_ prefixed process variables",
-			files:     volumeOfType("PORTAINER_TEST_VOLUME_TYPE"),
-			relative:  true,
-			wantSwarm: "bind-mount disabled",
+			name:        "the compose unpacker does not get PORTAINER_ prefixed process variables",
+			files:       volumeOfType("PORTAINER_TEST_VOLUME_TYPE"),
+			relative:    true,
+			wantCompose: "bind-mount disabled",
+			wantSwarm:   "bind-mount disabled",
 		},
 		{
 			name:     "the compose unpacker gets stack variables",
@@ -342,9 +344,10 @@ func TestValidateComposeURLs_SwarmStackIsCheckedAsSwarmLoadsIt(t *testing.T) {
 			wantSwarm: blocked,
 		},
 		{
-			name:      "Swarm does not read process variables",
-			files:     []string{"services:\n  web:\n    image: ${PROCESS_REGISTRY:-169.254.169.254}/image:latest\n"},
-			wantSwarm: blocked,
+			name:        "Swarm and compose do not read process variables",
+			files:       []string{"services:\n  web:\n    image: ${PROCESS_REGISTRY:-169.254.169.254}/image:latest\n"},
+			wantCompose: blocked,
+			wantSwarm:   blocked,
 		},
 		{
 			name: "an override can rely on the base file's image",

@@ -256,7 +256,7 @@ services:
 }
 
 func TestValidateStackFiles_OSEnvVar(t *testing.T) {
-	t.Setenv("HOST_PORT", "3000")
+	t.Setenv("PORTAINER_TEST_HOST_PORT", "3000")
 
 	fileContent := []byte(`
 version: "3"
@@ -264,7 +264,7 @@ services:
   api:
     image: nginx
     ports:
-      - "80:${HOST_PORT}"
+      - "80:${PORTAINER_TEST_HOST_PORT}"
 `)
 
 	stack := &portainer.Stack{
@@ -280,6 +280,29 @@ services:
 	securitySettings := &portainer.EndpointSecuritySettings{}
 	err := ValidateStackFiles(t.Context(), stack, securitySettings, fileService, nil, unrestrictedNetworks)
 	require.NoError(t, err)
+}
+
+// A stack variable must not hide the PORTAINER_* process value the deployer interpolates
+func TestValidateStackFiles_ProcessVariableCollidingWithStackVariable(t *testing.T) {
+	t.Setenv("PORTAINER_TEST_PRIVILEGED", "true")
+
+	fileContent := []byte(`
+services:
+  api:
+    image: nginx
+    privileged: ${PORTAINER_TEST_PRIVILEGED:-false}
+`)
+
+	stack := &portainer.Stack{
+		ProjectPath: t.TempDir(),
+		EntryPoint:  "docker-compose.yml",
+		Env:         []portainer.Pair{{Name: "PORTAINER_TEST_PRIVILEGED", Value: "false"}},
+	}
+
+	fileService := mockFileService{fileContent: fileContent, projectVersionPath: stack.ProjectPath}
+
+	err := ValidateStackFiles(t.Context(), stack, &portainer.EndpointSecuritySettings{}, fileService, nil, unrestrictedNetworks)
+	require.ErrorContains(t, err, "privileged mode disabled for non administrator users")
 }
 
 func TestValidateStackFiles_DotEnvFile(t *testing.T) {
