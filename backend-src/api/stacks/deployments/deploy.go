@@ -37,15 +37,18 @@ var singleflightGroup = &singleflight.Group{}
 // RedeployWhenChanged pull and redeploy the stack when git repo changed
 // Stack will always be redeployed if force deployment is set to true
 func RedeployWhenChanged(ctx context.Context, stackID portainer.StackID, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService) error {
-	return redeployStackWhenChanged(ctx, stackID, deployer, datastore, gitService, fileService, true)
+	return redeployStackWhenChanged(ctx, stackID, deployer, datastore, gitService, fileService, false)
 }
 
 // RedeployWhenChangedFromWebhook pull and redeploy the stack when git repo changed, including inactive stacks
 func RedeployWhenChangedFromWebhook(ctx context.Context, stackID portainer.StackID, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService) error {
-	return redeployStackWhenChanged(ctx, stackID, deployer, datastore, gitService, fileService, false)
+	return redeployStackWhenChanged(ctx, stackID, deployer, datastore, gitService, fileService, true)
 }
 
-func redeployStackWhenChanged(ctx context.Context, stackID portainer.StackID, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService, skipInactive bool) error {
+// redeployStackWhenChanged redeploys the stack when its git repository changed. Webhook calls
+// include inactive stacks and finish in the background; polls skip inactive stacks and finish
+// before returning, so they can use the poll's shared clones
+func redeployStackWhenChanged(ctx context.Context, stackID portainer.StackID, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService, fromWebhook bool) error {
 	stack, err := datastore.Stack().Read(stackID)
 	if dataservices.IsErrObjectNotFound(err) {
 		return scheduler.NewPermanentError(errors.WithMessagef(err, "failed to get the stack %v", stackID))
@@ -53,15 +56,14 @@ func redeployStackWhenChanged(ctx context.Context, stackID portainer.StackID, de
 		return errors.WithMessagef(err, "failed to get the stack %v", stackID)
 	}
 
-	if skipInactive && stack.Status == portainer.StackStatusInactive {
+	if fromWebhook {
+		return redeployWhenChanged(ctx, stack, deployer, datastore, gitService, fileService, true)
+	}
+
+	if stack.Status == portainer.StackStatusInactive {
 		log.Debug().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy of an inactive stack")
 
 		return nil
-	}
-
-	// Webhook
-	if stack.AutoUpdate != nil && stack.AutoUpdate.Webhook != "" {
-		return redeployWhenChanged(ctx, stack, deployer, datastore, gitService, fileService, true)
 	}
 
 	// Polling

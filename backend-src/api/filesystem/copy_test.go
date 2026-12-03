@@ -166,3 +166,44 @@ func Test_copyFile_shouldKeepFileMode(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
 }
+
+func Test_CopyDir_and_ReplaceDirContents_existingFileMode(t *testing.T) {
+	t.Parallel()
+
+	f := func(copyDir func(from, to string) error, srcMode, dstMode, wantMode os.FileMode) {
+		t.Helper()
+		from := t.TempDir()
+		to := t.TempDir()
+
+		err := os.WriteFile(JoinPaths(from, "file"), []byte("new"), srcMode)
+		require.NoError(t, err)
+		err = os.Chmod(JoinPaths(from, "file"), srcMode)
+		require.NoError(t, err)
+
+		err = os.WriteFile(JoinPaths(to, "file"), []byte("old content that is longer"), dstMode)
+		require.NoError(t, err)
+		err = os.Chmod(JoinPaths(to, "file"), dstMode)
+		require.NoError(t, err)
+
+		err = copyDir(from, to)
+		require.NoError(t, err)
+
+		info, err := os.Stat(JoinPaths(to, "file"))
+		require.NoError(t, err)
+		assert.Equal(t, wantMode, info.Mode().Perm())
+
+		content, err := os.ReadFile(JoinPaths(to, "file"))
+		require.NoError(t, err)
+		assert.Equal(t, "new", string(content))
+	}
+
+	copyDir := func(from, to string) error { return CopyDir(from, to, false) }
+
+	// CopyDir keeps the mode of an existing file, so a restore never loosens it
+	f(copyDir, 0o644, 0o600, 0o600)
+	f(copyDir, 0o755, 0o644, 0o644)
+
+	// ReplaceDirContents gives existing files the source mode
+	f(ReplaceDirContents, 0o755, 0o644, 0o755)
+	f(ReplaceDirContents, 0o644, 0o755, 0o644)
+}

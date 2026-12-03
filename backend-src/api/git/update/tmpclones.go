@@ -36,7 +36,9 @@ type tmpClonesKey struct {
 
 type outcome struct {
 	val string
-	err error
+	// commit is the commit a clone checked out
+	commit string
+	err    error
 }
 
 type TmpClones struct {
@@ -87,15 +89,16 @@ func (t *TmpClones) CommitID(req RepoRequest, fetch func() (string, error)) (str
 	}
 
 	hash, err := fetch()
-	t.commits[key] = outcome{hash, err}
+	t.commits[key] = outcome{val: hash, err: err}
 
 	return hash, err
 }
 
 // Clone puts a checkout of the request at the given commit in toDir, running clone at most once
 // per distinct request and commit. The shared checkout lives in a temporary directory inside
-// tmpParent and every caller gets its own copy of the files
-func (t *TmpClones) Clone(req RepoRequest, hash, tmpParent, toDir string, clone func(dst string) error) error {
+// tmpParent and every caller gets its own copy of the files. clone returns the commit it checked
+// out, which Clone returns to every caller, since the reference can move after the commit lookup
+func (t *TmpClones) Clone(req RepoRequest, hash, tmpParent, toDir string, clone func(dst string) (string, error)) (string, error) {
 	if t == nil {
 		return clone(toDir)
 	}
@@ -112,16 +115,16 @@ func (t *TmpClones) Clone(req RepoRequest, hash, tmpParent, toDir string, clone 
 
 	o, ok := t.clones[key]
 	if !ok {
-		dir, err := cloneToTmp(tmpParent, clone)
-		o = outcome{dir, err}
+		dir, commit, err := cloneToTmp(tmpParent, clone)
+		o = outcome{val: dir, commit: commit, err: err}
 		t.clones[key] = o
 	}
 
 	if o.err != nil {
-		return o.err
+		return "", o.err
 	}
 
-	return filesystem.CopyDir(o.val, toDir, false)
+	return o.commit, filesystem.ReplaceDirContents(o.val, toDir)
 }
 
 // Close removes the temporary clones. Calls made after it, for example by a deployment that
@@ -147,27 +150,28 @@ func (t *TmpClones) Close() {
 	}
 }
 
-func cloneToTmp(tmpParent string, clone func(dst string) error) (string, error) {
+func cloneToTmp(tmpParent string, clone func(dst string) (string, error)) (string, string, error) {
 	if err := os.MkdirAll(tmpParent, 0o755); err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	removeStaleTmpClones(tmpParent)
 
 	dir, err := os.MkdirTemp(tmpParent, tmpCloneDirPrefix)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
-	if err := clone(dir); err != nil {
+	commit, err := clone(dir)
+	if err != nil {
 		if removeErr := os.RemoveAll(dir); removeErr != nil {
 			log.Warn().Err(removeErr).Str("dir", dir).Msg("failed to remove partial temporary git clone")
 		}
 
-		return "", err
+		return "", "", err
 	}
 
-	return dir, nil
+	return dir, commit, nil
 }
 
 func removeStaleTmpClones(parent string) {

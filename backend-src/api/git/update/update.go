@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -29,21 +30,33 @@ func UpdateGitObject(ctx context.Context, gitService portainer.GitService, objId
 
 	username, password := git.GetCredentials(gitConfig.Authentication)
 
-	fetchCtx, cancel := context.WithTimeout(ctx, time.Minute)
-	newHash, err := gitService.LatestCommitID(
-		fetchCtx,
-		gitConfig.URL,
-		gitConfig.ReferenceName,
-		username,
-		password,
-		gitConfig.TLSSkipVerify,
-	)
-	cancel()
-	if err != nil {
-		if fetchCtx.Err() == context.DeadlineExceeded {
+	tmpClones := TmpClonesFromContext(ctx)
+	repoRequest := RepoRequest{
+		URL:            gitConfig.URL,
+		ReferenceName:  gitConfig.ReferenceName,
+		Authentication: gitConfig.Authentication,
+		TLSSkipVerify:  gitConfig.TLSSkipVerify,
+	}
+
+	newHash, err := tmpClones.CommitID(repoRequest, func() (string, error) {
+		fetchCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+
+		hash, err := gitService.LatestCommitID(
+			fetchCtx,
+			gitConfig.URL,
+			gitConfig.ReferenceName,
+			username,
+			password,
+			gitConfig.TLSSkipVerify,
+		)
+		if err != nil && fetchCtx.Err() == context.DeadlineExceeded {
 			log.Error().Str("object", objId).Msg("git fetch timed out after 1 minute")
 		}
 
+		return hash, err
+	})
+	if err != nil {
 		return false, "", errors.WithMessagef(err, "failed to fetch latest commit id of %v", objId)
 	}
 
@@ -65,10 +78,9 @@ func UpdateGitObject(ctx context.Context, gitService portainer.GitService, objId
 		toDir = filesystem.JoinPaths(projectPath, newHash)
 	}
 
-	cloneParams := &cloneRepositoryParameters{
+	cloneParams := cloneRepositoryParameters{
 		url:           gitConfig.URL,
 		ref:           gitConfig.ReferenceName,
-		toDir:         toDir,
 		tlsSkipVerify: gitConfig.TLSSkipVerify,
 	}
 	if gitConfig.Authentication != nil {
@@ -78,13 +90,34 @@ func UpdateGitObject(ctx context.Context, gitService portainer.GitService, objId
 		}
 	}
 
-	if err := cloneGitRepository(ctx, gitService, cloneParams); err != nil {
+	clonedHash, err := tmpClones.Clone(repoRequest, newHash, filepath.Dir(projectPath), toDir, func(dst string) (string, error) {
+		cloneParams.toDir = dst
+
+		return cloneGitRepository(ctx, gitService, &cloneParams)
+	})
+	if err == nil && clonedHash == "" {
+		err = errors.New("unable to determine the cloned commit")
+	}
+	if err == nil && enableVersionFolder && !strings.EqualFold(clonedHash, newHash) {
+		err = errors.Errorf("the reference moved from %s to %s while cloning", newHash, clonedHash)
+	}
+	if err != nil {
 		if enableVersionFolder {
 			if removeErr := os.RemoveAll(toDir); removeErr != nil {
 				log.Warn().Err(removeErr).Str("dir", toDir).Msg("failed to remove partial clone directory")
 			}
 		}
 		return false, "", errors.WithMessagef(err, "failed to do a fresh clone of %v", objId)
+	}
+
+	if !strings.EqualFold(clonedHash, newHash) {
+		log.Debug().
+			Str("expected_hash", newHash).
+			Str("cloned_hash", clonedHash).
+			Str("object", objId).
+			Msg("the reference moved after the commit lookup, recording the cloned commit")
+
+		newHash = clonedHash
 	}
 
 	log.Debug().
@@ -111,14 +144,15 @@ type gitAuth struct {
 	password string
 }
 
-func cloneGitRepository(ctx context.Context, gitService portainer.GitService, cloneParams *cloneRepositoryParameters) error {
+// cloneGitRepository clones the repository and returns the commit it checked out
+func cloneGitRepository(ctx context.Context, gitService portainer.GitService, cloneParams *cloneRepositoryParameters) (string, error) {
 	username, password := "", ""
 	if cloneParams.auth != nil {
 		username = cloneParams.auth.username
 		password = cloneParams.auth.password
 	}
 
-	return gitService.CloneRepository(
+	return gitService.CloneRepositoryWithCommit(
 		ctx,
 		cloneParams.toDir,
 		cloneParams.url,

@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/portainer/portainer/api/logs"
@@ -70,23 +69,29 @@ func RunWithTimeout(label string, timeout time.Duration, fn func() error) error 
 // CopyDir copies contents of fromDir to toDir.
 // When keepParent is true, contents will be copied with their immediate parent dir,
 // i.e. given /from/dirA and /to/dirB with keepParent == true, result will be /to/dirB/dirA/<children>
+// Files that already exist in toDir keep their mode.
 func CopyDir(fromDir, toDir string, keepParent bool) error {
+	return copyDir(fromDir, toDir, keepParent, copyFile)
+}
+
+func copyDir(fromDir, toDir string, keepParent bool, copyFn func(src, dst string) error) error {
 	cleanedSourcePath := filepath.Clean(fromDir)
-	parentDirectory := filepath.Dir(cleanedSourcePath)
+	base := cleanedSourcePath
+	if keepParent {
+		base = filepath.Dir(cleanedSourcePath)
+	}
+
 	err := filepath.Walk(cleanedSourcePath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
-		var destination string
-		if keepParent {
-			destination = JoinPaths(toDir, strings.TrimPrefix(path, parentDirectory))
-		} else {
-			destination = JoinPaths(toDir, strings.TrimPrefix(path, cleanedSourcePath))
+
+		rel, err := filepath.Rel(base, path)
+		if err != nil {
+			return err
 		}
 
-		if destination == "" {
-			return nil
-		}
+		destination := JoinPaths(toDir, rel)
 
 		if info.IsDir() {
 			return nil // skip directory creations
@@ -96,13 +101,14 @@ func CopyDir(fromDir, toDir string, keepParent bool) error {
 			return nil
 		}
 
-		return copyFile(path, destination)
+		return copyFn(path, destination)
 	})
 
 	return err
 }
 
-// copies regular a file from src to dst
+// copies regular a file from src to dst. A new file gets the source mode; an existing file keeps
+// its mode
 func copyFile(src, dst string) error {
 	from, err := os.Open(src)
 	if err != nil {
