@@ -42,5 +42,5 @@ These checks do not isolate trusted browser-context code or stop arbitrary raw
 browser APIs. The built-in native extension trust model remains explicit.
 
 Exact receipts, running commands and live access limits are maintained in the
-[current handoff](../agent-handoff/progress-2026-11-25.md). No issue has been
+[current handoff](../agent-handoff/archive/progress-2026-11-25.md). No issue has been
 closed by this ledger.
