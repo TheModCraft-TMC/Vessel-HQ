@@ -60,5 +60,5 @@ passed (157 test packages, exit 0), module verification passed, and the recovere
 full-source advisory JSON has zero finding records. Pending race/build gates
 resumed after checking that no earlier validator survived. The configured local
 Docker socket is absent, so updated-binary provider runtime acceptance remains
-outstanding. See the [current handoff](../agent-handoff/progress-2026-11-21.md).
+outstanding. See the [current handoff](../agent-handoff/archive/progress-2026-11-21.md).
 Earlier graph descriptions above are dated historical evidence.

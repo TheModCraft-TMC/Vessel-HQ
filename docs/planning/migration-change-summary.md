@@ -10,7 +10,7 @@ The three stack extensions, the marketplace site and its build, Pages and
 packaging workflows moved to
 [Vessel-HQ-Extensions](https://github.com/TheModCraft-TMC/Vessel-HQ-Extensions).
 Vessel keeps the trusted builder, SDK types and test support. The
-[handoff](../agent-handoff/progress-2026-12-02.md#extensions-repository-move)
+[handoff](../agent-handoff/archive/progress-2026-12-02.md#extensions-repository-move)
 records the change and its checks.
 
 ## Stack image updates and marketplace — November 29, 2026
@@ -19,7 +19,7 @@ The working branch restores the Docker stack image-status indicator and adds
 an administrator page for per-stack schedules. Existing stored image update
 policies retain their stack scope. The GitHub Pages marketplace workflow builds
 three downloadable example packages. The
-[handoff](../agent-handoff/progress-2026-11-29.md) records local verification
+[handoff](../agent-handoff/archive/progress-2026-11-29.md) records local verification
 and publication status.
 
 ## Open-issue verification — November 26, 2026
@@ -29,7 +29,7 @@ adds fixes for portable Compose diagnostics, Docker terminal Unicode output,
 log replay on reconnect, and quality-gate findings. Signed-in mobile browser
 checks passed across ten routes at 390px. Disposable runtime checks cover
 authenticated registry operations, Docker, Swarm, Podman, Kubernetes and Edge.
-The [handoff](../agent-handoff/progress-2026-11-26.md) lists exact coverage and
+The [handoff](../agent-handoff/archive/progress-2026-11-26.md) lists exact coverage and
 remaining production, infrastructure and integration work.
 
 ## Loading and realtime follow-up — November 21, 2026
@@ -49,7 +49,7 @@ attempt timed out in an extension settings test, which passed all five cases in
 isolation. Production build passed. Full retry finished with 15 failures across
 seven files; lint reports five errors in the new request activity/progress
 code/tests. These remain open and prevent declaring validation complete. Receipts
-are in the [November 21 handoff](../agent-handoff/progress-2026-11-21.md).
+are in the [November 21 handoff](../agent-handoff/archive/progress-2026-11-21.md).
 Browser automation host is unavailable, so no live request-rate verification or
 deployed loading-bar validation is claimed. These changes are not part of the
 already published immutable 1.3.3 image.
@@ -2149,7 +2149,7 @@ survived; resumed the pending gates using the corrected saved path and preserved
 successful receipts. Linux amd64/arm64 builds follow the race gate. The local
 Docker socket is absent; provider runtime acceptance of the migrated binary
 remains outstanding. The tracker still has 35 open issues. No release, deployment,
-merge or issue closure occurred. Follow the [November 21 log](../agent-handoff/progress-2026-11-21.md)
+merge or issue closure occurred. Follow the [November 21 log](../agent-handoff/archive/progress-2026-11-21.md)
 for current gate status and subsequent results.
 
 The five-package affected race suite and supplemental Swarm race suite both
@@ -2237,7 +2237,7 @@ Go test packages pass; LDAP compiles with no test files. The seven previously
 failing frontend files now pass 62 tests with default timeouts. Lint and all its
 architecture guards pass (zero errors, 193 warnings), and typecheck passes.
 Full-suite/build outcomes and exact receipts are tracked in the
-[current handoff](../agent-handoff/progress-2026-11-22.md).
+[current handoff](../agent-handoff/archive/progress-2026-11-22.md).
 
 Also corrected route ordering so the administrator-only Vault connection test
 reaches its handler instead of being parsed as source ID `vault`. An authenticated
@@ -2269,7 +2269,7 @@ and code activation remain pending. Final typecheck, lint and production build
 pass. The broad suite passed 383 files and failed the container-route file loaded
 before its patch landed; the final patched file passes all three focused tests.
 Exact receipts and coverage limits are tracked in the
-[November 24 handoff](../agent-handoff/progress-2026-11-24.md).
+[November 24 handoff](../agent-handoff/archive/progress-2026-11-24.md).
 These source changes remain local and are separate from the deployed 1.3.3 snapshot.
 
 ### November 25 continuation
@@ -2281,7 +2281,7 @@ deployed console build. Live API-spam/reload reports remain under investigation.
 Local engine invalidation now ignores container exec/process-view and read-only
 attachment/archive activity while retaining lifecycle and health changes.
 Focused websocket/security Go tests pass. See the
-[November 25 handoff](../agent-handoff/progress-2026-11-25.md) for coverage limits.
+[November 25 handoff](../agent-handoff/archive/progress-2026-11-25.md) for coverage limits.
 No deployment or production recovery is claimed.
 
 
@@ -2305,7 +2305,7 @@ The signed-in production console showed beta.3 and three registered extensions.
 Stack Image Updates reported that its native UI was absent from the build. The
 built-in Docker Image updates page rendered its stack selector. Schedule save,
 readback and execution remain pending, along with Node4/Node3 HA and live Azure
-ACI. See the [December 2 handoff](../agent-handoff/progress-2026-12-02.md) for the
+ACI. See the [December 2 handoff](../agent-handoff/archive/progress-2026-12-02.md) for the
 verification scope and blockers. Issue #299 remains open.
 
 The follow-up adds a clickable image status pill and brings in four focused
