@@ -3,6 +3,7 @@
 These dated notes preserve earlier verification and publication receipts.
 The [current handoff](../README.md) links to the active progress log.
 
+- [December 3, 2026](progress-2026-12-03.md)
 - [December 2, 2026](progress-2026-12-02.md)
 - [November 29, 2026](progress-2026-11-29.md)
 - [November 28, 2026](progress-2026-11-28.md)
