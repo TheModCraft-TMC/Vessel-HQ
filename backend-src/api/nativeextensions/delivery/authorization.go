@@ -36,8 +36,8 @@ func CheckAuthorizationTx(ctx context.Context, tx dataservices.DataStoreTx) erro
 		return domain.ErrDenied
 	}
 	if binding.AutomationVersion > 0 {
-		policy := record.ImageAutomation
-		if policy == nil || !policy.Enabled || policy.Mode != "automatic" || policy.Version != binding.AutomationVersion || policy.ConfiguredBy != binding.UserID || policy.EnvironmentID != binding.EnvironmentID || policy.StackID != binding.StackID || domain.AuthorizeStackCapability(*record, "stacks.images.auto-update", binding.EnvironmentID, binding.StackID) != nil {
+		policy := record.ImageSchedule(binding.EnvironmentID, binding.StackID)
+		if policy == nil || !policy.Enabled || policy.Mode != "automatic" || policy.Version != binding.AutomationVersion || policy.ConfiguredBy != binding.UserID || domain.AuthorizeStackCapability(*record, "stacks.images.auto-update", binding.EnvironmentID, binding.StackID) != nil {
 			return domain.ErrDenied
 		}
 	}

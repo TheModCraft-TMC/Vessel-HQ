@@ -7,15 +7,15 @@ does not activate extensions or establish full Business Edition parity.
 | Request | Current source and evidence | Remaining acceptance |
 | --- | --- | --- |
 | Extension integration | Package schemas, host validation, separate machine settings grants, typed mTLS settings reads; standalone SDK beta.2 published with source archive/checksum | Public Go proxy/checksum resolution now verified; affected host race tests pass without replacements. Production identity/startup lifecycle remains separate |
-| External container synchronization | One shared Docker event stream per viewed environment; coalesced invalidation, bounded subscribers, stream cancellation, current authorization and session rechecks; HTTP-stream and revocation race tests | Authenticated remote Docker event receipt measured at 229 ms in the live disposable-engine test; remote-agent reconnect and event-driven browser coverage remain |
+| External container synchronization | One shared Docker event stream per viewed environment; coalesced invalidation, bounded subscribers, stream cancellation, current authorization and session rechecks; HTTP-stream and revocation race tests | Disposable Edge restart passed. Production event-driven browser acceptance remains |
 | Images/networks/volumes spacing | Existing shared layout verified at 390px and 1440px with production console and synthetic remote-engine responses; identical heading offsets and no page overflow | Authenticated production routes and populated data remain separate runtime coverage |
 | Source-available edition capabilities | Existing source-backed Git reference and file browsing now depends on source availability; manual entry and HEAD remain supported; explicit unadvertised refs preserved | Inventory and acceptance for capabilities absent from CE source; no blanket edition toggle or complete BE-parity claim |
 | Optional HA and Kubernetes | Explicit shared-storage active/standby gate before datastore initialization; current-source Linux arm64 pair passed same-host takeover after abrupt active exit | Cross-host coherent locking/mmap, storage fencing, host/node failure and ingress convergence on selected infrastructure |
-| Remote environments | Current-source Linux arm64 passed Docker and Swarm 29.10.1, Podman 5.8.1, Edge Agent 2.45.0 tunnel and Kubernetes 1.35.0 acceptance against disposable engines | Production transport/reconnect behavior and live Azure Container Instances |
+| Remote environments | Linux arm64 passed Docker and Swarm 29.10.1, Podman 5.8.1, Edge Agent 2.45.0 and Kubernetes 1.35.0 against disposable engines. ACI transport and lifecycle fixes passed loopback race tests | Production transport and live Azure Container Instances |
 | Settings and build management | Schema-aware save, write-only secrets, optimistic concurrency, runtime reads; existing complete-set builder ownership, progress receipts, sanitized events, cancellation cleanup and approval rechecks retained; 72 builder tests pass | Settings save/reset/conflict, secret redaction and role denial passed against a running API; extension builder execution and production activation remain separate |
 | Master webhook gateway | Optional private configuration, route-bound timestamped HMAC, local allowlisted fan-out, bounded concurrency, durable at-most-once reservation and outcome audit; replay/restart/concurrency/denial tests | Live allowlisted Swarm delivery, replay denial and persisted replay rejection after abrupt HA takeover passed; operator configuration and provider coverage remain; no queued retry guarantee |
 | Upstream changes | Seven reviewed Compose, Kubernetes, Docker-volume, Git and Helm backports adapted; focused package and race coverage | Live provider matrix; [application prerelease assets](https://github.com/TheModCraft-TMC/Vessel-HQ/releases/tag/v1.3.3-beta.1) published from source commit `beae78041` |
-| Activity log | Strict date/sort validation, exact filters, deterministic sorting, no-store and spreadsheet-safe CSV; package tests pass | Production UI/export check with real retained data |
+| Activity log | Real API-generated audit rows survived a server restart. CSV retained all filtered rows regardless of page and offset. The API denied restricted users | Production activity UI acceptance |
 
 ## Verification record — November 14, 2026
 
@@ -135,3 +135,35 @@ two-second polling. The old browser JWT returned 401 and the existing admin
 could sign in again. Both replicas and the test volume were removed. Selected
 cross-host storage coherence and fencing, cross-node failover and ingress
 convergence still require infrastructure acceptance.
+
+### Edge restart and extension slots — November 27, 2026
+
+A disposable official Edge Agent 2.45.0 connected to Docker 29.10.1.
+One authenticated browser-origin WebSocket received external container events,
+kept its connection and received scoped snapshots during the outage, then
+received external events again after the agent restarted. The proxy returned
+to service in 65.3 seconds. All fixture resources were removed. Production
+transport, Azure and cross-host HA still require their own environments.
+
+A stack action's restart counter now includes its declared slot ID. The
+regression test opens two slots under the same approval, verifies their
+mounts are counted separately, then checks repeated mounting of one slot
+still triggers the shared safety stop.
+
+### Activity retention and Azure proxy — November 27, 2026
+
+Four registry mutations on Linux arm64 at `8edfd7860` generated real audit
+records. A filtered JSON page matched after a container restart. CSV returned
+all four rows regardless of page size and offset, logged only method and path
+in the payload, and used `Cache-Control: no-store`. A restricted user received
+403 on both endpoints. The local receipt is
+`dist/remaining-issues-20261127/provider/activity-retention.json`.
+
+The ACI proxy refreshes Azure tokens before expiry and serializes that refresh
+independently of resource creation. The create existence check sends the Azure
+bearer and proceeds only after Azure returns 404. Upstream lifecycle responses
+keep their status and polling headers. A confirmed deletion or absence removes
+the local resource control. An accepted asynchronous deletion keeps it while
+Azure processes the request. Loopback race tests passed in the ACI proxy,
+proxy factory and endpoint proxy packages. Live acceptance remains blocked on
+an authorized nonproduction Azure subscription. [Azure Container Groups REST API](https://learn.microsoft.com/en-us/rest/api/container-instances/container-groups?view=rest-container-instances-2026-07-01)

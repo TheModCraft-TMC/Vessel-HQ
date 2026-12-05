@@ -10,6 +10,7 @@ import {
   Edit,
   Network,
   Database,
+  RefreshCw,
 } from 'lucide-react';
 
 import {
@@ -32,7 +33,7 @@ interface Props {
 
 export function DockerSidebar({ environmentId, environment }: Props) {
   const { docker } = useLayoutEnvironment();
-  const { Authorized } = useLayoutIdentity();
+  const { Authorized, isPureAdmin } = useLayoutIdentity();
   const { isEnvironmentAdmin, isSwarmManager, apiVersion } = docker;
 
   const areStacksVisible =
@@ -127,6 +128,16 @@ export function DockerSidebar({ environmentId, environment }: Props) {
         label="Images"
         data-cy="dockerSidebar-images"
       />
+
+      {isPureAdmin && (
+        <SidebarItem
+          to="/:endpointId/docker/image-updates"
+          params={{ endpointId: environmentId }}
+          icon={RefreshCw}
+          label="Image updates"
+          data-cy="dockerSidebar-imageUpdates"
+        />
+      )}
 
       <SidebarItem
         to="/:endpointId/docker/networks"
