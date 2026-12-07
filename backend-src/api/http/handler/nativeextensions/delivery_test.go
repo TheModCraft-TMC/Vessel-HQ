@@ -95,7 +95,7 @@ func TestDeliveryBrokerBindingAdminAndResponseRedaction(t *testing.T) {
 	// A configured monitor checks without mutating; switching to automatic needs
 	// a fresh policy version and current separately scoped grants.
 	payload.Operation = "stacks.images.configure"
-	payload.Automation = &domain.ImageAutomation{Enabled: true, Mode: "monitor-only", IntervalMinutes: 5}
+	payload.Automation = &automationInput{ImageAutomation: domain.ImageAutomation{Enabled: true, Mode: "monitor-only", IntervalMinutes: 5}}
 	policy = "manual"
 	require.Equal(t, 200, call(token, payload).Code)
 	require.Equal(t, 409, call(token, payload).Code, "stale policy edits cannot overwrite configuration")

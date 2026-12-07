@@ -492,3 +492,51 @@ rechecks current grants before deployment, serializes extension deployment reque
 and audits checks/requests/outcomes. Disabled or replaced packages turn jobs off.
 Background checks persist across server restarts, but no HA scheduling lease is
 provided. See the package README for label behavior and current limitations.
+
+### Image update notifications
+
+`automation` may also carry `notifyWebhookUrl`, a generic webhook for the
+schedule. Omitted or `null` keeps the stored target, `""` removes it. Only
+`http` and `https` URLs are accepted. The URL is a secret: Vessel stores it
+host-side, outside the schedule, and returns only `notifyConfigured: true|false`
+in the configure response, `stacks.images.read` and the registration list. It is
+never written to the Activity log or server logs (logs name the host at most),
+and extension backends cannot read it.
+
+When a scheduled check (monitor-only or automatic) finds a registry digest that
+a workload does not run, Vessel sends one `POST` per schedule, image reference
+(`repository:tag`) and new digest. The JSON body is:
+
+```json
+{
+  "event": "image.update.available",
+  "id": "stable id for this schedule, image and digest",
+  "environmentId": 1,
+  "environmentName": "production",
+  "stackId": 2,
+  "stack": "web",
+  "image": "docker.io/library/nginx:1.27",
+  "repository": "docker.io/library/nginx",
+  "newDigest": "sha256:…",
+  "workloadKey": "first affected workload",
+  "service": "app",
+  "runningDigest": "sha256:…",
+  "workloads": [{ "workloadKey": "…", "name": "app", "runningDigest": "sha256:…" }],
+  "mode": "monitor-only",
+  "detectedAt": "2026-12-08T10:00:00Z"
+}
+```
+
+The `X-Vessel-Event-Id` header repeats `id`, so receivers can recognise a retry.
+The last notified digest per schedule and image is persisted, so restarts do
+not resend it. A failed send (connection error, timeout, non-2xx or redirect)
+is retried by later runs, at most three attempts per digest. Each attempt adds
+an `extension.images.notification.sent` or `.failed` Activity log entry.
+
+Sends run from a small bounded queue, never inside a datastore transaction, with
+a 5 second timeout, no redirects and a capped, discarded response body. They
+always use a public-only transport: loopback, private, link-local (including
+`169.254.169.254`) and other special-purpose addresses are refused at connect
+time, whatever the SSRF allowlist mode, and HTTP proxies are not used. Scheduled
+registry lookups are spaced to one per registry host every 250 ms across all
+schedules; disabled schedules make no registry calls.
