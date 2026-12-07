@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, type PropsWithChildren } from 'react';
+import { useMemo, useState, type PropsWithChildren } from 'react';
 import { createColumnHelper } from '@tanstack/react-table';
 import { useQuery } from '@tanstack/react-query';
 import { List, Loader2, RefreshCw } from 'lucide-react';
@@ -11,6 +11,7 @@ import { dockerImageUpdateStatus } from '@api/sdk.gen';
 import { useIsPureAdmin } from '@/core/session/useUser';
 import { StackType } from '@/domains/stacks';
 import { truncate } from '@/shared/formatters';
+import { Button } from '@/ui/components/buttons';
 import { Datatable } from '@/ui/components/data-table';
 import { createPersistedStore } from '@/ui/components/data-table/types';
 import { useTableState } from '@/ui/components/data-table/useTableState';
@@ -21,7 +22,11 @@ import { Widget, WidgetBody } from '@/ui/components/layout/Widget';
 import { PageHeader } from '@/ui/layouts/view-layout';
 
 import { useImages } from '../../queries/useImages';
-import { useImagesUsage, type ImageUsage } from '../../queries/useImagesUsage';
+import {
+  imageUsageKey,
+  useImagesUsage,
+  type ImageUsage,
+} from '../../queries/useImagesUsage';
 
 type UsageState =
   | { status: 'loading' }
@@ -33,7 +38,6 @@ type ImageRow = {
   environmentId: number;
   tag?: string;
   nodeName?: string;
-  used: boolean;
   usage: UsageState;
 };
 
@@ -44,6 +48,9 @@ const workloadLabels: Record<Workload['type'], string> = {
   stack: 'Stack',
   service: 'Service',
 };
+
+/** Workloads shown before the "+N more" toggle. */
+const visibleWorkloadLimit = 3;
 
 const tableKey = 'docker-image-updates';
 const settings = createPersistedStore(tableKey, 'tag');
@@ -60,24 +67,23 @@ const columns = [
   column.accessor('id', {
     header: 'Image ID',
     cell: ({ row: { original: image } }) => (
-      <div className="flex flex-wrap items-center gap-2">
-        <Link
-          to="/:endpointId/docker/images/:id"
-          params={{
-            endpointId: image.environmentId,
-            id: image.id,
-            nodeName: image.nodeName,
-          }}
-          title={image.id}
-        >
-          {truncate(image.id, 24)}
-        </Link>
-      </div>
+      <Link
+        to="/:endpointId/docker/images/:id"
+        params={{
+          endpointId: image.environmentId,
+          id: image.id,
+          nodeName: image.nodeName,
+        }}
+        title={image.id}
+      >
+        {truncate(image.id, 24)}
+      </Link>
     ),
   }),
-  column.display({
+  column.accessor(usageSearchText, {
     id: 'usedBy',
     header: 'Used by',
+    enableSorting: false,
     cell: ({ row: { original } }) => <UsedBy image={original} />,
   }),
   column.display({
@@ -128,18 +134,17 @@ export function ImageUpdatesView({
 }
 
 function ImageInventory({ environmentId }: { environmentId: number }) {
-  const images = useImages(environmentId, true);
+  const images = useImages(environmentId);
   const usage = useImagesUsage(environmentId);
   const tableState = useTableState(settings, tableKey);
   const rows = useMemo(
     () =>
-      (images.data ?? []).flatMap(({ id, tags, nodeName, used }) => {
+      (images.data ?? []).flatMap(({ id, tags, nodeName }) => {
         const image = {
           id,
           nodeName,
-          used,
           environmentId,
-          usage: usageState(usage.data, usage.isError, id),
+          usage: usageState(usage.data, usage.isError, id, nodeName),
         };
         const repoTags = (tags ?? []).filter((tag) => !tag.endsWith(':<none>'));
         return repoTags.length
@@ -175,48 +180,84 @@ function ImageInventory({ environmentId }: { environmentId: number }) {
 function usageState(
   usage: Map<string, ImageUsage> | undefined,
   isError: boolean,
-  imageId: string
+  imageId: string,
+  nodeName?: string
 ): UsageState {
   if (usage) {
-    return { status: 'loaded', usage: usage.get(imageId) };
+    return {
+      status: 'loaded',
+      usage: usage.get(imageUsageKey(imageId, nodeName)),
+    };
   }
   return isError ? { status: 'error' } : { status: 'loading' };
 }
 
+function usageSearchText({ usage }: ImageRow) {
+  if (usage.status !== 'loaded') {
+    return '';
+  }
+  if (!usage.usage) {
+    return 'Unused';
+  }
+  return usage.usage.workloads
+    .flatMap(({ name, services = [] }) => [name, ...services])
+    .join(' ');
+}
+
 function UsedBy({ image }: { image: ImageRow }) {
+  const [expanded, setExpanded] = useState(false);
   const { usage } = image;
   if (usage.status === 'loading') {
     return <span className="text-muted">Loading…</span>;
   }
   if (usage.status === 'error') {
-    return image.used ? (
-      <span className="text-muted">Usage unavailable</span>
-    ) : (
-      <UnusedBadge />
-    );
+    return <span className="text-muted">Usage unavailable</span>;
   }
   if (!usage.usage) {
     return <UnusedBadge />;
   }
 
   const { workloads, hiddenCount } = usage.usage;
+  const shown = expanded ? workloads : workloads.slice(0, visibleWorkloadLimit);
+  const more = workloads.length - visibleWorkloadLimit;
   return (
-    <ul className="m-0 flex list-none flex-col gap-1 p-0">
-      {workloads.map((workload) => (
+    <ul className="m-0 flex list-none flex-col gap-1 p-0 whitespace-normal">
+      {shown.map((workload) => (
         <li
           key={`${workload.type}:${workload.id ?? workload.name}`}
-          className="flex flex-wrap items-center gap-2"
+          className="flex items-start gap-2"
         >
-          <Badge type="muted">{workloadLabels[workload.type]}</Badge>
-          <WorkloadLink
-            workload={workload}
-            environmentId={image.environmentId}
-          />
-          {!!workload.services?.length && (
-            <span className="text-muted">({workload.services.join(', ')})</span>
-          )}
+          <Badge type="muted" className="shrink-0">
+            {workloadLabels[workload.type]}
+          </Badge>
+          <span className="min-w-0">
+            <WorkloadLink
+              workload={workload}
+              environmentId={image.environmentId}
+            />
+            {!!workload.services?.length && (
+              <span className="text-muted">
+                {' '}
+                ({workload.services.join(', ')})
+              </span>
+            )}
+          </span>
         </li>
       ))}
+      {more > 0 && (
+        <li>
+          <Button
+            color="link"
+            size="xsmall"
+            className="!ml-0 !p-0"
+            aria-expanded={expanded}
+            data-cy={`image-usage-toggle-${image.id}`}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? 'Show less' : `+${more} more`}
+          </Button>
+        </li>
+      )}
       {hiddenCount > 0 && (
         <li>
           <Badge type="muted">
@@ -242,7 +283,11 @@ function WorkloadLink({
       return (
         <Link
           to="/:endpointId/docker/containers/:id"
-          params={{ endpointId: environmentId, id: workload.id }}
+          params={{
+            endpointId: environmentId,
+            id: workload.id,
+            nodeName: workload.nodeName,
+          }}
           title={name}
           data-cy={dataCy}
         >
@@ -261,7 +306,6 @@ function WorkloadLink({
         </Link>
       );
     case 'stack':
-    default:
       return (
         <Link
           to="/:endpointId/docker/stacks/:name"
@@ -271,8 +315,10 @@ function WorkloadLink({
                   endpointId: environmentId,
                   name,
                   id: workload.stackId,
-                  type: StackType.DockerCompose,
-                  regular: 'true',
+                  type: workload.stackType,
+                  regular: true,
+                  orphaned: false,
+                  orphanedRunning: false,
                 }
               : {
                   endpointId: environmentId,
