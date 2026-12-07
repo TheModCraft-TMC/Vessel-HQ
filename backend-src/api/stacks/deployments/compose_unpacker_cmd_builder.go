@@ -2,6 +2,7 @@ package deployments
 
 import (
 	"fmt"
+	"strings"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -355,7 +356,8 @@ type unpackerInput struct {
 func buildUnpackerInput(env []portainer.Pair) ([]byte, error) {
 	entries := make([]string, 0, len(env))
 	for _, pair := range env {
-		if pair.Name == "" {
+		// The unpacker rejects entries without a name, like Compose would
+		if strings.TrimSpace(pair.Name) == "" {
 			continue
 		}
 

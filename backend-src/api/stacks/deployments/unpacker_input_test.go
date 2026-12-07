@@ -22,6 +22,7 @@ func TestBuildUnpackerCmdKeepsEnvValuesOffTheCommandLine(t *testing.T) {
 		{Name: "DB_PASSWORD", Value: testSecretValue},
 		{Name: "MULTILINE", Value: "line1\nline2"},
 		{Name: "", Value: "ignored"},
+		{Name: "  ", Value: "ignored"},
 	}
 
 	for _, operation := range []StackRemoteOperation{OperationDeploy, OperationComposeStart, OperationSwarmDeploy, OperationSwarmStart} {
