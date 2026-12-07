@@ -120,6 +120,7 @@ type Server struct {
 	SourceScheduler             *scheduling.SourceScheduler
 	ShutdownTrigger             context.CancelFunc
 	StackDeployer               deployments.StackDeployer
+	UpdateHistory               *updatehistory.Recorder
 	UpgradeService              upgrade.Service
 	AdminCreationDone           chan struct{}
 	PendingActionsService       *pendingactions.PendingActionsService
@@ -373,11 +374,11 @@ func (server *Server) Start(ctx context.Context) error {
 	stackHandler.SwarmStackManager = server.SwarmStackManager
 	stackHandler.ComposeStackManager = server.ComposeStackManager
 	stackHandler.StackDeployer = server.StackDeployer
-	stackHandler.UpdateHistory = updatehistory.NewRecorder(server.DataStore, updatehistory.NewDockerInspector(server.DockerClientFactory))
+	stackHandler.UpdateHistory = server.UpdateHistory
 	nativeExtensionsHandler.Redeploy = stackHandler.RedeployFromExtension
 	nativeExtensionsHandler.DeliveryRead = func(ctx context.Context, env, stack int, checkImages bool) (extensiondelivery.Snapshot, error) {
 		if checkImages {
-			return extensiondelivery.ReadImages(ctx, server.DataStore, server.DockerClientFactory, env, stack)
+			return extensiondelivery.ReadImages(ctx, server.DataStore, server.DockerClientFactory, server.UpdateHistory, env, stack)
 		}
 		return extensiondelivery.Read(ctx, server.DataStore, env, stack)
 	}

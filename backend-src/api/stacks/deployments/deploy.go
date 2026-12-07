@@ -318,11 +318,7 @@ func redeployWhenChangedSecondStage(
 	}
 
 	// GitOps and webhook deployments always pull images
-	var inspector updatehistory.Inspector
-	if deployer != nil {
-		inspector = updatehistory.NewDockerInspector(deployer.GetDockerClientFactory())
-	}
-	run := updatehistory.NewRecorder(datastore, inspector).Begin(ctx, endpoint, stack, trigger, updatehistory.System, true)
+	run := updatehistory.FromContext(ctx).Begin(ctx, endpoint, stack, updatehistory.Options{Trigger: trigger, Actor: updatehistory.System, Repull: true})
 
 	deployErr := redeployStack(stack)
 	run.Finish(ctx, deployErr)

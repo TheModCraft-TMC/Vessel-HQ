@@ -17160,6 +17160,11 @@ components:
           description: ActorUserID is the user who started the update, 0 for the system
           example: 1
           type: integer
+        attemptedImage:
+          description: AttemptedImage is the reference a failed update tried to deploy,
+            when it differs from Image
+          example: nginx:1.28
+          type: string
         deployedDigest:
           example: sha256:9a1b...
           type: string
@@ -17188,6 +17193,7 @@ components:
             - success
             - failed
             - observed
+            - unknown
           example: success
         previousDigest:
           example: sha256:4f2c...
@@ -17242,12 +17248,14 @@ components:
         - success
         - failed
         - observed
+        - unknown
       type: string
       x-enum-varnames:
         - ImageUpdateOutcomePending
         - ImageUpdateOutcomeSuccess
         - ImageUpdateOutcomeFailed
         - ImageUpdateOutcomeObserved
+        - ImageUpdateOutcomeUnknown
     portainer.ImageUpdateTrigger:
       enum:
         - manual

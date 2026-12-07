@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +26,29 @@ func (f failingComposeDeployer) DeployComposeStack(context.Context, *portainer.S
 	return f.deployErr
 }
 
+type countingDeployer struct {
+	noopDeployer
+	calls *atomic.Int32
+}
+
+func (c countingDeployer) DeployComposeStack(context.Context, *portainer.Stack, *portainer.Endpoint, []portainer.Registry, bool, bool, bool) error {
+	c.calls.Add(1)
+	return nil
+}
+
+// staticInspector reports the same running workloads every time.
+type staticInspector []updatehistory.Workload
+
+func (s staticInspector) Workloads(context.Context, *portainer.Endpoint, *portainer.Stack) ([]updatehistory.Workload, error) {
+	return s, nil
+}
+
+func withHistory(t *testing.T, store dataservices.DataStore, inspector updatehistory.Inspector) context.Context {
+	t.Helper()
+
+	return updatehistory.WithRecorder(t.Context(), updatehistory.NewRecorder(t.Context(), store, inspector))
+}
+
 func stackHistory(t require.TestingT, store dataservices.DataStore, stackID portainer.StackID) []portainer.ImageUpdateHistoryEntry {
 	entries, err := store.ImageUpdateHistory().ReadByStack(stackID)
 	require.NoError(t, err)
@@ -37,7 +61,7 @@ func TestGitOpsUpdateRecordsHistory(t *testing.T) {
 
 	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 21)
 
-	err := RedeployWhenChanged(t.Context(), stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil)
+	err := RedeployWhenChanged(withHistory(t, store, nil), stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil)
 	require.NoError(t, err)
 
 	entries := stackHistory(t, store, stackID)
@@ -64,7 +88,7 @@ func TestGitOpsFailedDeployIsRecordedAsFailed(t *testing.T) {
 	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 22)
 
 	deployer := failingComposeDeployer{deployErr: errors.New("pull access denied")}
-	err := RedeployWhenChanged(t.Context(), stackID, deployer, store, testhelpers.NewGitService(nil, "newHash"), nil)
+	err := RedeployWhenChanged(withHistory(t, store, nil), stackID, deployer, store, testhelpers.NewGitService(nil, "newHash"), nil)
 	require.NoError(t, err)
 
 	entries := stackHistory(t, store, stackID)
@@ -78,7 +102,7 @@ func TestWebhookUpdateRecordsHistory(t *testing.T) {
 
 	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 23)
 
-	err := RedeployWhenChangedFromWebhook(t.Context(), stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil)
+	err := RedeployWhenChangedFromWebhook(withHistory(t, store, nil), stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil)
 	require.NoError(t, err)
 
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -96,7 +120,35 @@ func TestGitOpsWithoutChangesRecordsNothing(t *testing.T) {
 	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 24)
 
 	// The same commit as the artifact: nothing to deploy
-	err := RedeployWhenChanged(t.Context(), stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, ""), nil)
+	err := RedeployWhenChanged(withHistory(t, store, nil), stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, ""), nil)
 	require.NoError(t, err)
 	require.Empty(t, stackHistory(t, store, stackID))
+}
+
+func TestForcedGitOpsRepullWithoutNewImageRecordsNothing(t *testing.T) {
+	t.Parallel()
+
+	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 25)
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		stack.AutoUpdate = &portainer.AutoUpdateSettings{ForceUpdate: true, ForcePullImage: true}
+
+		return tx.Stack().Update(stackID, stack)
+	}))
+
+	running := staticInspector{{Key: "1/web/nginx", Name: "nginx", Kind: updatehistory.KindComposeService, Image: "nginx:latest", Digest: "sha256:aaaa", Converged: true}}
+	ctx := withHistory(t, store, running)
+	deployer := countingDeployer{calls: &atomic.Int32{}}
+	for range 2 {
+		require.NoError(t, RedeployWhenChanged(ctx, stackID, deployer, store, testhelpers.NewGitService(nil, ""), nil))
+	}
+	require.Equal(t, int32(2), deployer.calls.Load(), "both polls redeployed")
+
+	require.Empty(t, stackHistory(t, store, stackID))
+	logs, err := store.ActivityLog().ReadAll()
+	require.NoError(t, err)
+	require.Empty(t, logs)
 }

@@ -30,7 +30,7 @@ func (handler *Handler) recordedDeployment(r *http.Request, stack *portainer.Sta
 		})
 	}
 
-	return handler.UpdateHistory.Deployment(config, endpoint, stack, trigger, actor, repull)
+	return handler.UpdateHistory.Deployment(config, endpoint, stack, updatehistory.Options{Trigger: trigger, Actor: actor, Repull: repull})
 }
 
 // updateTrigger tells user, extension and scheduled extension deployments apart.

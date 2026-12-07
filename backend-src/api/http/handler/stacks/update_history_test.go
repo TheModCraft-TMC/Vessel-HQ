@@ -41,7 +41,7 @@ func runRecordedStackUpdate(t *testing.T, stackID portainer.StackID, failing boo
 		StackFileContent:       "services:\n  web:\n    image: nginx:latest",
 		RepullImageAndRedeploy: true,
 	})
-	setup.handler.UpdateHistory = updatehistory.NewRecorder(setup.store, nil)
+	setup.handler.UpdateHistory = updatehistory.NewRecorder(t.Context(), setup.store, nil)
 	if failing {
 		setup.handler.StackDeployer = failingStackDeployer{testhelpers.NewTestStackDeployer()}
 	}
@@ -184,12 +184,12 @@ func TestImageCheckRecordsChangesVesselDidNotStart(t *testing.T) {
 			w.Header().Set("API-Version", "1.44")
 			_, _ = w.Write([]byte("OK"))
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			// Updates are disabled for the workload, so no registry is contacted
-			_, _ = w.Write([]byte(`[{"Id":"c1","State":"running","Labels":{"com.docker.compose.project":"demo","com.docker.compose.service":"web","io.vesselhq.updates.enabled":"false"}}]`))
+			_, _ = w.Write([]byte(`[{"Id":"c1","Image":"127.0.0.1:1/nginx:1.27","State":"running","Labels":{"com.docker.compose.project":"demo","com.docker.compose.service":"web"}}]`))
 		case strings.HasSuffix(r.URL.Path, "/containers/c1/json"):
-			_, _ = w.Write([]byte(`{"Id":"c1","Image":"sha256:img","Config":{"Image":"nginx:1.27"}}`))
+			// The registry is unreachable: the check reports an error but still reads the running digest
+			_, _ = w.Write([]byte(`{"Id":"c1","Image":"sha256:img","Config":{"Image":"127.0.0.1:1/nginx:1.27"}}`))
 		case strings.HasSuffix(r.URL.Path, "/images/sha256:img/json"):
-			_, _ = w.Write([]byte(`{"Id":"sha256:img","RepoDigests":["nginx@` + running + `"]}`))
+			_, _ = w.Write([]byte(`{"Id":"sha256:img","RepoDigests":["127.0.0.1:1/nginx@` + running + `"]}`))
 		default:
 			t.Errorf("unexpected Docker request: %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -203,13 +203,14 @@ func TestImageCheckRecordsChangesVesselDidNotStart(t *testing.T) {
 	require.NoError(t, store.Stack().Create(stack))
 	key := updatehistory.StackWorkloadKey(endpoint.ID, "demo", "web")
 	require.NoError(t, store.ImageUpdateHistory().Create(&portainer.ImageUpdateHistoryEntry{
-		WorkloadKey: key, StackID: 1, StackName: "demo", Workload: "web", DeployedDigest: deployed,
+		WorkloadKey: key, EnvironmentID: endpoint.ID, StackID: 1, StackName: "demo", Workload: "web", DeployedDigest: deployed,
 		Trigger: portainer.ImageUpdateTriggerManual, Outcome: portainer.ImageUpdateOutcomeSuccess, StartedAt: time.Now().Add(-time.Hour).Unix(),
 	}))
 
 	handler := NewHandler(testhelpers.NewTestRequestBouncer(), nil)
 	handler.DataStore = store
 	handler.DockerClientFactory = dockerclient.NewClientFactory(nil, nil)
+	handler.UpdateHistory = updatehistory.NewRecorder(t.Context(), store, nil)
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, mockCreateStackRequestWithSecurityContext(http.MethodGet, "/stacks/1/images_status", nil))
@@ -222,7 +223,15 @@ func TestImageCheckRecordsChangesVesselDidNotStart(t *testing.T) {
 	require.Equal(t, portainer.ImageUpdateOutcomeObserved, entries[0].Outcome)
 	require.Equal(t, deployed, entries[0].PreviousDigest)
 	require.Equal(t, running, entries[0].DeployedDigest)
-	require.Equal(t, "nginx:1.27", entries[0].Image)
+	require.Equal(t, "127.0.0.1:1/nginx:1.27", entries[0].Image)
+
+	// Checking again records nothing new
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, mockCreateStackRequestWithSecurityContext(http.MethodGet, "/stacks/1/images_status", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	entries, err = store.ImageUpdateHistory().ReadByWorkload(key)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
 }
 
 type denyEnvironmentBouncer struct {

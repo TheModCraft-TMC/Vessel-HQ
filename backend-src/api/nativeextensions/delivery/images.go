@@ -26,7 +26,7 @@ func UpdatePolicy(labels map[string]string) string {
 	}
 	return "manual"
 }
-func ReadImages(ctx context.Context, store dataservices.DataStore, factory *dockerclient.ClientFactory, environmentID, stackID int) (Snapshot, error) {
+func ReadImages(ctx context.Context, store dataservices.DataStore, factory *dockerclient.ClientFactory, history *updatehistory.Recorder, environmentID, stackID int) (Snapshot, error) {
 	result, err := Read(ctx, store, environmentID, stackID)
 	if err != nil {
 		return result, err
@@ -42,15 +42,16 @@ func ReadImages(ctx context.Context, store dataservices.DataStore, factory *dock
 	if err != nil {
 		return result, err
 	}
-	workloads, err := ReadWorkloadImages(ctx, store, factory, endpoint, stack)
+	workloads, err := ReadWorkloadImages(ctx, store, factory, history, endpoint, stack)
 	if workloads != nil {
 		result.Images = workloads
 	}
 	return result, err
 }
 
-// ReadWorkloadImages checks the current workloads of an already authorized stack.
-func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, factory *dockerclient.ClientFactory, endpoint *portainer.Endpoint, stack *portainer.Stack) ([]Image, error) {
+// ReadWorkloadImages checks the current workloads of an already authorized stack
+// and records digest changes Vessel did not start in history, if given.
+func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, factory *dockerclient.ClientFactory, history *updatehistory.Recorder, endpoint *portainer.Endpoint, stack *portainer.Stack) ([]Image, error) {
 	if factory == nil {
 		return nil, errors.New("Docker adapter unavailable")
 	}
@@ -101,6 +102,7 @@ func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, facto
 	if len(workloads) > 100 {
 		return nil, errors.New("image checks support at most 100 stack workloads")
 	}
+	checkedAt := time.Now()
 	checker := images.NewClientWithRegistry(images.NewRegistryClient(store), factory)
 	var wg sync.WaitGroup
 	semaphore := make(chan struct{}, 4)
@@ -140,8 +142,47 @@ func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, facto
 		return nil, err
 	}
 	// Record digest changes Vessel did not start; a failure must not fail the check
-	if err := updatehistory.ObserveStack(ctx, store, updatehistory.NewDockerInspector(factory), endpoint, stack); err != nil {
+	if _, err := history.Observe(stack, observations(endpoint, stack, workloads), checkedAt); err != nil {
 		log.Debug().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to record observed image changes")
 	}
 	return workloads, nil
+}
+
+// observations turns the checked workloads into one entry per stack service:
+// Compose replicas only count when they agree on the digest they run.
+func observations(endpoint *portainer.Endpoint, stack *portainer.Stack, workloads []Image) []updatehistory.Workload {
+	prefix := updatehistory.StackWorkloadKey(endpoint.ID, stack.Name, "")
+	kind := updatehistory.KindComposeService
+	if stack.Type == portainer.DockerSwarmStack {
+		kind = updatehistory.KindSwarmService
+	}
+
+	byKey := map[string]*updatehistory.Workload{}
+	var order []string
+	for _, image := range workloads {
+		if !strings.HasPrefix(image.WorkloadKey, prefix) {
+			continue
+		}
+
+		w, ok := byKey[image.WorkloadKey]
+		if !ok {
+			w = &updatehistory.Workload{Key: image.WorkloadKey, Name: strings.TrimPrefix(image.WorkloadKey, prefix), Kind: kind, Image: updatehistory.DisplayReference(image.Reference), Digest: image.RunningDigest, Converged: true}
+			byKey[image.WorkloadKey] = w
+			order = append(order, image.WorkloadKey)
+		}
+
+		if image.RunningDigest != w.Digest {
+			w.Digest = ""
+		}
+		if image.Status == string(images.Preparing) {
+			w.Converged = false
+		}
+	}
+
+	result := make([]updatehistory.Workload, 0, len(order))
+	for _, key := range order {
+		result = append(result, *byKey[key])
+	}
+
+	return result
 }

@@ -156,7 +156,7 @@ func composeWorkloads(ctx context.Context, cli dockerAPI, stack *portainer.Stack
 
 			ref := inspect.Container.Config.Image
 			if w.Image == "" {
-				w.Image = displayReference(ref)
+				w.Image = DisplayReference(ref)
 			}
 
 			imageID := inspect.Container.Image
@@ -243,7 +243,7 @@ func swarmWorkload(service swarm.Service, tasks []swarm.Task, resolve func(swarm
 		specImage = service.Spec.TaskTemplate.ContainerSpec.Image
 	}
 
-	w := Workload{Name: service.Spec.Name, Kind: KindSwarmService, Image: displayReference(specImage), Converged: true, Version: service.Version.Index}
+	w := Workload{Name: service.Spec.Name, Kind: KindSwarmService, Image: DisplayReference(specImage), Converged: true, Version: service.Version.Index}
 
 	if status := service.UpdateStatus; status != nil {
 		switch status.State {
@@ -299,8 +299,8 @@ func scaledToZero(service swarm.Service) bool {
 	return replicated != nil && replicated.Replicas != nil && *replicated.Replicas == 0
 }
 
-// displayReference returns the familiar reference without digest, e.g. nginx:1.27.
-func displayReference(ref string) string {
+// DisplayReference returns the familiar reference without digest, e.g. nginx:1.27.
+func DisplayReference(ref string) string {
 	named, err := reference.ParseNormalizedNamed(ref)
 	if err != nil {
 		return ref

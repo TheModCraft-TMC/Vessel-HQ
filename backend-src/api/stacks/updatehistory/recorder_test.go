@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/datastore"
+	"github.com/portainer/portainer/api/filesystem"
 
 	"github.com/stretchr/testify/require"
 )
@@ -38,11 +40,19 @@ func (s *sequenceInspector) Workloads(context.Context, *portainer.Endpoint, *por
 	return s.results[i], err
 }
 
-type fakeDeployment struct{ err error }
+func (s *sequenceInspector) set(results ...[]Workload) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-func (f fakeDeployment) Deploy(context.Context) error   { return f.err }
-func (f fakeDeployment) Undeploy(context.Context) error { return nil }
-func (f fakeDeployment) GetResponse() string            { return "" }
+	s.results = results
+	s.calls = 0
+}
+
+type deployFunc func() error
+
+func (f deployFunc) Deploy(context.Context) error   { return f() }
+func (f deployFunc) Undeploy(context.Context) error { return nil }
+func (f deployFunc) GetResponse() string            { return "" }
 
 const (
 	digestA = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -54,21 +64,24 @@ var (
 	composeStack = &portainer.Stack{ID: 7, Name: "web", EndpointID: 1, Type: portainer.DockerComposeStack}
 	swarmStack   = &portainer.Stack{ID: 8, Name: "edge", EndpointID: 1, Type: portainer.DockerSwarmStack}
 	admin        = Actor{UserID: 1, Name: "admin"}
+
+	manualRepull = Options{Trigger: portainer.ImageUpdateTriggerManual, Actor: admin, Repull: true}
+	gitOps       = Options{Trigger: portainer.ImageUpdateTriggerGitOps, Actor: System, Repull: true}
 )
 
 func composeWorkload(name, digest string) Workload {
 	return Workload{Key: StackWorkloadKey(1, "web", name), Name: name, Kind: KindComposeService, Image: "nginx:latest", Digest: digest, Converged: true}
 }
 
-func swarmService(name, digest string, converged bool) Workload {
-	return Workload{Key: StackWorkloadKey(1, "edge", name), Name: name, Kind: KindSwarmService, Image: "nginx:latest", Digest: digest, Converged: converged}
+func swarmService(name, digest string, converged bool, version uint64) Workload {
+	return Workload{Key: StackWorkloadKey(1, "edge", name), Name: name, Kind: KindSwarmService, Image: "nginx:latest", Digest: digest, Converged: converged, Version: version}
 }
 
 func newTestRecorder(t *testing.T, inspector Inspector) (*Recorder, dataservices.DataStore) {
 	t.Helper()
 
 	_, store := datastore.MustNewTestStore(t, false, false)
-	recorder := NewRecorder(store, inspector)
+	recorder := NewRecorder(t.Context(), store, inspector)
 	recorder.convergeInterval = 5 * time.Millisecond
 	recorder.convergeTimeout = time.Second
 
@@ -103,7 +116,7 @@ func TestManualRepullRecordsPreviousAndDeployedDigests(t *testing.T) {
 	deployment := recorder.Deployment(deployFunc(func() error {
 		pendingDuringDeploy = history(t, store, composeStack.ID)
 		return nil
-	}), testEndpoint, composeStack, portainer.ImageUpdateTriggerManual, admin, true)
+	}), testEndpoint, composeStack, manualRepull)
 	require.NoError(t, deployment.Deploy(t.Context()))
 
 	require.Len(t, pendingDuringDeploy, 1)
@@ -134,27 +147,38 @@ func TestManualRepullRecordsPreviousAndDeployedDigests(t *testing.T) {
 	require.Contains(t, string(payload), digestB)
 }
 
-type deployFunc func() error
-
-func (f deployFunc) Deploy(context.Context) error   { return f() }
-func (f deployFunc) Undeploy(context.Context) error { return nil }
-func (f deployFunc) GetResponse() string            { return "" }
-
-func TestRepullWithoutNewImageIsKept(t *testing.T) {
+func TestManualRepullWithoutNewImageIsKept(t *testing.T) {
 	t.Parallel()
 
-	inspector := &sequenceInspector{results: [][]Workload{{composeWorkload("nginx", digestA)}}}
-	recorder, store := newTestRecorder(t, inspector)
+	for _, trigger := range []portainer.ImageUpdateTrigger{portainer.ImageUpdateTriggerManual, portainer.ImageUpdateTriggerExtension} {
+		inspector := &sequenceInspector{results: [][]Workload{{composeWorkload("nginx", digestA)}}}
+		recorder, store := newTestRecorder(t, inspector)
 
-	run := recorder.Begin(t.Context(), testEndpoint, composeStack, portainer.ImageUpdateTriggerSchedule, admin, true)
-	run.Finish(t.Context(), nil)
+		run := recorder.Begin(t.Context(), testEndpoint, composeStack, Options{Trigger: trigger, Actor: admin, Repull: true})
+		run.Finish(t.Context(), nil)
 
-	entries := history(t, store, composeStack.ID)
-	require.Len(t, entries, 1)
-	require.Equal(t, portainer.ImageUpdateTriggerSchedule, entries[0].Trigger)
-	require.Equal(t, digestA, entries[0].PreviousDigest)
-	require.Equal(t, digestA, entries[0].DeployedDigest)
-	require.Equal(t, portainer.ImageUpdateOutcomeSuccess, entries[0].Outcome)
+		entries := history(t, store, composeStack.ID)
+		require.Len(t, entries, 1, trigger)
+		require.Equal(t, digestA, entries[0].DeployedDigest)
+		require.Equal(t, portainer.ImageUpdateOutcomeSuccess, entries[0].Outcome)
+	}
+}
+
+func TestPeriodicRunsWithoutNewImageAreNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	for _, trigger := range []portainer.ImageUpdateTrigger{portainer.ImageUpdateTriggerGitOps, portainer.ImageUpdateTriggerWebhook, portainer.ImageUpdateTriggerSchedule} {
+		inspector := &sequenceInspector{results: [][]Workload{{composeWorkload("nginx", digestA), composeWorkload("db", digestB)}}}
+		recorder, store := newTestRecorder(t, inspector)
+
+		for range 25 {
+			run := recorder.Begin(t.Context(), testEndpoint, composeStack, Options{Trigger: trigger, Actor: System, Repull: true})
+			run.Finish(t.Context(), nil)
+		}
+
+		require.Empty(t, history(t, store, composeStack.ID), trigger)
+		require.Empty(t, activity(t, store), trigger)
+	}
 }
 
 func TestRedeployWithoutImageChangeIsNotAnImageUpdate(t *testing.T) {
@@ -163,27 +187,40 @@ func TestRedeployWithoutImageChangeIsNotAnImageUpdate(t *testing.T) {
 	inspector := &sequenceInspector{results: [][]Workload{{composeWorkload("nginx", digestA)}}}
 	recorder, store := newTestRecorder(t, inspector)
 
-	run := recorder.Begin(t.Context(), testEndpoint, composeStack, portainer.ImageUpdateTriggerManual, admin, false)
+	run := recorder.Begin(t.Context(), testEndpoint, composeStack, Options{Trigger: portainer.ImageUpdateTriggerManual, Actor: admin})
+	run.Finish(t.Context(), nil)
+
+	// Digests unknown both times and the same reference: nothing changed either
+	inspector.set([]Workload{composeWorkload("nginx", "")})
+	run = recorder.Begin(t.Context(), testEndpoint, composeStack, Options{Trigger: portainer.ImageUpdateTriggerManual, Actor: admin})
 	run.Finish(t.Context(), nil)
 
 	require.Empty(t, history(t, store, composeStack.ID))
 	require.Empty(t, activity(t, store))
 }
 
-func TestFailedDeployIsRecordedAsFailed(t *testing.T) {
+func TestFailedDeployIsRecordedAsFailedWithTheAttemptedImage(t *testing.T) {
 	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(dir, "docker-compose.yml"), []byte("services:\n  nginx:\n    image: nginx:does-not-exist\n"), 0o600))
+	stack := *composeStack
+	stack.ProjectPath = dir
+	stack.EntryPoint = "docker-compose.yml"
 
 	inspector := &sequenceInspector{results: [][]Workload{{composeWorkload("nginx", digestA)}}}
 	recorder, store := newTestRecorder(t, inspector)
 
 	deployErr := errors.New("registry password=hunter2 rejected")
-	deployment := recorder.Deployment(fakeDeployment{err: deployErr}, testEndpoint, composeStack, portainer.ImageUpdateTriggerManual, admin, false)
+	deployment := recorder.Deployment(deployFunc(func() error { return deployErr }), testEndpoint, &stack, Options{Trigger: portainer.ImageUpdateTriggerManual, Actor: admin})
 	require.ErrorIs(t, deployment.Deploy(t.Context()), deployErr)
 
 	entries := history(t, store, composeStack.ID)
 	require.Len(t, entries, 1)
 	require.Equal(t, portainer.ImageUpdateOutcomeFailed, entries[0].Outcome)
 	require.Equal(t, digestA, entries[0].DeployedDigest, "the digest still running after the failure")
+	require.Equal(t, "nginx:latest", entries[0].Image)
+	require.Equal(t, "nginx:does-not-exist", entries[0].AttemptedImage)
 	require.NotContains(t, entries[0].Message, "hunter2")
 
 	logs := activity(t, store)
@@ -197,7 +234,7 @@ func TestFailedDeployWithoutWorkloadsRecordsTheStack(t *testing.T) {
 
 	recorder, store := newTestRecorder(t, nil)
 
-	run := recorder.Begin(t.Context(), testEndpoint, composeStack, portainer.ImageUpdateTriggerWebhook, System, true)
+	run := recorder.Begin(t.Context(), testEndpoint, composeStack, Options{Trigger: portainer.ImageUpdateTriggerWebhook, Actor: System, Repull: true})
 	run.Finish(t.Context(), errors.New("boom"))
 
 	entries := history(t, store, composeStack.ID)
@@ -205,6 +242,24 @@ func TestFailedDeployWithoutWorkloadsRecordsTheStack(t *testing.T) {
 	require.Equal(t, KindStack, entries[0].WorkloadKind)
 	require.Equal(t, portainer.ImageUpdateOutcomeFailed, entries[0].Outcome)
 	require.Equal(t, SystemActor, entries[0].Actor)
+}
+
+func TestRetryCapturesDigestsBeforeTheRecoveryTeardown(t *testing.T) {
+	t.Parallel()
+
+	// After the teardown nothing runs; the redeploy brings digest B
+	inspector := &sequenceInspector{results: [][]Workload{{composeWorkload("nginx", digestA)}, {}, {composeWorkload("nginx", digestB)}}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	deployment := recorder.Deployment(deployFunc(func() error { return nil }), testEndpoint, composeStack, manualRepull)
+	require.NoError(t, deployment.Undeploy(t.Context()))
+	inspector.set([]Workload{composeWorkload("nginx", digestB)})
+	require.NoError(t, deployment.Deploy(t.Context()))
+
+	entries := history(t, store, composeStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, digestA, entries[0].PreviousDigest)
+	require.Equal(t, digestB, entries[0].DeployedDigest)
 }
 
 func TestAddedAndRemovedServices(t *testing.T) {
@@ -216,7 +271,7 @@ func TestAddedAndRemovedServices(t *testing.T) {
 	}}
 	recorder, store := newTestRecorder(t, inspector)
 
-	run := recorder.Begin(t.Context(), testEndpoint, composeStack, portainer.ImageUpdateTriggerManual, admin, true)
+	run := recorder.Begin(t.Context(), testEndpoint, composeStack, manualRepull)
 	run.Finish(t.Context(), nil)
 
 	entries := history(t, store, composeStack.ID)
@@ -226,18 +281,35 @@ func TestAddedAndRemovedServices(t *testing.T) {
 	require.Equal(t, digestB, entries[0].DeployedDigest)
 }
 
+func TestSingleServiceRunsOnlyRecordThatService(t *testing.T) {
+	t.Parallel()
+
+	inspector := &sequenceInspector{results: [][]Workload{
+		{composeWorkload("nginx", digestA), composeWorkload("db", digestA)},
+		{composeWorkload("nginx", digestB), composeWorkload("db", digestB)},
+	}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, composeStack, Options{Trigger: portainer.ImageUpdateTriggerManual, Actor: admin, Repull: true, Workload: "nginx"})
+	run.Finish(t.Context(), nil)
+
+	entries := history(t, store, composeStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, "nginx", entries[0].Workload)
+}
+
 func TestSwarmStaysPendingUntilTasksConverge(t *testing.T) {
 	t.Parallel()
 
 	inspector := &sequenceInspector{results: [][]Workload{
-		{swarmService("api", digestA, true)},
-		{swarmService("api", digestA, false)},
-		{swarmService("api", digestA, false)},
-		{swarmService("api", digestB, true)},
+		{swarmService("api", digestA, true, 1)},
+		{swarmService("api", digestA, false, 2)},
+		{swarmService("api", digestA, false, 2)},
+		{swarmService("api", digestB, true, 2)},
 	}}
 	recorder, store := newTestRecorder(t, inspector)
 
-	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, portainer.ImageUpdateTriggerManual, admin, true)
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
 	run.Finish(t.Context(), nil)
 	recorder.Wait()
 
@@ -250,15 +322,85 @@ func TestSwarmStaysPendingUntilTasksConverge(t *testing.T) {
 	require.Len(t, activity(t, store), 1)
 }
 
+func TestSwarmFollowUpOnlySettlesPendingEntries(t *testing.T) {
+	t.Parallel()
+
+	// "db" did not change and is dropped at Finish; "api" is still rolling out
+	inspector := &sequenceInspector{results: [][]Workload{
+		{swarmService("api", digestA, true, 1), swarmService("db", digestA, true, 1)},
+		{swarmService("api", digestA, false, 2), swarmService("db", digestA, true, 2)},
+		{swarmService("api", digestB, true, 2), swarmService("db", digestA, true, 2)},
+	}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, gitOps)
+	run.Finish(t.Context(), nil)
+	recorder.Wait()
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 1, "the follow-up does not re-add the unchanged service")
+	require.Equal(t, "api", entries[0].Workload)
+	require.Equal(t, portainer.ImageUpdateOutcomeSuccess, entries[0].Outcome)
+}
+
+func TestSwarmFollowUpDoesNotAdoptALaterRollout(t *testing.T) {
+	t.Parallel()
+
+	inspector := &sequenceInspector{results: [][]Workload{
+		{swarmService("api", digestA, true, 1)},
+		{swarmService("api", digestA, false, 2)},
+		// Someone else updated the service meanwhile
+		{swarmService("api", digestB, true, 3)},
+	}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
+	run.Finish(t.Context(), nil)
+	recorder.Wait()
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, portainer.ImageUpdateOutcomeUnknown, entries[0].Outcome)
+	require.Empty(t, entries[0].DeployedDigest)
+	require.Equal(t, supersededMessage, entries[0].Message)
+}
+
+func TestANewRunSupersedesAPendingOne(t *testing.T) {
+	t.Parallel()
+
+	inspector := &sequenceInspector{results: [][]Workload{{swarmService("api", digestA, true, 1)}, {swarmService("api", digestA, false, 2)}}}
+	recorder, store := newTestRecorder(t, inspector)
+	recorder.convergeInterval = time.Hour
+
+	first := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
+	first.Finish(t.Context(), nil)
+
+	inspector.set([]Workload{swarmService("api", digestA, false, 2)}, []Workload{swarmService("api", digestB, true, 3)})
+	second := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
+	second.Finish(t.Context(), nil)
+	recorder.Wait()
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 2)
+	byRun := map[string]portainer.ImageUpdateHistoryEntry{}
+	for _, entry := range entries {
+		byRun[entry.RunID] = entry
+	}
+	require.Equal(t, portainer.ImageUpdateOutcomeUnknown, byRun[first.id].Outcome)
+	require.Equal(t, supersededMessage, byRun[first.id].Message)
+	require.Equal(t, portainer.ImageUpdateOutcomeSuccess, byRun[second.id].Outcome)
+	require.Equal(t, digestB, byRun[second.id].DeployedDigest)
+}
+
 func TestSwarmRollbackIsRecordedAsFailed(t *testing.T) {
 	t.Parallel()
 
-	rolledBack := swarmService("api", digestA, true)
+	rolledBack := swarmService("api", digestA, true, 2)
 	rolledBack.Failure = "Swarm rolled back the service update"
-	inspector := &sequenceInspector{results: [][]Workload{{swarmService("api", digestA, true)}, {rolledBack}}}
+	inspector := &sequenceInspector{results: [][]Workload{{swarmService("api", digestA, true, 1)}, {rolledBack}}}
 	recorder, store := newTestRecorder(t, inspector)
 
-	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, portainer.ImageUpdateTriggerGitOps, System, true)
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, gitOps)
 	run.Finish(t.Context(), nil)
 	recorder.Wait()
 
@@ -268,25 +410,85 @@ func TestSwarmRollbackIsRecordedAsFailed(t *testing.T) {
 	require.Equal(t, rolledBack.Failure, entries[0].Message)
 }
 
-func TestSwarmThatNeverConvergesStaysPending(t *testing.T) {
+func TestAnOldRollbackOfAnUntouchedServiceIsNotThisRunsFailure(t *testing.T) {
 	t.Parallel()
 
-	inspector := &sequenceInspector{results: [][]Workload{{swarmService("api", digestA, true)}, {swarmService("api", "", false)}}}
+	untouched := swarmService("api", digestA, true, 5)
+	untouched.Failure = "Swarm rolled back the service update"
+	inspector := &sequenceInspector{results: [][]Workload{{untouched}}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
+	run.Finish(t.Context(), nil)
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, portainer.ImageUpdateOutcomeSuccess, entries[0].Outcome)
+}
+
+func TestSwarmThatNeverConvergesEndsUnknown(t *testing.T) {
+	t.Parallel()
+
+	inspector := &sequenceInspector{results: [][]Workload{{swarmService("api", digestA, true, 1)}, {swarmService("api", "", false, 2)}}}
 	recorder, store := newTestRecorder(t, inspector)
 	recorder.convergeTimeout = 20 * time.Millisecond
 
-	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, portainer.ImageUpdateTriggerManual, admin, true)
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
 	run.Finish(t.Context(), nil)
 	recorder.Wait()
 
 	entries := history(t, store, swarmStack.ID)
 	require.Len(t, entries, 1)
-	require.Equal(t, portainer.ImageUpdateOutcomePending, entries[0].Outcome)
-	require.Equal(t, notConvergedMessage, entries[0].Message)
+	require.Equal(t, portainer.ImageUpdateOutcomeUnknown, entries[0].Outcome)
+	require.Equal(t, timeoutMessage, entries[0].Message)
+	require.NotZero(t, entries[0].FinishedAt)
 
 	logs := activity(t, store)
 	require.Len(t, logs, 1)
-	require.Equal(t, "image.update.pending", logs[0].Action)
+	require.Equal(t, "image.update.unknown", logs[0].Action)
+}
+
+func TestFollowUpsStopWithTheServer(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, false, false)
+	ctx, cancel := context.WithCancel(t.Context())
+	inspector := &sequenceInspector{results: [][]Workload{{swarmService("api", digestA, true, 1)}, {swarmService("api", "", false, 2)}}}
+	recorder := NewRecorder(ctx, store, inspector)
+	recorder.convergeInterval = time.Millisecond
+
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
+	run.Finish(t.Context(), nil)
+	cancel()
+	recorder.Wait()
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, portainer.ImageUpdateOutcomePending, entries[0].Outcome, "finalized at the next start")
+}
+
+func TestInterruptedUpdatesAreFinalizedAtStartup(t *testing.T) {
+	t.Parallel()
+
+	_, store := newTestRecorder(t, nil)
+	pending := &portainer.ImageUpdateHistoryEntry{WorkloadKey: "1/web/nginx", StackID: 7, PreviousDigest: digestA, Outcome: portainer.ImageUpdateOutcomePending}
+	done := &portainer.ImageUpdateHistoryEntry{WorkloadKey: "1/web/db", StackID: 7, DeployedDigest: digestA, Outcome: portainer.ImageUpdateOutcomeSuccess}
+	require.NoError(t, store.ImageUpdateHistory().Create(pending))
+	require.NoError(t, store.ImageUpdateHistory().Create(done))
+
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return FinalizeInterruptedTx(tx, time.Now())
+	}))
+
+	finalized, err := store.ImageUpdateHistory().Read(pending.ID)
+	require.NoError(t, err)
+	require.Equal(t, portainer.ImageUpdateOutcomeFailed, finalized.Outcome)
+	require.Equal(t, interruptedMessage, finalized.Message)
+	require.NotZero(t, finalized.FinishedAt)
+
+	untouched, err := store.ImageUpdateHistory().Read(done.ID)
+	require.NoError(t, err)
+	require.Equal(t, *done, *untouched)
 }
 
 func TestNonDockerStacksAreNotRecorded(t *testing.T) {
@@ -295,12 +497,14 @@ func TestNonDockerStacksAreNotRecorded(t *testing.T) {
 	recorder, store := newTestRecorder(t, nil)
 	kube := &portainer.Stack{ID: 9, Name: "kube", EndpointID: 1, Type: portainer.KubernetesStack}
 
-	run := recorder.Begin(t.Context(), testEndpoint, kube, portainer.ImageUpdateTriggerManual, admin, true)
+	run := recorder.Begin(t.Context(), testEndpoint, kube, manualRepull)
 	require.Nil(t, run)
 	run.Finish(t.Context(), nil)
 
-	inner := fakeDeployment{}
-	require.Equal(t, Deployment(inner), recorder.Deployment(inner, testEndpoint, kube, portainer.ImageUpdateTriggerManual, admin, true))
+	inner := deployFunc(func() error { return nil })
+	require.NotNil(t, recorder.Deployment(inner, testEndpoint, kube, manualRepull))
+	_, wrapped := recorder.Deployment(inner, testEndpoint, kube, manualRepull).(*recordedDeployment)
+	require.False(t, wrapped)
 	require.Empty(t, history(t, store, kube.ID))
 }
 
@@ -308,10 +512,13 @@ func TestNilRecorderRecordsNothing(t *testing.T) {
 	t.Parallel()
 
 	var recorder *Recorder
-	run := recorder.Begin(t.Context(), testEndpoint, composeStack, portainer.ImageUpdateTriggerManual, admin, true)
+	run := recorder.Begin(t.Context(), testEndpoint, composeStack, manualRepull)
 	require.Nil(t, run)
 	run.Finish(t.Context(), nil)
 
-	inner := fakeDeployment{}
-	require.Equal(t, Deployment(inner), recorder.Deployment(inner, testEndpoint, composeStack, portainer.ImageUpdateTriggerManual, admin, true))
+	inner := deployFunc(func() error { return nil })
+	_, wrapped := recorder.Deployment(inner, testEndpoint, composeStack, manualRepull).(*recordedDeployment)
+	require.False(t, wrapped)
+	require.Nil(t, FromContext(t.Context()))
+	require.Equal(t, recorder, FromContext(WithRecorder(t.Context(), recorder)))
 }

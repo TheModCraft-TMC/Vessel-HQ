@@ -18,14 +18,25 @@ type recordedDeployment struct {
 	recorder *Recorder
 	endpoint *portainer.Endpoint
 	stack    *portainer.Stack
-	trigger  portainer.ImageUpdateTrigger
-	actor    Actor
-	repull   bool
+	opts     Options
+
+	// before is what ran before a recovery teardown removed it
+	before []Workload
+}
+
+// Undeploy captures what the stack runs before a retry tears down the errored
+// stack, so the update still knows the digests it replaces.
+func (d *recordedDeployment) Undeploy(ctx context.Context) error {
+	if before, ok := d.recorder.workloads(ctx, d.endpoint, d.stack); ok && before != nil {
+		d.before = before
+	}
+
+	return d.Deployment.Undeploy(ctx)
 }
 
 // Deploy records a pending entry per workload, deploys, then records the outcome.
-func (d recordedDeployment) Deploy(ctx context.Context) error {
-	run := d.recorder.Begin(ctx, d.endpoint, d.stack, d.trigger, d.actor, d.repull)
+func (d *recordedDeployment) Deploy(ctx context.Context) error {
+	run := d.recorder.begin(ctx, d.endpoint, d.stack, d.opts, d.before)
 	err := d.Deployment.Deploy(ctx)
 	run.Finish(ctx, err)
 
@@ -34,11 +45,11 @@ func (d recordedDeployment) Deploy(ctx context.Context) error {
 
 // Deployment wraps a stack deployment so that running it records image update history.
 // The stack is read when the deployment starts, not when it is wrapped.
-func (r *Recorder) Deployment(inner Deployment, endpoint *portainer.Endpoint, stack *portainer.Stack, trigger portainer.ImageUpdateTrigger, actor Actor, repull bool) Deployment {
+func (r *Recorder) Deployment(inner Deployment, endpoint *portainer.Endpoint, stack *portainer.Stack, opts Options) Deployment {
 	if r == nil || inner == nil || stack == nil ||
 		(stack.Type != portainer.DockerComposeStack && stack.Type != portainer.DockerSwarmStack) {
 		return inner
 	}
 
-	return recordedDeployment{Deployment: inner, recorder: r, endpoint: endpoint, stack: stack, trigger: trigger, actor: actor, repull: repull}
+	return &recordedDeployment{Deployment: inner, recorder: r, endpoint: endpoint, stack: stack, opts: opts}
 }

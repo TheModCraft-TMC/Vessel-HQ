@@ -54,6 +54,7 @@ import (
 	"github.com/portainer/portainer/api/platform"
 	"github.com/portainer/portainer/api/scheduler"
 	"github.com/portainer/portainer/api/stacks/deployments"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"github.com/portainer/portainer/pkg/build"
 	"github.com/portainer/portainer/pkg/featureflags"
 	"github.com/portainer/portainer/pkg/fips"
@@ -597,9 +598,12 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	vaultTokenRenewer := gitopssecrets.NewVaultTokenRenewer(dataStore)
 	vaultTokenRenewer.Start(shutdownCtx)
 	stackDeployer := deployments.NewStackDeployer(swarmStackManager, composeStackManager, kubernetesDeployer, dockerClientFactory, dataStore)
+	// One recorder for all deployments: it serializes each stack's runs and its
+	// Swarm follow-ups end with the server
+	updateHistory := updatehistory.NewRecorder(shutdownCtx, dataStore, updatehistory.NewDockerInspector(dockerClientFactory))
 	sourceScheduler := scheduling.NewSourceScheduler(sched, dataStore, scheduling.Deployers{
 		Stack: func(ctx context.Context, stackID portainer.StackID) error {
-			return deployments.RedeployWhenChanged(ctx, stackID, stackDeployer, dataStore, gitService, fileService)
+			return deployments.RedeployWhenChanged(updatehistory.WithRecorder(ctx, updateHistory), stackID, stackDeployer, dataStore, gitService, fileService)
 		},
 		StackExists: dataStore.Stack().Exists,
 		EdgeStackExists: func(edgeStackID portainer.EdgeStackID) (bool, error) {
@@ -656,7 +660,12 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	}
 
 	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		return recoverStaleDeployingStacks(tx)
+		if err := recoverStaleDeployingStacks(tx); err != nil {
+			return err
+		}
+
+		// Updates the previous process left pending never finished as far as Vessel knows
+		return updatehistory.FinalizeInterruptedTx(tx, time.Now())
 	}); err != nil {
 		log.Info().Err(err).
 			Msg("Error recovering stale deploying stacks")
@@ -695,6 +704,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		SourceScheduler:             sourceScheduler,
 		ShutdownTrigger:             shutdownTrigger,
 		StackDeployer:               stackDeployer,
+		UpdateHistory:               updateHistory,
 		UpgradeService:              upgradeService,
 		AdminCreationDone:           adminCreationDone,
 		PendingActionsService:       pendingActionsService,

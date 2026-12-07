@@ -1,10 +1,10 @@
 package datastore
 
 import (
-	"path/filepath"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/filesystem"
 
 	"github.com/stretchr/testify/require"
 )
@@ -16,7 +16,7 @@ func TestExportImportKeepsImageUpdateHistory(t *testing.T) {
 	entry := &portainer.ImageUpdateHistoryEntry{WorkloadKey: "1/web/app", StackID: 1, EnvironmentID: 1, DeployedDigest: "sha256:abc", Outcome: portainer.ImageUpdateOutcomeSuccess}
 	require.NoError(t, source.ImageUpdateHistory().Create(entry))
 
-	file := filepath.Join(t.TempDir(), "export.json")
+	file := filesystem.JoinPaths(t.TempDir(), "export.json")
 	require.NoError(t, source.Export(file))
 
 	_, target := MustNewTestStore(t, true, false)

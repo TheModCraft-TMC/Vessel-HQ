@@ -843,7 +843,9 @@ type (
 		Workload     string `json:"workload" example:"nginx"`
 		WorkloadKind string `json:"workloadKind" example:"compose-service" enums:"compose-service,swarm-service,container,stack"`
 		// Image is the image reference without digest, e.g. nginx:1.27
-		Image          string             `json:"image" example:"nginx:1.27"`
+		Image string `json:"image" example:"nginx:1.27"`
+		// AttemptedImage is the reference a failed update tried to deploy, when it differs from Image
+		AttemptedImage string             `json:"attemptedImage,omitempty" example:"nginx:1.28"`
 		PreviousDigest string             `json:"previousDigest,omitempty" example:"sha256:4f2c..."`
 		DeployedDigest string             `json:"deployedDigest,omitempty" example:"sha256:9a1b..."`
 		Trigger        ImageUpdateTrigger `json:"trigger" example:"manual" enums:"manual,schedule,gitops,webhook,extension,observed"`
@@ -852,7 +854,7 @@ type (
 		Actor       string             `json:"actor" example:"admin"`
 		StartedAt   int64              `json:"startedAt" example:"1765100000"`
 		FinishedAt  int64              `json:"finishedAt,omitempty" example:"1765100030"`
-		Outcome     ImageUpdateOutcome `json:"outcome" example:"success" enums:"pending,success,failed,observed"`
+		Outcome     ImageUpdateOutcome `json:"outcome" example:"success" enums:"pending,success,failed,observed,unknown"`
 		// Message is a short, secret-free explanation, e.g. why an update failed
 		Message string `json:"message,omitempty"`
 	}
@@ -2288,6 +2290,9 @@ const (
 	ImageUpdateOutcomeSuccess  ImageUpdateOutcome = "success"
 	ImageUpdateOutcomeFailed   ImageUpdateOutcome = "failed"
 	ImageUpdateOutcomeObserved ImageUpdateOutcome = "observed"
+	// ImageUpdateOutcomeUnknown is an update whose result could not be established,
+	// e.g. Swarm did not converge in time or a later update replaced it
+	ImageUpdateOutcomeUnknown ImageUpdateOutcome = "unknown"
 )
 
 const (
