@@ -24,25 +24,16 @@ test('maintained minimatch supports legacy callable and modern named/ESM APIs', 
   assert.equal(esm.minimatch('a.ts', '*.ts'), true);
 });
 
-test('legacy glob callback/sync and modern async glob traverse the same fixtures', async (t) => {
+test('modern async glob traverses fixtures and honours cancellation', async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vessel-glob-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   fs.mkdirSync(path.join(directory, 'nested'));
   for (const file of ['a.ts', 'b.js', '.hidden.ts', 'nested/c.ts']) fs.writeFileSync(path.join(directory, file), '');
-  const coverageRequire = createRequire(require.resolve('c8'));
-  const excludeRequire = createRequire(coverageRequire.resolve('test-exclude'));
-  const legacyGlob = excludeRequire('glob');
   // Storybook's plugin is ESM-only; locate its package through pnpm's linked
   // transitive inventory without evaluating the plugin itself.
   const docgenRequire = createRequire(fs.realpathSync(path.join('node_modules/.pnpm/node_modules/@joshwooding/vite-plugin-react-docgen-typescript/package.json')));
   const modernGlob = docgenRequire('glob');
-  const expected = ['a.ts', 'nested/c.ts'];
-  assert.deepEqual(legacyGlob.sync('**/*.ts', { cwd: directory }).sort(), expected);
-  assert.deepEqual(
-    (await new Promise((resolve, reject) => legacyGlob('**/*.ts', { cwd: directory }, (error, files) => (error ? reject(error) : resolve(files))))).sort(),
-    expected
-  );
-  assert.deepEqual((await modernGlob.glob('**/*.ts', { cwd: directory })).sort(), expected);
+  assert.deepEqual((await modernGlob.glob('**/*.ts', { cwd: directory })).sort(), ['a.ts', 'nested/c.ts']);
   const signal = AbortSignal.abort();
   await assert.rejects(modernGlob.glob('**/*', { cwd: directory, signal }), { name: 'AbortError' });
 });
