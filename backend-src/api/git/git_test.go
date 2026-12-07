@@ -554,3 +554,39 @@ func TestDownloadReturnsCheckedOutCommitWithoutGitDirectory(t *testing.T) {
 		require.NoDirExists(t, filesystem.JoinPaths(destination, ".git"))
 	}
 }
+
+// An annotated tag lists the tag object; the commit it tags is what a clone checks out
+func Test_latestCommitID_PeelsAnnotatedTags(t *testing.T) {
+	t.Parallel()
+
+	repoPath := t.TempDir()
+	repo, err := git.PlainInit(repoPath, false)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(repoPath, "docker-compose.yml"), []byte("services: {}\n"), 0o600))
+
+	worktree, err := repo.Worktree()
+	require.NoError(t, err)
+	_, err = worktree.Add("docker-compose.yml")
+	require.NoError(t, err)
+
+	signature := &object.Signature{Name: "test", Email: "test@example.com", When: time.Now()}
+	commit, err := worktree.Commit("tagged", &git.CommitOptions{Author: signature})
+	require.NoError(t, err)
+
+	tag, err := repo.CreateTag("annotated", commit, &git.CreateTagOptions{Message: "annotated", Tagger: signature})
+	require.NoError(t, err)
+	require.NotEqual(t, commit, tag.Hash())
+	_, err = repo.CreateTag("lightweight", commit, nil)
+	require.NoError(t, err)
+
+	service := Service{git: NewGitClient(false)}
+	for _, reference := range []string{"refs/tags/annotated", "refs/tags/lightweight", "refs/heads/master"} {
+		id, err := service.LatestCommitID(t.Context(), repoPath, reference, "", "", false)
+		require.NoError(t, err, reference)
+		assert.Equal(t, commit.String(), id, reference)
+	}
+
+	cloned, err := service.CloneRepositoryWithCommit(t.Context(), t.TempDir(), repoPath, "refs/tags/annotated", "", "", false)
+	require.NoError(t, err)
+	assert.Equal(t, commit.String(), cloned, "a scheduled update compares LatestCommitID with the cloned commit")
+}

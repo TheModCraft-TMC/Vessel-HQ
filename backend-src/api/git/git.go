@@ -86,13 +86,24 @@ func (c *gitClient) Download(ctx context.Context, dst string, opt *git.CloneOpti
 	return commitID, nil
 }
 
+// peeledRefSuffix marks the listed entry of an annotated tag that names the tagged object
+const peeledRefSuffix = "^{}"
+
 func (c *gitClient) LatestCommitID(ctx context.Context, repositoryUrl, referenceName string, opt *git.ListOptions) (string, error) {
 	remote := git.NewRemote(memory.NewStorage(), &config.RemoteConfig{
 		Name: "origin",
 		URLs: []string{repositoryUrl},
 	})
 
-	refs, err := remote.ListContext(ctx, opt)
+	// An annotated tag points to a tag object: the peeled entry gives the commit, which is what a
+	// clone checks out and what stacks record
+	listOpt := git.ListOptions{}
+	if opt != nil {
+		listOpt = *opt
+	}
+	listOpt.PeelingOption = git.AppendPeeled
+
+	refs, err := remote.ListContext(ctx, &listOpt)
 	if err != nil {
 		if err.Error() == "authentication required" {
 			return "", gittypes.ErrAuthenticationFailure
@@ -109,9 +120,11 @@ func (c *gitClient) LatestCommitID(ctx context.Context, repositoryUrl, reference
 		}
 	}
 
-	for _, ref := range refs {
-		if strings.EqualFold(ref.Name().String(), referenceName) {
-			return ref.Hash().String(), nil
+	for _, name := range []string{referenceName + peeledRefSuffix, referenceName} {
+		for _, ref := range refs {
+			if strings.EqualFold(ref.Name().String(), name) {
+				return ref.Hash().String(), nil
+			}
 		}
 	}
 
