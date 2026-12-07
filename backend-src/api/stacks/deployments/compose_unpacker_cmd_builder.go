@@ -24,6 +24,10 @@ const (
 	OperationSwarmStop     StackRemoteOperation = "swarm-stop"
 )
 
+// positionalArgsSeparator ends the unpacker options: Compose file names come from the repository,
+// and the unpacker would read one shaped like --env=... or -v as an option
+const positionalArgsSeparator = "--"
+
 const (
 	UnpackerCmdDeploy        = "deploy"
 	UnpackerCmdUndeploy      = "undeploy"
@@ -106,7 +110,7 @@ func buildDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, regi
 	cmd = appendInputFileIfNeeded(cmd, opts.inputFile)
 	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
-	cmd = append(cmd,
+	cmd = append(cmd, positionalArgsSeparator,
 		opts.gitConfig.URL,
 		opts.gitConfig.ReferenceName,
 		stack.Name,
@@ -123,7 +127,7 @@ func buildUndeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, re
 	cmd = appendGitAuthIfNeeded(cmd, opts.gitConfig)
 	cmd = appendFlatIfNeeded(cmd, opts.flat)
 	cmd = appendKeepFilesIfNeeded(cmd, opts.keepFiles)
-	cmd = append(cmd, opts.gitConfig.URL,
+	cmd = append(cmd, positionalArgsSeparator, opts.gitConfig.URL,
 		stack.Name,
 		opts.composeDestination,
 		stack.EntryPoint,
@@ -145,7 +149,7 @@ func buildComposeStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions
 	cmd = appendInputFileIfNeeded(cmd, opts.inputFile)
 	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
-	cmd = append(cmd, opts.gitConfig.URL,
+	cmd = append(cmd, positionalArgsSeparator, opts.gitConfig.URL,
 		opts.gitConfig.ReferenceName,
 		stack.Name,
 		opts.composeDestination,
@@ -162,6 +166,7 @@ func buildComposeStopCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions,
 	cmd = appendFlatIfNeeded(cmd, opts.flat)
 	cmd = append(cmd,
 		"-k",
+		positionalArgsSeparator,
 		opts.gitConfig.URL,
 		stack.Name,
 		opts.composeDestination,
@@ -193,7 +198,7 @@ func buildSwarmDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions,
 	cmd = appendInputFileIfNeeded(cmd, opts.inputFile)
 	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
-	cmd = append(cmd, opts.gitConfig.URL,
+	cmd = append(cmd, positionalArgsSeparator, opts.gitConfig.URL,
 		opts.gitConfig.ReferenceName,
 		stack.Name,
 		opts.composeDestination,
@@ -223,7 +228,7 @@ func buildSwarmStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, 
 	cmd = appendInputFileIfNeeded(cmd, opts.inputFile)
 	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
-	cmd = append(cmd, opts.gitConfig.URL,
+	cmd = append(cmd, positionalArgsSeparator, opts.gitConfig.URL,
 		opts.gitConfig.ReferenceName,
 		stack.Name,
 		opts.composeDestination,

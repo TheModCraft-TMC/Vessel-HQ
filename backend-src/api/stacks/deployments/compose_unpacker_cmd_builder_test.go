@@ -1,11 +1,14 @@
 package deployments
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
 	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBuildDeployCmdKeepFiles(t *testing.T) {
@@ -17,6 +20,7 @@ func TestBuildDeployCmdKeepFiles(t *testing.T) {
 		"deploy",
 		"--flat",
 		"-k",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -61,6 +65,7 @@ func TestBuildDeployCmdSourceDir(t *testing.T) {
 		"-k",
 		"--source-dir",
 		"tmc-proxy",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -90,6 +95,7 @@ func TestBuildDeployCmdDeploymentFileOptions(t *testing.T) {
 		"--deployment-dir",
 		".deployed",
 		"--cleanup-deployment-files",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -107,6 +113,7 @@ func TestBuildUndeployCmdKeepFiles(t *testing.T) {
 		"undeploy",
 		"--flat",
 		"-k",
+		"--",
 		"https://github.com/example/stack",
 		"my-stack",
 		"/mnt/stacks",
@@ -130,6 +137,7 @@ func TestBuildComposeStartCmdSourceDir(t *testing.T) {
 		"-k",
 		"--source-dir",
 		"tmc-proxy",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -161,6 +169,7 @@ func TestBuildSwarmDeployCmdKeepFiles(t *testing.T) {
 		"swarm-deploy",
 		"--flat",
 		"-k",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -185,6 +194,7 @@ func TestBuildSwarmDeployCmdSourceDir(t *testing.T) {
 		"-k",
 		"--source-dir",
 		"tmc-proxy",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -261,6 +271,7 @@ func TestBuildSwarmStartCmdSourceDir(t *testing.T) {
 		"-k",
 		"--source-dir",
 		"tmc-proxy",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -299,5 +310,24 @@ func testKeepFilesOptions() unpackerCmdBuilderOptions {
 			URL:           "https://github.com/example/stack",
 			ReferenceName: "refs/heads/main",
 		},
+	}
+}
+
+// Compose file names come from the repository: one shaped like an option must stay positional
+func TestBuildCmdsKeepOptionShapedComposeFilesAfterSeparator(t *testing.T) {
+	t.Parallel()
+
+	stack := testRemoteStack()
+	stack.EntryPoint = "--git-commit=0000000000000000000000000000000000000000"
+	stack.AdditionalFiles = []string{"--env=INJECTED=1", "-v"}
+
+	for _, operation := range []StackRemoteOperation{OperationDeploy, OperationComposeStart, OperationSwarmDeploy, OperationSwarmStart, OperationUndeploy, OperationComposeStop} {
+		cmd := funcmap[operation](stack, testKeepFilesOptions(), nil)
+
+		separator := slices.Index(cmd, "--")
+		require.GreaterOrEqual(t, separator, 0, operation)
+		assert.Equal(t, "https://github.com/example/stack", cmd[separator+1], operation)
+		assert.Equal(t, []string{stack.EntryPoint, "--env=INJECTED=1", "-v"}, cmd[len(cmd)-3:], operation)
+		assert.Equal(t, 1, strings.Count(strings.Join(cmd, "\x00"), "--git-commit=0000000000000000000000000000000000000000"), operation)
 	}
 }
