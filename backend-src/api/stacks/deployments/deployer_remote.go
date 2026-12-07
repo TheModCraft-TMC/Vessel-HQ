@@ -530,12 +530,13 @@ func applyRelativePathStackConfig(stack *portainer.Stack, opts *unpackerCmdBuild
 	return true, nil
 }
 
-// validatedGitCommit returns the commit of the local checkout that validation read. Git
-// deployments record the commit they cloned in CurrentDeploymentInfo before validating; a stack
-// not redeployed since its creation still has the commit of its first clone in its Git config.
+// validatedGitCommit returns the commit of the local checkout that validation read:
+// GitCheckoutCommit, which every clone into ProjectPath records and failed deployments do not
+// revert. Stacks cloned before that field existed fall back to the commit of their last
+// deployment, then to the commit in their Git config.
 func validatedGitCommit(stack *portainer.Stack, gitConfig *gittypes.RepoConfig) (string, error) {
-	commit := ""
-	if stack.CurrentDeploymentInfo != nil {
+	commit := stack.GitCheckoutCommit
+	if commit == "" && stack.CurrentDeploymentInfo != nil {
 		commit = stack.CurrentDeploymentInfo.ConfigHash
 	}
 

@@ -1385,6 +1385,10 @@ type (
 		WorkflowID WorkflowID `json:"WorkflowID,omitempty"`
 		// CurrentDeploymentInfo records the git repository state at the time of the last actual deployment.
 		CurrentDeploymentInfo *StackDeploymentInfo `json:"CurrentDeploymentInfo,omitempty"`
+		// GitCheckoutCommit is the commit of the Git checkout in ProjectPath. It is set whenever Vessel
+		// clones the repository there and, unlike CurrentDeploymentInfo, is not reverted when the
+		// deployment fails: it always describes the files on disk that validation reads.
+		GitCheckoutCommit string `json:"GitCheckoutCommit,omitempty" example:"bc4c183d756879ea4d173315338110b31004b8e0"`
 		// Whether the stack is from a app template
 		FromAppTemplate bool `example:"false"`
 		// ReadOnly indicates that the requesting user can inspect this stack but cannot mutate it.

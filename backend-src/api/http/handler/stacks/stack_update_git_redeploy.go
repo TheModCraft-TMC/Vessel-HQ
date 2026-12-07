@@ -210,6 +210,14 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 
 	defer clean()
 
+	// ProjectPath now holds newHash: record it before anything else can fail
+	stack.GitCheckoutCommit = newHash
+	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return stackutils.RecordGitCheckoutCommit(tx, stack.ID, newHash)
+	}); err != nil {
+		return httperror.InternalServerError("Unable to persist the cloned commit", err)
+	}
+
 	oldConfigHash := gitConfig.ConfigHash
 	gitConfig.ConfigHash = newHash
 

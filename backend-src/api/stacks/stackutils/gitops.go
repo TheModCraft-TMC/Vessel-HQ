@@ -6,6 +6,7 @@ import (
 
 	"github.com/pkg/errors"
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/git"
 	gittypes "github.com/portainer/portainer/api/git/types"
 )
@@ -46,4 +47,17 @@ func DownloadGitRepository(ctx context.Context, config gittypes.RepoConfig, gitS
 	}
 
 	return commitID, nil
+}
+
+// RecordGitCheckoutCommit stores the commit just cloned into the stack's ProjectPath on the stored
+// stack, before anything else can fail: the files on disk changed even if the deployment does not.
+func RecordGitCheckoutCommit(tx dataservices.DataStoreTx, stackID portainer.StackID, commit string) error {
+	stack, err := tx.Stack().Read(stackID)
+	if err != nil {
+		return err
+	}
+
+	stack.GitCheckoutCommit = commit
+
+	return tx.Stack().Update(stackID, stack)
 }

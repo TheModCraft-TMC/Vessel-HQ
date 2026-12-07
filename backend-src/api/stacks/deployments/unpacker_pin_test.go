@@ -1,11 +1,14 @@
 package deployments
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	gittypes "github.com/portainer/portainer/api/git/types"
+	"github.com/portainer/portainer/api/internal/testhelpers"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -76,4 +79,55 @@ func TestValidatedGitCommit(t *testing.T) {
 			require.Error(t, err)
 		}
 	})
+}
+
+// A scheduled redeploy clones the new commit, then the deployment fails: the stack's deployment
+// info and artifact keep the old commit, but the files on disk are the new ones. A later start
+// validates those files, so it must pin the new commit.
+func TestFailedRedeployThenStartPinsTheCheckoutOnDisk(t *testing.T) {
+	t.Parallel()
+
+	const (
+		oldCommit = "1111111111111111111111111111111111111111"
+		newCommit = "2222222222222222222222222222222222222222"
+	)
+
+	store, stackID := setupRedeployStore(t, portainer.KubernetesStack, 31)
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		stack.GitCheckoutCommit = oldCommit
+		stack.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{ConfigHash: oldCommit}
+
+		return tx.Stack().Update(stackID, stack)
+	}))
+
+	err := RedeployWhenChanged(t.Context(), stackID, failingDeployer{deployErr: errors.New("deploy failed")}, store, testhelpers.NewGitService(nil, newCommit), nil)
+	require.NoError(t, err)
+
+	stored, err := store.Stack().Read(stackID)
+	require.NoError(t, err)
+	require.Equal(t, portainer.StackStatusError, stored.Status)
+	require.Equal(t, oldCommit, stored.CurrentDeploymentInfo.ConfigHash, "the failed deployment is not recorded")
+	assert.Equal(t, newCommit, stored.GitCheckoutCommit, "the checkout on disk is recorded")
+
+	commit, err := validatedGitCommit(stored, &gittypes.RepoConfig{ConfigHash: oldCommit})
+	require.NoError(t, err)
+	assert.Equal(t, newCommit, commit)
+}
+
+func TestValidatedGitCommitPrefersTheCheckoutCommit(t *testing.T) {
+	t.Parallel()
+
+	const checkout = "3333333333333333333333333333333333333333"
+
+	stack := &portainer.Stack{
+		GitCheckoutCommit:     checkout,
+		CurrentDeploymentInfo: &portainer.StackDeploymentInfo{ConfigHash: testValidatedCommit},
+	}
+	commit, err := validatedGitCommit(stack, &gittypes.RepoConfig{ConfigHash: testValidatedCommit})
+	require.NoError(t, err)
+	assert.Equal(t, checkout, commit)
 }

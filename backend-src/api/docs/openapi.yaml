@@ -17957,6 +17957,16 @@ components:
           description: Whether the stack is from a app template
           example: false
           type: boolean
+        GitCheckoutCommit:
+          description: >-
+            GitCheckoutCommit is the commit of the Git checkout in ProjectPath.
+            It is set whenever Vessel
+
+            clones the repository there and, unlike CurrentDeploymentInfo, is not reverted when the
+
+            deployment fails: it always describes the files on disk that validation reads.
+          example: bc4c183d756879ea4d173315338110b31004b8e0
+          type: string
         GitConfig:
           allOf:
             - $ref: "#/components/schemas/gittypes.RepoConfig"
@@ -20175,6 +20185,16 @@ components:
           description: Whether the stack is from a app template
           example: false
           type: boolean
+        GitCheckoutCommit:
+          description: >-
+            GitCheckoutCommit is the commit of the Git checkout in ProjectPath.
+            It is set whenever Vessel
+
+            clones the repository there and, unlike CurrentDeploymentInfo, is not reverted when the
+
+            deployment fails: it always describes the files on disk that validation reads.
+          example: bc4c183d756879ea4d173315338110b31004b8e0
+          type: string
         GitConfig:
           allOf:
             - $ref: "#/components/schemas/gittypes.RepoConfig"

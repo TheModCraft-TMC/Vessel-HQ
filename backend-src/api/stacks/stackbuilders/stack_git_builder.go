@@ -123,6 +123,7 @@ func (b *GitMethodStackBuilder) prepare(ctx context.Context, payload *StackPaylo
 
 	// Update the latest commit id
 	repoConfig.ConfigHash = commitHash
+	b.stack.GitCheckoutCommit = commitHash
 
 	var workflowID portainer.WorkflowID
 
