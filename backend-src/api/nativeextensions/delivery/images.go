@@ -13,6 +13,8 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/docker/images"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
+	"github.com/rs/zerolog/log"
 )
 
 func UpdatePolicy(labels map[string]string) string {
@@ -74,7 +76,11 @@ func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, facto
 			if len(item.Names) > 0 {
 				name = strings.TrimPrefix(item.Names[0], "/")
 			}
-			workloads = append(workloads, Image{WorkloadID: item.ID, Name: name, Kind: "container", Reference: item.Image, Policy: UpdatePolicy(item.Labels), Status: "unknown"})
+			key := updatehistory.ContainerWorkloadKey(endpoint.ID, name)
+			if service := item.Labels["com.docker.compose.service"]; service != "" {
+				key = updatehistory.StackWorkloadKey(endpoint.ID, stack.Name, service)
+			}
+			workloads = append(workloads, Image{WorkloadID: item.ID, WorkloadKey: key, Name: name, Kind: "container", Reference: item.Image, Policy: UpdatePolicy(item.Labels), Status: "unknown"})
 		}
 	} else {
 		list, err := client.ServiceList(ctx, moby.ServiceListOptions{Filters: moby.Filters{}.Add("label", "com.docker.stack.namespace="+stack.Name)})
@@ -89,7 +95,7 @@ func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, facto
 			if item.Spec.TaskTemplate.ContainerSpec != nil {
 				ref = item.Spec.TaskTemplate.ContainerSpec.Image
 			}
-			workloads = append(workloads, Image{WorkloadID: item.ID, Name: item.Spec.Name, Kind: "service", Reference: ref, Policy: UpdatePolicy(item.Spec.Labels), Status: "unknown"})
+			workloads = append(workloads, Image{WorkloadID: item.ID, WorkloadKey: updatehistory.StackWorkloadKey(endpoint.ID, stack.Name, item.Spec.Name), Name: item.Spec.Name, Kind: "service", Reference: ref, Policy: UpdatePolicy(item.Spec.Labels), Status: "unknown"})
 		}
 	}
 	if len(workloads) > 100 {
@@ -112,17 +118,19 @@ func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, facto
 				return
 			}
 			defer func() { <-semaphore }()
-			var status images.Status
+			var check images.ImageCheck
 			var err error
 			if workloads[i].Kind == "service" {
-				status, err = checker.ServiceImageStatus(ctx, workloads[i].WorkloadID, endpoint)
+				check, err = checker.ServiceImageCheck(ctx, workloads[i].WorkloadID, endpoint)
 			} else {
-				status, err = checker.ContainerImageStatus(ctx, workloads[i].WorkloadID, endpoint, "")
+				check, err = checker.ContainerImageCheck(ctx, workloads[i].WorkloadID, endpoint, "")
 			}
+			workloads[i].RunningDigest = check.LocalDigest.String()
+			workloads[i].RegistryDigest = check.RemoteDigest.String()
 			if err != nil {
 				workloads[i].Status = "error"
 			} else {
-				workloads[i].Status = string(status)
+				workloads[i].Status = string(check.Status)
 			}
 		}(i)
 	}
@@ -130,6 +138,10 @@ func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, facto
 	sort.Slice(workloads, func(i, j int) bool { return workloads[i].WorkloadID < workloads[j].WorkloadID })
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	// Record digest changes Vessel did not start; a failure must not fail the check
+	if err := updatehistory.ObserveStack(ctx, store, updatehistory.NewDockerInspector(factory), endpoint, stack); err != nil {
+		log.Debug().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to record observed image changes")
 	}
 	return workloads, nil
 }

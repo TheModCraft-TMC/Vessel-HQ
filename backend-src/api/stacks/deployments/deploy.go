@@ -17,6 +17,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/scheduler"
 	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
@@ -117,7 +118,7 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 		ctx := context.WithoutCancel(ctx)
 
 		go func() {
-			if err := redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint); err != nil {
+			if err := redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint, portainer.ImageUpdateTriggerWebhook); err != nil {
 				log.Error().Err(err).
 					Int("stack_id", int(stack.ID)).
 					Str("stack", stack.Name).
@@ -130,7 +131,7 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 		return nil
 	}
 
-	return redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint)
+	return redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint, portainer.ImageUpdateTriggerGitOps)
 }
 
 func redeployWhenChangedSecondStage(
@@ -142,6 +143,7 @@ func redeployWhenChangedSecondStage(
 	fileService portainer.FileService,
 	user *portainer.User,
 	endpoint *portainer.Endpoint,
+	trigger portainer.ImageUpdateTrigger,
 ) error {
 	var (
 		teamMemberships []portainer.TeamMembership
@@ -315,7 +317,15 @@ func redeployWhenChangedSecondStage(
 		return redactor.Redact(deployResolvedStack(ContextWithSecretRedactor(ctx, redactor), stack))
 	}
 
+	// GitOps and webhook deployments always pull images
+	var inspector updatehistory.Inspector
+	if deployer != nil {
+		inspector = updatehistory.NewDockerInspector(deployer.GetDockerClientFactory())
+	}
+	run := updatehistory.NewRecorder(datastore, inspector).Begin(ctx, endpoint, stack, trigger, updatehistory.System, true)
+
 	deployErr := redeployStack(stack)
+	run.Finish(ctx, deployErr)
 	if deployErr != nil {
 		stack.CurrentDeploymentInfo = previousDeploymentInfo
 	}

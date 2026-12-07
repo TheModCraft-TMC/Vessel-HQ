@@ -736,6 +736,9 @@ import type {
   StackGitRedeployData,
   StackGitRedeployErrors,
   StackGitRedeployResponses,
+  StackImageUpdateHistoryData,
+  StackImageUpdateHistoryErrors,
+  StackImageUpdateHistoryResponses,
   StackInspectData,
   StackInspectErrors,
   StackInspectResponses,
@@ -1464,6 +1467,9 @@ import {
   zStackGitRedeployPath,
   zStackGitRedeployQuery,
   zStackGitRedeployResponse,
+  zStackImageUpdateHistoryPath,
+  zStackImageUpdateHistoryQuery,
+  zStackImageUpdateHistoryResponse,
   zStackInspectPath,
   zStackInspectResponse,
   zStackListQuery,
@@ -10403,6 +10409,46 @@ export const stackGitRedeploy = <ThrowOnError extends boolean = true>(
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+/**
+ * List the image update history of a stack
+ *
+ * List the recorded image updates of a Compose or Swarm stack, newest first: the digest each
+ * service ran before and after, what started the update, who started it and the outcome.
+ * Changes Vessel detected but did not start have the trigger and outcome "observed".
+ * At most 20 entries are kept per service.
+ * **Access policy**: restricted
+ */
+export const stackImageUpdateHistory = <ThrowOnError extends boolean = true>(
+  options: Options<StackImageUpdateHistoryData, ThrowOnError>
+): RequestResult<
+  StackImageUpdateHistoryResponses,
+  StackImageUpdateHistoryErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    StackImageUpdateHistoryResponses,
+    StackImageUpdateHistoryErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackImageUpdateHistoryPath,
+          query: zStackImageUpdateHistoryQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackImageUpdateHistoryResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/image_update_history',
+    ...options,
   });
 
 /**

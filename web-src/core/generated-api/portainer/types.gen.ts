@@ -2941,6 +2941,104 @@ export type PortainerHelmUserRepository = {
   UserId?: number;
 };
 
+export type PortainerImageUpdateHistoryEntry = {
+  actor?: string;
+  /**
+   * ActorUserID is the user who started the update, 0 for the system
+   */
+  actorUserId?: number;
+  deployedDigest?: string;
+  environmentId?: number;
+  finishedAt?: number;
+  id?: number;
+  /**
+   * Image is the image reference without digest, e.g. nginx:1.27
+   */
+  image?: string;
+  /**
+   * Message is a short, secret-free explanation, e.g. why an update failed
+   */
+  message?: string;
+  outcome?: 'pending' | 'success' | 'failed' | 'observed';
+  previousDigest?: string;
+  /**
+   * RunID groups the entries written by one stack deployment
+   */
+  runId?: string;
+  stackId?: number;
+  stackName?: string;
+  startedAt?: number;
+  trigger?:
+    | 'manual'
+    | 'schedule'
+    | 'gitops'
+    | 'webhook'
+    | 'extension'
+    | 'observed';
+  /**
+   * Workload is the Compose or Swarm service name, or the container name
+   */
+  workload?: string;
+  /**
+   * WorkloadKey is stable across container recreation: environment, stack and
+   * service name, or environment and container name for standalone containers
+   */
+  workloadKey?: string;
+  workloadKind?: 'compose-service' | 'swarm-service' | 'container' | 'stack';
+};
+
+export const PortainerImageUpdateOutcome = {
+  /**
+   * ImageUpdateOutcomePending
+   */
+  IMAGE_UPDATE_OUTCOME_PENDING: 'pending',
+  /**
+   * ImageUpdateOutcomeSuccess
+   */
+  IMAGE_UPDATE_OUTCOME_SUCCESS: 'success',
+  /**
+   * ImageUpdateOutcomeFailed
+   */
+  IMAGE_UPDATE_OUTCOME_FAILED: 'failed',
+  /**
+   * ImageUpdateOutcomeObserved
+   */
+  IMAGE_UPDATE_OUTCOME_OBSERVED: 'observed',
+} as const;
+
+export type PortainerImageUpdateOutcome =
+  (typeof PortainerImageUpdateOutcome)[keyof typeof PortainerImageUpdateOutcome];
+
+export const PortainerImageUpdateTrigger = {
+  /**
+   * ImageUpdateTriggerManual
+   */
+  IMAGE_UPDATE_TRIGGER_MANUAL: 'manual',
+  /**
+   * ImageUpdateTriggerSchedule
+   */
+  IMAGE_UPDATE_TRIGGER_SCHEDULE: 'schedule',
+  /**
+   * ImageUpdateTriggerGitOps
+   */
+  IMAGE_UPDATE_TRIGGER_GIT_OPS: 'gitops',
+  /**
+   * ImageUpdateTriggerWebhook
+   */
+  IMAGE_UPDATE_TRIGGER_WEBHOOK: 'webhook',
+  /**
+   * ImageUpdateTriggerExtension
+   */
+  IMAGE_UPDATE_TRIGGER_EXTENSION: 'extension',
+  /**
+   * ImageUpdateTriggerObserved
+   */
+  IMAGE_UPDATE_TRIGGER_OBSERVED: 'observed',
+} as const;
+
+export type PortainerImageUpdateTrigger =
+  (typeof PortainerImageUpdateTrigger)[keyof typeof PortainerImageUpdateTrigger];
+
 export type PortainerInternalAuthSettings = {
   RequiredPasswordLength?: number;
 };
@@ -24434,6 +24532,52 @@ export type StackGitRedeployResponses = {
 
 export type StackGitRedeployResponse =
   StackGitRedeployResponses[keyof StackGitRedeployResponses];
+
+export type StackImageUpdateHistoryData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: {
+    /**
+     * Only list the entries of this Compose or Swarm service
+     */
+    workload?: string;
+  };
+  url: '/stacks/{id}/image_update_history';
+};
+
+export type StackImageUpdateHistoryErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackImageUpdateHistoryResponses = {
+  /**
+   * Success
+   */
+  200: Array<PortainerImageUpdateHistoryEntry>;
+};
+
+export type StackImageUpdateHistoryResponse =
+  StackImageUpdateHistoryResponses[keyof StackImageUpdateHistoryResponses];
 
 export type StackMigrateData = {
   /**

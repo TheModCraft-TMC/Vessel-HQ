@@ -29,6 +29,12 @@ type Image struct {
 	Name       string `json:"name"`
 	Kind       string `json:"kind"`
 	Status     string `json:"status"`
+	// WorkloadKey is stable across container recreation: environment, stack and service name
+	WorkloadKey string `json:"workloadKey,omitempty"`
+	// RunningDigest is the digest the workload runs in its own repository, when known
+	RunningDigest string `json:"runningDigest,omitempty"`
+	// RegistryDigest is the newest digest the registry reports for the reference, when known
+	RegistryDigest string `json:"registryDigest,omitempty"`
 }
 type Snapshot struct {
 	Automation       *domain.ImageAutomation `json:"automation,omitempty"`

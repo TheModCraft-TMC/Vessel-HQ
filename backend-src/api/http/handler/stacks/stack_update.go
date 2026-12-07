@@ -347,7 +347,7 @@ func (handler *Handler) updateComposeStack(tx dataservices.DataStoreTx, r *http.
 		}
 	}
 
-	return composeDeploymentConfig, postDeploy, nil
+	return handler.recordedDeployment(r, stack, endpoint, composeDeploymentConfig, payload.RepullImageAndRedeploy), postDeploy, nil
 }
 
 func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Request, stack *portainer.Stack, endpoint *portainer.Endpoint) (deployments.StackDeploymentConfiger, postDeployFunc, *httperror.HandlerError) {
@@ -425,7 +425,7 @@ func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Re
 		}
 	}
 
-	return swarmDeploymentConfig, postDeploy, nil
+	return handler.recordedDeployment(r, stack, endpoint, swarmDeploymentConfig, payload.RepullImageAndRedeploy), postDeploy, nil
 }
 
 func stackDeploy(dataStore dataservices.DataStore, stackID portainer.StackID, stackDeploymentConfig deployments.StackDeploymentConfiger, postDeploy postDeployFunc) {

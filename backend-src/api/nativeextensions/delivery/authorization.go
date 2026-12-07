@@ -19,6 +19,14 @@ type Authorization struct {
 func WithAuthorization(ctx context.Context, binding Authorization) context.Context {
 	return context.WithValue(ctx, authorizationKey{}, binding)
 }
+
+// AuthorizationFrom returns the extension binding of a deployment request, if any.
+func AuthorizationFrom(ctx context.Context) (Authorization, bool) {
+	binding, ok := ctx.Value(authorizationKey{}).(Authorization)
+
+	return binding, ok
+}
+
 func CheckAuthorizationTx(ctx context.Context, tx dataservices.DataStoreTx) error {
 	binding, ok := ctx.Value(authorizationKey{}).(Authorization)
 	if !ok {

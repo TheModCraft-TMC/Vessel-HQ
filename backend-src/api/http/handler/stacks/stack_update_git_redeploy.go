@@ -270,6 +270,7 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 	if httpErr != nil {
 		return httpErr
 	}
+	deploymentConfig = handler.recordedDeployment(r, stack, endpoint, deploymentConfig, payload.RepullImageAndRedeploy)
 
 	if stack.Type == portainer.KubernetesStack {
 		// Inline deployment workflow for Kubernetes stacks

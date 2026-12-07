@@ -21,6 +21,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/endpointrelation"
 	"github.com/portainer/portainer/api/dataservices/extension"
 	"github.com/portainer/portainer/api/dataservices/helmuserrepository"
+	"github.com/portainer/portainer/api/dataservices/imageupdatehistory"
 	"github.com/portainer/portainer/api/dataservices/nativeextension"
 	"github.com/portainer/portainer/api/dataservices/pendingactions"
 	"github.com/portainer/portainer/api/dataservices/registry"
@@ -67,6 +68,7 @@ type Store struct {
 	EndpointRelationService   *endpointrelation.Service
 	ExtensionService          *extension.Service
 	HelmUserRepositoryService *helmuserrepository.Service
+	ImageUpdateHistoryService *imageupdatehistory.Service
 	RegistryService           *registry.Service
 	ResourceControlService    *resourcecontrol.Service
 	RoleService               *role.Service
@@ -101,6 +103,12 @@ func (store *Store) initServices() error {
 		return err
 	}
 	store.ActivityLogService = activityLogService
+
+	imageUpdateHistoryService, err := imageupdatehistory.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.ImageUpdateHistoryService = imageUpdateHistoryService
 
 	allowListService, err := allowlist.NewService(store.connection)
 	if err != nil {
@@ -296,6 +304,11 @@ func (store *Store) initServices() error {
 
 func (store *Store) ActivityLog() dataservices.ActivityLogService {
 	return store.ActivityLogService
+}
+
+// ImageUpdateHistory gives access to the image update history data management layer
+func (store *Store) ImageUpdateHistory() dataservices.ImageUpdateHistoryService {
+	return store.ImageUpdateHistoryService
 }
 
 // PendingActions gives access to the PendingActions data management layer

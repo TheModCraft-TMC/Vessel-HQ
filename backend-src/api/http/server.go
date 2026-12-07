@@ -76,6 +76,7 @@ import (
 	"github.com/portainer/portainer/api/platform"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/teardown"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"github.com/portainer/portainer/api/webhookgateway"
 	libhelmtypes "github.com/portainer/portainer/pkg/libhelm/types"
 
@@ -372,6 +373,7 @@ func (server *Server) Start(ctx context.Context) error {
 	stackHandler.SwarmStackManager = server.SwarmStackManager
 	stackHandler.ComposeStackManager = server.ComposeStackManager
 	stackHandler.StackDeployer = server.StackDeployer
+	stackHandler.UpdateHistory = updatehistory.NewRecorder(server.DataStore, updatehistory.NewDockerInspector(server.DockerClientFactory))
 	nativeExtensionsHandler.Redeploy = stackHandler.RedeployFromExtension
 	nativeExtensionsHandler.DeliveryRead = func(ctx context.Context, env, stack int, checkImages bool) (extensiondelivery.Snapshot, error) {
 		if checkImages {
