@@ -389,27 +389,28 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 		return nil
 	}
 
-	dec := json.NewDecoder(stdErr)
-	for {
-		errorStruct := struct {
+	return unpackerError(stdErr.String(), status.State.ExitCode)
+}
+
+// unpackerError returns the first error the unpacker logged. Its output mixes JSON log lines
+// with plain text, such as a usage error, so it is read line by line.
+func unpackerError(output string, exitCode int) error {
+	for line := range strings.Lines(output) {
+		entry := struct {
 			Level string
 			Error string
 		}{}
 
-		if err := dec.Decode(&errorStruct); errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			log.Warn().Err(err).Msg("unable to parse logs from unpacker container")
-
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			continue
 		}
 
-		if errorStruct.Level == "error" {
-			return fmt.Errorf("an error occurred while running unpacker container with exit code %d: %s", status.State.ExitCode, errorStruct.Error)
+		if entry.Level == "error" {
+			return fmt.Errorf("an error occurred while running unpacker container with exit code %d: %s", exitCode, entry.Error)
 		}
 	}
 
-	return fmt.Errorf("an error occurred while running unpacker container with exit code %d", status.State.ExitCode)
+	return fmt.Errorf("an error occurred while running unpacker container with exit code %d", exitCode)
 }
 
 // Creates a docker client with 1 hour timeout

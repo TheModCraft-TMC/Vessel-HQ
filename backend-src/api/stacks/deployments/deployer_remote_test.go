@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/datastore"
@@ -320,4 +321,33 @@ func TestDeployRemoteComposeStackDeploysThePulledResolvedStack(t *testing.T) {
 	require.ErrorContains(t, err, "environment not supported")
 	require.NotNil(t, composeManager.pulledStack)
 	assert.Equal(t, int32(1), reads.Load(), "the unpacker must deploy the stack that was resolved for the pull")
+}
+
+func TestUnpackerErrorReadsLogLines(t *testing.T) {
+	t.Parallel()
+
+	output := `{"level":"info","message":"Cloning git repository"}
+not json at all
+{"level":"error","error":"first failure","message":"Failed"}
+{"level":"error","error":"second failure","message":"Failed"}
+stack deployment failure: first failure
+`
+	assert.EqualError(t, unpackerError(output, 255), "an error occurred while running unpacker container with exit code 255: first failure")
+}
+
+// An older image prints a plain usage error: reading must end instead of retrying the same bytes
+func TestUnpackerErrorEndsOnPlainTextOutput(t *testing.T) {
+	t.Parallel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- unpackerError("unpacker: error: unknown flag --git-commit\nUsage: unpacker deploy ...\n", 80)
+	}()
+
+	select {
+	case err := <-done:
+		assert.EqualError(t, err, "an error occurred while running unpacker container with exit code 80")
+	case <-time.After(5 * time.Second):
+		t.Fatal("unpackerError did not return on plain text output")
+	}
 }
