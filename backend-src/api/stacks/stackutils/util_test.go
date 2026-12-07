@@ -81,3 +81,8 @@ func TestIsRelativePathStack(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeStackName(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "mystack-_1", NormalizeStackName("My Stack-_1!"))
+}
