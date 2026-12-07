@@ -198,9 +198,6 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 
 	// Record the commit of this checkout: validation reads it and the remote unpacker deploys it
 	newHash, clean, err := git.CloneWithBackupAndCommit(r.Context(), handler.GitService, handler.FileService, cloneOptions)
-	if err == nil && newHash == "" {
-		err = errors.New("unable to determine the cloned commit")
-	}
 	if err != nil {
 		if persistErr := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 			return persistSourceSyncError(tx, securityContext, sourceID, err)

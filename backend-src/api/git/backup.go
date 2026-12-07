@@ -44,7 +44,7 @@ func CloneWithBackup(ctx context.Context, gitService portainer.GitService, fileS
 // CloneWithBackupAndCommit is CloneWithBackup that also returns the commit it checked out
 func CloneWithBackupAndCommit(ctx context.Context, gitService portainer.GitService, fileService portainer.FileService, options CloneOptions) (commit string, clean func(), err error) {
 	return cloneWithBackup(fileService, options, func() (string, error) {
-		return gitService.CloneRepositoryWithCommit(
+		commit, err := gitService.CloneRepositoryWithCommit(
 			ctx,
 			options.ProjectPath,
 			options.URL,
@@ -53,6 +53,12 @@ func CloneWithBackupAndCommit(ctx context.Context, gitService portainer.GitServi
 			options.Password,
 			options.TLSSkipVerify,
 		)
+		if err == nil && commit == "" {
+			// Fail here so the backup is restored: the checkout's commit must be known
+			err = errors.New("unable to determine the cloned commit")
+		}
+
+		return commit, err
 	})
 }
 

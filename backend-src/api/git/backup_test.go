@@ -49,3 +49,23 @@ func TestCloneWithBackupAndCommitReturnsTheClonedCommit(t *testing.T) {
 	require.Equal(t, "new", string(content))
 	require.NoDirExists(t, projectPath+"-old")
 }
+
+func TestCloneWithBackupAndCommitRestoresBackupWithoutCommit(t *testing.T) {
+	t.Parallel()
+
+	projectPath := filesystem.JoinPaths(t.TempDir(), "stack")
+	require.NoError(t, os.MkdirAll(projectPath, 0o755))
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"), []byte("old"), 0o600))
+
+	fileService, err := filesystem.NewService(t.TempDir(), "")
+	require.NoError(t, err)
+
+	_, clean, err := CloneWithBackupAndCommit(t.Context(), &commitGitService{}, fileService, CloneOptions{ProjectPath: projectPath})
+	require.ErrorContains(t, err, "unable to determine the cloned commit")
+	clean()
+
+	content, err := os.ReadFile(filesystem.JoinPaths(projectPath, "docker-compose.yml"))
+	require.NoError(t, err)
+	require.Equal(t, "old", string(content), "the previous checkout is restored")
+	require.NoDirExists(t, projectPath+"-old")
+}
