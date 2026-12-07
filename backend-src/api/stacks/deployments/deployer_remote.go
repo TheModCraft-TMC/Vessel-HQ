@@ -395,6 +395,11 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 // unpackerError returns the first error the unpacker logged. Its output mixes JSON log lines
 // with plain text, such as a usage error, so it is read line by line.
 func unpackerError(output string, exitCode int) error {
+	// An image older than defaultUnpackerImage rejects the flags with a plain usage error
+	if strings.Contains(output, "unknown flag --git-commit") || strings.Contains(output, "unknown flag --input-file") {
+		return fmt.Errorf("the compose-unpacker image does not support --git-commit or --input-file: set %s to %s or newer", composeUnpackerImageEnvVar, defaultUnpackerImage)
+	}
+
 	for line := range strings.Lines(output) {
 		entry := struct {
 			Level string
@@ -405,9 +410,16 @@ func unpackerError(output string, exitCode int) error {
 			continue
 		}
 
-		if entry.Level == "error" {
-			return fmt.Errorf("an error occurred while running unpacker container with exit code %d: %s", exitCode, entry.Error)
+		if entry.Level != "error" {
+			continue
 		}
+
+		if strings.HasPrefix(entry.Error, "pinned commit ") {
+			// The repository URL or reference changed without a redeploy, or the commit is gone
+			return fmt.Errorf("an error occurred while running unpacker container with exit code %d: %s: pull and redeploy the stack from Git", exitCode, entry.Error)
+		}
+
+		return fmt.Errorf("an error occurred while running unpacker container with exit code %d: %s", exitCode, entry.Error)
 	}
 
 	return fmt.Errorf("an error occurred while running unpacker container with exit code %d", exitCode)

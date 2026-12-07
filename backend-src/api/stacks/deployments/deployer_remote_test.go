@@ -346,8 +346,23 @@ func TestUnpackerErrorEndsOnPlainTextOutput(t *testing.T) {
 
 	select {
 	case err := <-done:
-		assert.EqualError(t, err, "an error occurred while running unpacker container with exit code 80")
+		assert.EqualError(t, err, "the compose-unpacker image does not support --git-commit or --input-file: set COMPOSE_UNPACKER_IMAGE to "+defaultUnpackerImage+" or newer")
 	case <-time.After(5 * time.Second):
 		t.Fatal("unpackerError did not return on plain text output")
 	}
+}
+
+func TestUnpackerErrorUnavailablePinnedCommitSaysRedeploy(t *testing.T) {
+	t.Parallel()
+
+	output := `{"level":"error","error":"pinned commit 0123456789abcdef0123456789abcdef01234567 is not available from the repository: object not found"}` + "\n"
+	err := unpackerError(output, 255)
+	require.ErrorContains(t, err, "pinned commit 0123456789abcdef0123456789abcdef01234567 is not available")
+	require.ErrorContains(t, err, "pull and redeploy the stack from Git")
+}
+
+func TestUnpackerErrorPlainTextWithoutKnownCause(t *testing.T) {
+	t.Parallel()
+
+	assert.EqualError(t, unpackerError("panic: something\n", 2), "an error occurred while running unpacker container with exit code 2")
 }
