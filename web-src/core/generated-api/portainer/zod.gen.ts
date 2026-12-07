@@ -298,6 +298,12 @@ export const zImagesImageResponse = z.object({
   used: z.boolean().optional(),
 });
 
+export const zImagesImageWorkloadType = z.enum([
+  'container',
+  'stack',
+  'service',
+]);
+
 export const zImagesStatus = z.enum([
   'processing',
   'outdated',
@@ -1563,6 +1569,23 @@ export const zPortainerStackType = z.union([
   z.literal(2),
   z.literal(3),
 ]);
+
+export const zImagesImageWorkload = z.object({
+  id: z.string().optional(),
+  name: z.string(),
+  nodeName: z.string().optional(),
+  services: z.array(z.string()).optional(),
+  stackId: z.int().optional(),
+  stackType: zPortainerStackType.optional(),
+  type: z.enum(['container', 'stack', 'service']),
+});
+
+export const zImagesImageUsageResponse = z.object({
+  hiddenCount: z.int(),
+  imageId: z.string(),
+  nodeName: z.string().optional(),
+  workloads: z.array(zImagesImageWorkload),
+});
 
 export const zPortainerTlsConfiguration = z.object({
   TLS: z.boolean(),
@@ -5031,6 +5054,15 @@ export const zDockerImageUpdateStatusQuery = z.object({
  */
 export const zDockerImageUpdateStatusResponse =
   zImagesImageUpdateStatusResponse;
+
+export const zDockerImagesUsagePath = z.object({
+  environmentId: z.int(),
+});
+
+/**
+ * OK
+ */
+export const zDockerImagesUsageResponse = z.array(zImagesImageUsageResponse);
 
 /**
  * EdgeGroups

@@ -6,4 +6,6 @@ export const queryKeys = {
     [...dockerQueryKeys.root(environmentId), 'images'] as const,
   list: (environmentId: EnvironmentId, options: { withUsage?: boolean } = {}) =>
     [...queryKeys.base(environmentId), options] as const,
+  usage: (environmentId: EnvironmentId) =>
+    [...queryKeys.base(environmentId), 'usage'] as const,
 };

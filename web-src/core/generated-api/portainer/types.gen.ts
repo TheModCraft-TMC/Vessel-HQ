@@ -890,6 +890,65 @@ export type ImagesImageUpdateStatusResponse = {
   status?: ImagesStatus;
 };
 
+export type ImagesImageUsageResponse = {
+  /**
+   * Number of workloads (containers for stacks not managed by Vessel) using the image that the current user cannot access
+   */
+  hiddenCount: number;
+  imageId: string;
+  /**
+   * Agent node hosting the image; empty outside Agent environments
+   */
+  nodeName?: string;
+  /**
+   * Workloads the current user can access
+   */
+  workloads: Array<ImagesImageWorkload>;
+};
+
+export type ImagesImageWorkload = {
+  /**
+   * Container or Swarm service identifier; empty for stacks
+   */
+  id?: string;
+  name: string;
+  /**
+   * Agent node running the container
+   */
+  nodeName?: string;
+  /**
+   * Compose services of the stack that use the image and that the user can access
+   */
+  services?: Array<string>;
+  /**
+   * Vessel stack identifier; 0 when the stack is not managed by Vessel
+   */
+  stackId?: number;
+  /**
+   * Type of the Vessel stack; 0 when the stack is not managed by Vessel
+   */
+  stackType?: PortainerStackType;
+  type: 'container' | 'stack' | 'service';
+};
+
+export const ImagesImageWorkloadType = {
+  /**
+   * ImageWorkloadContainer
+   */
+  IMAGE_WORKLOAD_CONTAINER: 'container',
+  /**
+   * ImageWorkloadStack
+   */
+  IMAGE_WORKLOAD_STACK: 'stack',
+  /**
+   * ImageWorkloadService
+   */
+  IMAGE_WORKLOAD_SERVICE: 'service',
+} as const;
+
+export type ImagesImageWorkloadType =
+  (typeof ImagesImageWorkloadType)[keyof typeof ImagesImageWorkloadType];
+
 export const ImagesStatus = {
   /**
    * Processing
@@ -14947,6 +15006,43 @@ export type DockerImageUpdateStatusResponses = {
 
 export type DockerImageUpdateStatusResponse =
   DockerImageUpdateStatusResponses[keyof DockerImageUpdateStatusResponses];
+
+export type DockerImagesUsageData = {
+  body?: never;
+  path: {
+    /**
+     * Environment identifier
+     */
+    environmentId: number;
+  };
+  query?: never;
+  url: '/docker/{environmentId}/images/usage';
+};
+
+export type DockerImagesUsageErrors = {
+  /**
+   * Bad request
+   */
+  400: unknown;
+  /**
+   * Forbidden
+   */
+  403: unknown;
+  /**
+   * Internal server error
+   */
+  500: unknown;
+};
+
+export type DockerImagesUsageResponses = {
+  /**
+   * OK
+   */
+  200: Array<ImagesImageUsageResponse>;
+};
+
+export type DockerImagesUsageResponse =
+  DockerImagesUsageResponses[keyof DockerImagesUsageResponses];
 
 export type EdgeGroupListData = {
   body?: never;

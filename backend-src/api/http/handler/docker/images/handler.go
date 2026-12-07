@@ -30,6 +30,7 @@ func NewHandler(routePrefix string, bouncer security.BouncerService, dockerClien
 	router.Use(bouncer.AuthenticatedAccess, middlewares.CheckEndpointAuthorization(bouncer))
 
 	router.Handle("", httperror.LoggerHandler(h.imagesList)).Methods(http.MethodGet)
+	router.Handle("/usage", httperror.LoggerHandler(h.imagesUsage)).Methods(http.MethodGet)
 	router.Handle("/status", bouncer.AdminAccess(httperror.LoggerHandler(h.imageUpdateStatus))).Methods(http.MethodGet)
 	return h
 }

@@ -135,6 +135,9 @@ import type {
   DockerImagesListData,
   DockerImagesListErrors,
   DockerImagesListResponses,
+  DockerImagesUsageData,
+  DockerImagesUsageErrors,
+  DockerImagesUsageResponses,
   DockerImageUpdateStatusData,
   DockerImageUpdateStatusErrors,
   DockerImageUpdateStatusResponses,
@@ -1007,6 +1010,8 @@ import {
   zDockerImagesListPath,
   zDockerImagesListQuery,
   zDockerImagesListResponse,
+  zDockerImagesUsagePath,
+  zDockerImagesUsageResponse,
   zDockerImageUpdateStatusHeaders,
   zDockerImageUpdateStatusPath,
   zDockerImageUpdateStatusQuery,
@@ -2229,6 +2234,41 @@ export const dockerImageUpdateStatus = <ThrowOnError extends boolean = true>(
       await zDockerImageUpdateStatusResponse.parseAsync(data),
     security: [{ name: 'Authorization', type: 'apiKey' }],
     url: '/docker/{environmentId}/images/status',
+    ...options,
+  });
+
+/**
+ * List the workloads that use each image
+ *
+ * Lists the containers, Compose stacks and Swarm services of the environment per image ID and Agent node.
+ * Workloads the user cannot access are only counted. Images without workloads are omitted.
+ * **Access policy**: authenticated user with access to the Docker environment
+ */
+export const dockerImagesUsage = <ThrowOnError extends boolean = true>(
+  options: Options<DockerImagesUsageData, ThrowOnError>
+): RequestResult<
+  DockerImagesUsageResponses,
+  DockerImagesUsageErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    DockerImagesUsageResponses,
+    DockerImagesUsageErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zDockerImagesUsagePath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zDockerImagesUsageResponse.parseAsync(data),
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/docker/{environmentId}/images/usage',
     ...options,
   });
 
