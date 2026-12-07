@@ -1190,13 +1190,16 @@ export const zPortainerHelmUserRepository = z.object({
 export const zPortainerImageUpdateHistoryEntry = z.object({
   actor: z.string().optional(),
   actorUserId: z.int().optional(),
+  attemptedImage: z.string().optional(),
   deployedDigest: z.string().optional(),
   environmentId: z.int().optional(),
   finishedAt: z.int().optional(),
   id: z.int().optional(),
   image: z.string().optional(),
   message: z.string().optional(),
-  outcome: z.enum(['pending', 'success', 'failed', 'observed']).optional(),
+  outcome: z
+    .enum(['pending', 'success', 'failed', 'observed', 'unknown'])
+    .optional(),
   previousDigest: z.string().optional(),
   runId: z.string().optional(),
   stackId: z.int().optional(),
@@ -1217,6 +1220,7 @@ export const zPortainerImageUpdateOutcome = z.enum([
   'success',
   'failed',
   'observed',
+  'unknown',
 ]);
 
 export const zPortainerImageUpdateTrigger = z.enum([

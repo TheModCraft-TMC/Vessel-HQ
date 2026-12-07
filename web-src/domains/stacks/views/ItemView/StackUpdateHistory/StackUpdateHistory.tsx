@@ -28,6 +28,7 @@ const outcomes: Record<Outcome, { label: string; type: BadgeType }> = {
   success: { label: 'Success', type: 'success' },
   failed: { label: 'Failed', type: 'danger' },
   observed: { label: 'Observed', type: 'info' },
+  unknown: { label: 'Unknown', type: 'muted' },
 };
 
 const SHORT_DIGEST_LENGTH = 12;
@@ -75,7 +76,7 @@ function getColumns() {
     }),
     helper.accessor('image', {
       header: 'Image',
-      cell: ({ getValue }) => getValue() || '-',
+      cell: ({ row: { original: entry } }) => <ImageCell entry={entry} />,
     }),
     helper.display({
       id: 'digests',
@@ -132,11 +133,24 @@ function OutcomeCell({ entry }: { entry: ImageUpdateHistoryEntry }) {
   const outcome = entry.outcome ? outcomes[entry.outcome] : undefined;
 
   return (
-    <div className="flex max-w-xs min-w-[10rem] flex-col gap-1 whitespace-normal">
+    <div className="flex max-w-xs flex-col gap-1 whitespace-normal">
       {outcome ? <Badge type={outcome.type}>{outcome.label}</Badge> : '-'}
       {entry.message && (
         <span className="text-muted small">{entry.message}</span>
       )}
+    </div>
+  );
+}
+
+function ImageCell({ entry }: { entry: ImageUpdateHistoryEntry }) {
+  if (!entry.attemptedImage) {
+    return <>{entry.image || '-'}</>;
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <span>{entry.image || '-'}</span>
+      <span className="text-muted small">attempted {entry.attemptedImage}</span>
     </div>
   );
 }

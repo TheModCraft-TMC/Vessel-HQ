@@ -50,6 +50,34 @@ const entries: ImageUpdateHistoryEntry[] = [
     outcome: 'failed',
     message: 'Deployment failed; see the stack status for details',
   },
+  {
+    id: 4,
+    workloadKey: '1/web/api',
+    workload: 'api',
+    workloadKind: 'compose-service',
+    image: 'nginx:1.29',
+    attemptedImage: 'nginx:does-not-exist',
+    previousDigest: digestA,
+    deployedDigest: digestA,
+    trigger: 'gitops',
+    actor: 'system',
+    startedAt: 1765100050,
+    outcome: 'failed',
+    message: 'Deployment failed; see the stack status for details',
+  },
+  {
+    id: 5,
+    workloadKey: '1/web/edge',
+    workload: 'edge',
+    workloadKind: 'swarm-service',
+    image: 'nginx:1.29',
+    previousDigest: digestA,
+    trigger: 'manual',
+    actor: 'admin',
+    startedAt: 1765100000,
+    outcome: 'unknown',
+    message: 'Swarm did not converge within 5 minutes',
+  },
 ];
 
 function renderComponent(response: ImageUpdateHistoryEntry[] = entries) {
@@ -85,9 +113,9 @@ describe('StackUpdateHistory', () => {
     expect(within(observedRow).getByText('System')).toBeVisible();
     expect(within(observedRow).getByText('Observed')).toBeVisible();
 
-    const manualRow = screen.getByText('Manual').closest('tr')!;
+    const manualRow = screen.getByText('Success').closest('tr')!;
+    expect(within(manualRow).getByText('Manual')).toBeVisible();
     expect(within(manualRow).getByText('admin')).toBeVisible();
-    expect(within(manualRow).getByText('Success')).toBeVisible();
 
     const failedRow = screen.getByText('Webhook').closest('tr')!;
     expect(within(failedRow).getByText('Whole stack')).toBeVisible();
@@ -97,6 +125,22 @@ describe('StackUpdateHistory', () => {
       within(failedRow).getByText(
         'Deployment failed; see the stack status for details'
       )
+    ).toBeVisible();
+  });
+
+  it('shows the image a failed update attempted and unknown outcomes', async () => {
+    renderComponent();
+
+    const failedRow = (await screen.findByText('GitOps')).closest('tr')!;
+    expect(within(failedRow).getByText('nginx:1.29')).toBeVisible();
+    expect(
+      within(failedRow).getByText('attempted nginx:does-not-exist')
+    ).toBeVisible();
+
+    const unknownRow = screen.getByText('edge').closest('tr')!;
+    expect(within(unknownRow).getByText('Unknown')).toBeVisible();
+    expect(
+      within(unknownRow).getByText('Swarm did not converge within 5 minutes')
     ).toBeVisible();
   });
 

@@ -2947,6 +2947,10 @@ export type PortainerImageUpdateHistoryEntry = {
    * ActorUserID is the user who started the update, 0 for the system
    */
   actorUserId?: number;
+  /**
+   * AttemptedImage is the reference a failed update tried to deploy, when it differs from Image
+   */
+  attemptedImage?: string;
   deployedDigest?: string;
   environmentId?: number;
   finishedAt?: number;
@@ -2959,7 +2963,7 @@ export type PortainerImageUpdateHistoryEntry = {
    * Message is a short, secret-free explanation, e.g. why an update failed
    */
   message?: string;
-  outcome?: 'pending' | 'success' | 'failed' | 'observed';
+  outcome?: 'pending' | 'success' | 'failed' | 'observed' | 'unknown';
   previousDigest?: string;
   /**
    * RunID groups the entries written by one stack deployment
@@ -3004,6 +3008,10 @@ export const PortainerImageUpdateOutcome = {
    * ImageUpdateOutcomeObserved
    */
   IMAGE_UPDATE_OUTCOME_OBSERVED: 'observed',
+  /**
+   * ImageUpdateOutcomeUnknown
+   */
+  IMAGE_UPDATE_OUTCOME_UNKNOWN: 'unknown',
 } as const;
 
 export type PortainerImageUpdateOutcome =
