@@ -817,6 +817,48 @@ type (
 
 	ActivityLogID int
 
+	// ImageUpdateHistoryID identifies an image update history entry
+	ImageUpdateHistoryID int
+
+	// ImageUpdateTrigger is what started an image update
+	ImageUpdateTrigger string
+
+	// ImageUpdateOutcome is the result of an image update
+	ImageUpdateOutcome string
+
+	// ImageUpdateHistoryEntry records one image update of one workload: the
+	// digest running before and after, what started it and how it ended. It never
+	// holds credentials, webhook URLs or deployment inputs.
+	ImageUpdateHistoryEntry struct {
+		ID ImageUpdateHistoryID `json:"id" example:"1"`
+		// RunID groups the entries written by one stack deployment
+		RunID string `json:"runId,omitempty"`
+		// WorkloadKey is stable across container recreation: environment, stack and
+		// service name, or environment and container name for standalone containers
+		WorkloadKey   string     `json:"workloadKey" example:"1/web/nginx"`
+		EnvironmentID EndpointID `json:"environmentId" example:"1"`
+		StackID       StackID    `json:"stackId,omitempty" example:"2"`
+		StackName     string     `json:"stackName,omitempty" example:"web"`
+		// Workload is the Compose or Swarm service name, or the container name
+		Workload     string `json:"workload" example:"nginx"`
+		WorkloadKind string `json:"workloadKind" example:"compose-service" enums:"compose-service,swarm-service,container,stack"`
+		// Image is the image reference without digest, e.g. nginx:1.27
+		Image string `json:"image" example:"nginx:1.27"`
+		// AttemptedImage is the reference a failed update tried to deploy, when it differs from Image
+		AttemptedImage string             `json:"attemptedImage,omitempty" example:"nginx:1.28"`
+		PreviousDigest string             `json:"previousDigest,omitempty" example:"sha256:4f2c..."`
+		DeployedDigest string             `json:"deployedDigest,omitempty" example:"sha256:9a1b..."`
+		Trigger        ImageUpdateTrigger `json:"trigger" example:"manual" enums:"manual,schedule,gitops,webhook,extension,observed"`
+		// ActorUserID is the user who started the update, 0 for the system
+		ActorUserID UserID             `json:"actorUserId,omitempty" example:"1"`
+		Actor       string             `json:"actor" example:"admin"`
+		StartedAt   int64              `json:"startedAt" example:"1765100000"`
+		FinishedAt  int64              `json:"finishedAt,omitempty" example:"1765100030"`
+		Outcome     ImageUpdateOutcome `json:"outcome" example:"success" enums:"pending,success,failed,observed,unknown"`
+		// Message is a short, secret-free explanation, e.g. why an update failed
+		Message string `json:"message,omitempty"`
+	}
+
 	HelmUserRepositoryID int
 
 	// HelmUserRepositories stores a Helm repository URL for the given user
@@ -2227,6 +2269,31 @@ const (
 
 // UnscopedToken marks a token that is not confined to a single environment.
 const UnscopedToken = 0
+
+const (
+	// ImageUpdateTriggerManual is an update a user started from the stack editor or Git redeploy
+	ImageUpdateTriggerManual ImageUpdateTrigger = "manual"
+	// ImageUpdateTriggerSchedule is an automatic update started by an extension image schedule
+	ImageUpdateTriggerSchedule ImageUpdateTrigger = "schedule"
+	// ImageUpdateTriggerGitOps is an update started by GitOps polling
+	ImageUpdateTriggerGitOps ImageUpdateTrigger = "gitops"
+	// ImageUpdateTriggerWebhook is an update started by a stack webhook
+	ImageUpdateTriggerWebhook ImageUpdateTrigger = "webhook"
+	// ImageUpdateTriggerExtension is an update an administrator started through an extension
+	ImageUpdateTriggerExtension ImageUpdateTrigger = "extension"
+	// ImageUpdateTriggerObserved is a change Vessel detected but did not start
+	ImageUpdateTriggerObserved ImageUpdateTrigger = "observed"
+)
+
+const (
+	ImageUpdateOutcomePending  ImageUpdateOutcome = "pending"
+	ImageUpdateOutcomeSuccess  ImageUpdateOutcome = "success"
+	ImageUpdateOutcomeFailed   ImageUpdateOutcome = "failed"
+	ImageUpdateOutcomeObserved ImageUpdateOutcome = "observed"
+	// ImageUpdateOutcomeUnknown is an update whose result could not be established,
+	// e.g. Swarm was still replacing tasks or a later update replaced it
+	ImageUpdateOutcomeUnknown ImageUpdateOutcome = "unknown"
+)
 
 const (
 	// APIVersion is the version number of the Portainer API

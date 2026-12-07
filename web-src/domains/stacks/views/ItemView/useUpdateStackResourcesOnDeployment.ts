@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { Stack, StackStatus } from '@/domains/stacks/models/types';
 import { dockerQueryKeys } from '@/domains/stacks/hooks/useDockerEnvironment';
+import { queryKeys as stackQueryKeys } from '@/domains/stacks/queries/common/query-keys';
 
 /**
  * Hook to invalidate related Docker queries when a stack finishes deploying.
@@ -33,6 +34,7 @@ export function useUpdateStackResourcesOnDeployment(stack?: Stack) {
       endpointId !== undefined
     ) {
       queryClient.invalidateQueries(dockerQueryKeys.root(endpointId));
+      queryClient.invalidateQueries(stackQueryKeys.imageUpdateHistory(id));
     }
   }, [status, endpointId, id, queryClient]);
 }

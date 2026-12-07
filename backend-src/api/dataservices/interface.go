@@ -41,6 +41,7 @@ type (
 		Workflow() WorkflowService
 		PendingActions() PendingActionsService
 		ActivityLog() ActivityLogService
+		ImageUpdateHistory() ImageUpdateHistoryService
 	}
 
 	DataStore interface {
@@ -97,6 +98,19 @@ type (
 
 	ActivityLogService interface {
 		BaseCRUD[portainer.ActivityLog, portainer.ActivityLogID]
+	}
+
+	// ImageUpdateHistoryService stores the bounded image update history of workloads
+	ImageUpdateHistoryService interface {
+		BaseCRUD[portainer.ImageUpdateHistoryEntry, portainer.ImageUpdateHistoryID]
+		// ReadByWorkload returns the entries of one workload key, newest first
+		ReadByWorkload(workloadKey string) ([]portainer.ImageUpdateHistoryEntry, error)
+		// ReadByStack returns the entries of one stack, newest first
+		ReadByStack(stackID portainer.StackID) ([]portainer.ImageUpdateHistoryEntry, error)
+		// DeleteByStack removes the history of a deleted stack
+		DeleteByStack(stackID portainer.StackID) error
+		// DeleteByEnvironment removes the history of a deleted environment
+		DeleteByEnvironment(environmentID portainer.EndpointID) error
 	}
 
 	// EdgeStackService represents a service to manage Edge stacks

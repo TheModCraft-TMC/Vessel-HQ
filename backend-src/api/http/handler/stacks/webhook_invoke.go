@@ -6,6 +6,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/stacks/deployments"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -48,7 +49,7 @@ func (handler *Handler) webhookInvoke(w http.ResponseWriter, r *http.Request) *h
 		return httperror.Conflict("Unable to update stack", errors.New("Stack deployment is already in progress"))
 	}
 
-	if err = deployments.RedeployWhenChangedFromWebhook(r.Context(), stack.ID, handler.StackDeployer, handler.DataStore, handler.GitService, handler.FileService); err != nil {
+	if err = deployments.RedeployWhenChangedFromWebhook(updatehistory.WithRecorder(r.Context(), handler.UpdateHistory), stack.ID, handler.StackDeployer, handler.DataStore, handler.GitService, handler.FileService); err != nil {
 		if _, ok := errors.AsType[*deployments.StackAuthorMissingErr](err); ok {
 			return httperror.Conflict("Autoupdate for the stack isn't available", err)
 		}

@@ -1193,6 +1193,51 @@ export const zPortainerHelmUserRepository = z.object({
   UserId: z.int().optional(),
 });
 
+export const zPortainerImageUpdateHistoryEntry = z.object({
+  actor: z.string().optional(),
+  actorUserId: z.int().optional(),
+  attemptedImage: z.string().optional(),
+  deployedDigest: z.string().optional(),
+  environmentId: z.int().optional(),
+  finishedAt: z.int().optional(),
+  id: z.int().optional(),
+  image: z.string().optional(),
+  message: z.string().optional(),
+  outcome: z
+    .enum(['pending', 'success', 'failed', 'observed', 'unknown'])
+    .optional(),
+  previousDigest: z.string().optional(),
+  runId: z.string().optional(),
+  stackId: z.int().optional(),
+  stackName: z.string().optional(),
+  startedAt: z.int().optional(),
+  trigger: z
+    .enum(['manual', 'schedule', 'gitops', 'webhook', 'extension', 'observed'])
+    .optional(),
+  workload: z.string().optional(),
+  workloadKey: z.string().optional(),
+  workloadKind: z
+    .enum(['compose-service', 'swarm-service', 'container', 'stack'])
+    .optional(),
+});
+
+export const zPortainerImageUpdateOutcome = z.enum([
+  'pending',
+  'success',
+  'failed',
+  'observed',
+  'unknown',
+]);
+
+export const zPortainerImageUpdateTrigger = z.enum([
+  'manual',
+  'schedule',
+  'gitops',
+  'webhook',
+  'extension',
+  'observed',
+]);
+
 export const zPortainerInternalAuthSettings = z.object({
   RequiredPasswordLength: z.int().optional(),
 });
@@ -7725,6 +7770,21 @@ export const zStackGitRedeployQuery = z.object({
  * Success
  */
 export const zStackGitRedeployResponse = zPortainerStack;
+
+export const zStackImageUpdateHistoryPath = z.object({
+  id: z.int(),
+});
+
+export const zStackImageUpdateHistoryQuery = z.object({
+  workload: z.string().optional(),
+});
+
+/**
+ * Success
+ */
+export const zStackImageUpdateHistoryResponse = z.array(
+  zPortainerImageUpdateHistoryEntry
+);
 
 /**
  * Stack migration details

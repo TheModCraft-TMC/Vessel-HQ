@@ -1,6 +1,7 @@
 package endpoints
 
 import (
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
@@ -26,8 +27,10 @@ func hideFields(endpoint *portainer.Endpoint) {
 // Handler is the HTTP handler used to handle environment(endpoint) operations.
 type Handler struct {
 	*mux.Router
-	requestBouncer         security.BouncerService
-	DataStore              dataservices.DataStore
+	requestBouncer security.BouncerService
+	DataStore      dataservices.DataStore
+	// UpdateHistory records service force updates of managed stacks; nil disables it
+	UpdateHistory          *updatehistory.Recorder
 	FileService            portainer.FileService
 	ProxyManager           *proxy.Manager
 	ReverseTunnelService   portainer.ReverseTunnelService

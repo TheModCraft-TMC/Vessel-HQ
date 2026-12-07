@@ -111,6 +111,10 @@ func (s *service) DeleteRecords(tx dataservices.DataStoreTx, stack *portainer.St
 		return fmt.Errorf("unable to remove the stack from the database: %w", err)
 	}
 
+	if err := tx.ImageUpdateHistory().DeleteByStack(stack.ID); err != nil {
+		return fmt.Errorf("unable to remove the image update history of the stack: %w", err)
+	}
+
 	if resourceControl != nil {
 		if err := tx.ResourceControl().Delete(resourceControl.ID); err != nil {
 			return fmt.Errorf("unable to remove the associated resource control from the database: %w", err)

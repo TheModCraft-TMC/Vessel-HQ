@@ -4159,6 +4159,126 @@ definitions:
         example: 1
         type: integer
     type: object
+  portainer.ImageUpdateHistoryEntry:
+    properties:
+      actor:
+        example: admin
+        type: string
+      actorUserId:
+        description: ActorUserID is the user who started the update, 0 for the system
+        example: 1
+        type: integer
+      attemptedImage:
+        description: AttemptedImage is the reference a failed update tried to deploy,
+          when it differs from Image
+        example: nginx:1.28
+        type: string
+      deployedDigest:
+        example: sha256:9a1b...
+        type: string
+      environmentId:
+        example: 1
+        type: integer
+      finishedAt:
+        example: 1765100030
+        type: integer
+      id:
+        example: 1
+        type: integer
+      image:
+        description: Image is the image reference without digest, e.g. nginx:1.27
+        example: nginx:1.27
+        type: string
+      message:
+        description: Message is a short, secret-free explanation, e.g. why an update
+          failed
+        type: string
+      outcome:
+        allOf:
+        - $ref: '#/definitions/portainer.ImageUpdateOutcome'
+        enum:
+        - pending
+        - success
+        - failed
+        - observed
+        - unknown
+        example: success
+      previousDigest:
+        example: sha256:4f2c...
+        type: string
+      runId:
+        description: RunID groups the entries written by one stack deployment
+        type: string
+      stackId:
+        example: 2
+        type: integer
+      stackName:
+        example: web
+        type: string
+      startedAt:
+        example: 1765100000
+        type: integer
+      trigger:
+        allOf:
+        - $ref: '#/definitions/portainer.ImageUpdateTrigger'
+        enum:
+        - manual
+        - schedule
+        - gitops
+        - webhook
+        - extension
+        - observed
+        example: manual
+      workload:
+        description: Workload is the Compose or Swarm service name, or the container
+          name
+        example: nginx
+        type: string
+      workloadKey:
+        description: |-
+          WorkloadKey is stable across container recreation: environment, stack and
+          service name, or environment and container name for standalone containers
+        example: 1/web/nginx
+        type: string
+      workloadKind:
+        enum:
+        - compose-service
+        - swarm-service
+        - container
+        - stack
+        example: compose-service
+        type: string
+    type: object
+  portainer.ImageUpdateOutcome:
+    enum:
+    - pending
+    - success
+    - failed
+    - observed
+    - unknown
+    type: string
+    x-enum-varnames:
+    - ImageUpdateOutcomePending
+    - ImageUpdateOutcomeSuccess
+    - ImageUpdateOutcomeFailed
+    - ImageUpdateOutcomeObserved
+    - ImageUpdateOutcomeUnknown
+  portainer.ImageUpdateTrigger:
+    enum:
+    - manual
+    - schedule
+    - gitops
+    - webhook
+    - extension
+    - observed
+    type: string
+    x-enum-varnames:
+    - ImageUpdateTriggerManual
+    - ImageUpdateTriggerSchedule
+    - ImageUpdateTriggerGitOps
+    - ImageUpdateTriggerWebhook
+    - ImageUpdateTriggerExtension
+    - ImageUpdateTriggerObserved
   portainer.InternalAuthSettings:
     properties:
       RequiredPasswordLength:
@@ -25796,6 +25916,48 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: Redeploy a stack
+      tags:
+      - stacks
+  /stacks/{id}/image_update_history:
+    get:
+      description: |-
+        List the recorded image updates of a Compose or Swarm stack, newest first: the digest each
+        service ran before and after, what started the update, who started it and the outcome.
+        Changes Vessel detected but did not start have the trigger and outcome "observed".
+        At most 20 entries are kept per service.
+        **Access policy**: restricted
+      operationId: StackImageUpdateHistory
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Only list the entries of this Compose or Swarm service
+        in: query
+        name: workload
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            items:
+              $ref: '#/definitions/portainer.ImageUpdateHistoryEntry'
+            type: array
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: List the image update history of a stack
       tags:
       - stacks
   /stacks/{id}/migrate:

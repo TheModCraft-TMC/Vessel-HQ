@@ -21,6 +21,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/endpointrelation"
 	"github.com/portainer/portainer/api/dataservices/extension"
 	"github.com/portainer/portainer/api/dataservices/helmuserrepository"
+	"github.com/portainer/portainer/api/dataservices/imageupdatehistory"
 	"github.com/portainer/portainer/api/dataservices/nativeextension"
 	"github.com/portainer/portainer/api/dataservices/pendingactions"
 	"github.com/portainer/portainer/api/dataservices/registry"
@@ -67,6 +68,7 @@ type Store struct {
 	EndpointRelationService   *endpointrelation.Service
 	ExtensionService          *extension.Service
 	HelmUserRepositoryService *helmuserrepository.Service
+	ImageUpdateHistoryService *imageupdatehistory.Service
 	RegistryService           *registry.Service
 	ResourceControlService    *resourcecontrol.Service
 	RoleService               *role.Service
@@ -101,6 +103,12 @@ func (store *Store) initServices() error {
 		return err
 	}
 	store.ActivityLogService = activityLogService
+
+	imageUpdateHistoryService, err := imageupdatehistory.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.ImageUpdateHistoryService = imageUpdateHistoryService
 
 	allowListService, err := allowlist.NewService(store.connection)
 	if err != nil {
@@ -298,6 +306,11 @@ func (store *Store) ActivityLog() dataservices.ActivityLogService {
 	return store.ActivityLogService
 }
 
+// ImageUpdateHistory gives access to the image update history data management layer
+func (store *Store) ImageUpdateHistory() dataservices.ImageUpdateHistoryService {
+	return store.ImageUpdateHistoryService
+}
+
 // PendingActions gives access to the PendingActions data management layer
 func (store *Store) PendingActions() dataservices.PendingActionsService {
 	return store.PendingActionsService
@@ -437,34 +450,35 @@ func (store *Store) Workflow() dataservices.WorkflowService {
 }
 
 type storeExport struct {
-	ActivityLog        []portainer.ActivityLog        `json:"activity_logs,omitempty"`
-	CustomTemplate     []portainer.CustomTemplate     `json:"customtemplates,omitempty"`
-	EdgeGroup          []portainer.EdgeGroup          `json:"edgegroups,omitempty"`
-	EdgeJob            []portainer.EdgeJob            `json:"edgejobs,omitempty"`
-	EdgeStack          []portainer.EdgeStack          `json:"edge_stack,omitempty"`
-	Endpoint           []portainer.Endpoint           `json:"endpoints,omitempty"`
-	EndpointGroup      []portainer.EndpointGroup      `json:"endpoint_groups,omitempty"`
-	EndpointRelation   []portainer.EndpointRelation   `json:"endpoint_relations,omitempty"`
-	Extensions         []portainer.Extension          `json:"extension,omitempty"`
-	HelmUserRepository []portainer.HelmUserRepository `json:"helm_user_repository,omitempty"`
-	Registry           []portainer.Registry           `json:"registries,omitempty"`
-	ResourceControl    []portainer.ResourceControl    `json:"resource_control,omitempty"`
-	Role               []portainer.Role               `json:"roles,omitempty"`
-	Schedules          []portainer.Schedule           `json:"schedules,omitempty"`
-	Settings           portainer.Settings             `json:"settings,omitzero"`
-	Snapshot           []portainer.Snapshot           `json:"snapshots,omitempty"`
-	SSLSettings        portainer.SSLSettings          `json:"ssl,omitzero"`
-	Source             []portainer.Source             `json:"sources,omitempty"`
-	Stack              []portainer.Stack              `json:"stacks,omitempty"`
-	Tag                []portainer.Tag                `json:"tags,omitempty"`
-	TeamMembership     []portainer.TeamMembership     `json:"team_membership,omitempty"`
-	Team               []portainer.Team               `json:"teams,omitempty"`
-	TunnelServer       portainer.TunnelServerInfo     `json:"tunnel_server,omitzero"`
-	User               []portainer.User               `json:"users,omitempty"`
-	Version            models.Version                 `json:"version,omitzero"`
-	Webhook            []portainer.Webhook            `json:"webhooks,omitempty"`
-	Workflow           []portainer.Workflow           `json:"workflows,omitempty"`
-	Metadata           map[string]any                 `json:"metadata,omitempty"`
+	ActivityLog        []portainer.ActivityLog             `json:"activity_logs,omitempty"`
+	CustomTemplate     []portainer.CustomTemplate          `json:"customtemplates,omitempty"`
+	EdgeGroup          []portainer.EdgeGroup               `json:"edgegroups,omitempty"`
+	EdgeJob            []portainer.EdgeJob                 `json:"edgejobs,omitempty"`
+	EdgeStack          []portainer.EdgeStack               `json:"edge_stack,omitempty"`
+	Endpoint           []portainer.Endpoint                `json:"endpoints,omitempty"`
+	EndpointGroup      []portainer.EndpointGroup           `json:"endpoint_groups,omitempty"`
+	EndpointRelation   []portainer.EndpointRelation        `json:"endpoint_relations,omitempty"`
+	Extensions         []portainer.Extension               `json:"extension,omitempty"`
+	HelmUserRepository []portainer.HelmUserRepository      `json:"helm_user_repository,omitempty"`
+	ImageUpdateHistory []portainer.ImageUpdateHistoryEntry `json:"image_update_history,omitempty"`
+	Registry           []portainer.Registry                `json:"registries,omitempty"`
+	ResourceControl    []portainer.ResourceControl         `json:"resource_control,omitempty"`
+	Role               []portainer.Role                    `json:"roles,omitempty"`
+	Schedules          []portainer.Schedule                `json:"schedules,omitempty"`
+	Settings           portainer.Settings                  `json:"settings,omitzero"`
+	Snapshot           []portainer.Snapshot                `json:"snapshots,omitempty"`
+	SSLSettings        portainer.SSLSettings               `json:"ssl,omitzero"`
+	Source             []portainer.Source                  `json:"sources,omitempty"`
+	Stack              []portainer.Stack                   `json:"stacks,omitempty"`
+	Tag                []portainer.Tag                     `json:"tags,omitempty"`
+	TeamMembership     []portainer.TeamMembership          `json:"team_membership,omitempty"`
+	Team               []portainer.Team                    `json:"teams,omitempty"`
+	TunnelServer       portainer.TunnelServerInfo          `json:"tunnel_server,omitzero"`
+	User               []portainer.User                    `json:"users,omitempty"`
+	Version            models.Version                      `json:"version,omitzero"`
+	Webhook            []portainer.Webhook                 `json:"webhooks,omitempty"`
+	Workflow           []portainer.Workflow                `json:"workflows,omitempty"`
+	Metadata           map[string]any                      `json:"metadata,omitempty"`
 }
 
 func (store *Store) Export(filename string) (err error) {
@@ -475,6 +489,14 @@ func (store *Store) Export(filename string) (err error) {
 		}
 	} else {
 		backup.ActivityLog = entries
+	}
+
+	if entries, err := store.ImageUpdateHistory().ReadAll(); err != nil {
+		if !store.IsErrObjectNotFound(err) {
+			log.Error().Err(err).Msg("exporting Image Update History")
+		}
+	} else {
+		backup.ImageUpdateHistory = entries
 	}
 
 	if c, err := store.CustomTemplate().ReadAll(); err != nil {
@@ -718,6 +740,12 @@ func (store *Store) Import(filename string) (err error) {
 	for _, v := range backup.ActivityLog {
 		if err := store.ActivityLog().Update(v.ID, &v); err != nil {
 			log.Warn().Err(err).Msg("failed to update the activity log in the database")
+		}
+	}
+
+	for _, v := range backup.ImageUpdateHistory {
+		if err := store.ImageUpdateHistory().Update(v.ID, &v); err != nil {
+			log.Warn().Err(err).Msg("failed to update the image update history in the database")
 		}
 	}
 

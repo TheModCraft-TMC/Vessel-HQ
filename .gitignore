@@ -29,3 +29,7 @@ go.work.local.sum
 # Python test and tooling caches
 __pycache__/
 *.py[cod]
+
+# Server binaries built with go build from backend-src
+/backend-src/portainer
+/backend-src/api/cmd/portainer/portainer

@@ -13,6 +13,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
 	"go.podman.io/image/v5/docker"
+	"go.podman.io/image/v5/docker/reference"
 	imagetypes "go.podman.io/image/v5/types"
 )
 
@@ -186,4 +187,46 @@ func ParseRepoTag(repoTag string) *Image {
 	}
 
 	return &image
+}
+
+// LocalRepoDigest returns the repository digest of a local image that belongs to
+// the repository of the given image reference, such as "nginx:1.27". A digest
+// pinned in the reference wins when the image carries it. It returns "" when the
+// image has no digest for that repository, for example a local build, or when it
+// has several and the reference does not say which one runs.
+func LocalRepoDigest(repoDigests []string, imageReference string) digest.Digest {
+	ref, err := reference.ParseNormalizedNamed(imageReference)
+	if err != nil {
+		return ""
+	}
+
+	var pinned digest.Digest
+	if canonical, ok := ref.(reference.Canonical); ok {
+		pinned = canonical.Digest()
+	}
+
+	var match digest.Digest
+	for _, repoDigest := range repoDigests {
+		named, err := reference.ParseNormalizedNamed(repoDigest)
+		if err != nil || named.Name() != ref.Name() {
+			continue
+		}
+
+		canonical, ok := named.(reference.Canonical)
+		if !ok {
+			continue
+		}
+
+		d := canonical.Digest()
+		if pinned != "" && d == pinned {
+			return d
+		}
+
+		if match != "" && match != d {
+			return ""
+		}
+		match = d
+	}
+
+	return match
 }
