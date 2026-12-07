@@ -20,7 +20,7 @@ func TestBuildUnpackerCmdPassesValidatedCommit(t *testing.T) {
 		opts := testKeepFilesOptions()
 		opts.gitCommit = testValidatedCommit
 
-		cmd, err := (&stackDeployer{}).buildUnpackerCmdForStack(testRemoteStack(), operation, opts)
+		cmd, _, err := (&stackDeployer{}).buildUnpackerCmdForStack(testRemoteStack(), operation, opts)
 		require.NoError(t, err)
 		assert.Contains(t, cmd, "--git-commit="+testValidatedCommit, operation)
 		// The reference stays a reference: a commit id there fails with "reference not found"
@@ -28,14 +28,18 @@ func TestBuildUnpackerCmdPassesValidatedCommit(t *testing.T) {
 	}
 }
 
-func TestBuildUnpackerCmdTeardownHasNoCommit(t *testing.T) {
+func TestBuildUnpackerCmdTeardownHasNoInputOrCommit(t *testing.T) {
 	t.Parallel()
 
+	stack := testRemoteStack()
+	stack.Env = []portainer.Pair{{Name: "DB_PASSWORD", Value: testSecretValue}}
 	opts := testKeepFilesOptions()
 
 	for _, operation := range []StackRemoteOperation{OperationUndeploy, OperationComposeStop, OperationSwarmUndeploy, OperationSwarmStop} {
-		cmd, err := (&stackDeployer{}).buildUnpackerCmdForStack(testRemoteStack(), operation, opts)
+		cmd, input, err := (&stackDeployer{}).buildUnpackerCmdForStack(stack, operation, opts)
 		require.NoError(t, err)
+		assert.Nil(t, input, operation)
+		assert.NotContains(t, strings.Join(cmd, " "), testSecretValue, operation)
 		assert.NotContains(t, strings.Join(cmd, " "), "--git-commit", operation)
 	}
 }

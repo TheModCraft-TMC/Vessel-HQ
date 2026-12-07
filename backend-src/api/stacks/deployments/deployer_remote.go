@@ -1,6 +1,7 @@
 package deployments
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/hex"
@@ -33,10 +34,15 @@ import (
 )
 
 const (
-	// The image must support --git-commit
+	// The image must support --git-commit and --input-file
 	defaultUnpackerImage       = "themodcrafttmc/compose-unpacker:2.39.3.2.4"
 	composeUnpackerImageEnvVar = "COMPOSE_UNPACKER_IMAGE"
 	composePathPrefix          = "portainer-compose-unpacker"
+
+	// The input is copied into the unpacker container, outside any bind mount, before it
+	// starts; the unpacker deletes it after reading and the container is removed afterwards
+	unpackerInputDir  = "vessel-unpacker"
+	unpackerInputPath = "/" + unpackerInputDir + "/input.json"
 )
 
 type RemoteStackDeployer interface {
@@ -310,7 +316,7 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 
 	opts.composeDestination = composeDestination
 
-	cmd, err := d.buildUnpackerCmdForStack(stack, operation, opts)
+	cmd, input, err := d.buildUnpackerCmdForStack(stack, operation, opts)
 	if err != nil {
 		return errors.Wrap(err, "unable to build command for unpacker")
 	}
@@ -338,6 +344,12 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 			log.Warn().Err(err).Msg("unable to remove unpacker container")
 		}
 	}()
+
+	if input != nil {
+		if err := copyUnpackerInput(ctx, cli, unpackerContainer.ID, input); err != nil {
+			return err
+		}
+	}
 
 	if _, err := cli.ContainerStart(ctx, unpackerContainer.ID, dockerclient.ContainerStartOptions{}); err != nil {
 		return errors.Wrap(err, "start unpacker container error")
@@ -530,6 +542,56 @@ func isGitCommitID(commit string) bool {
 	_, err := hex.DecodeString(commit)
 
 	return err == nil
+}
+
+// copyUnpackerInput writes the input to unpackerInputPath in the created, not yet started,
+// container. Unlike the command line, the container's filesystem is not shown by docker inspect.
+func copyUnpackerInput(ctx context.Context, cli *dockerclient.Client, containerID string, input []byte) error {
+	archive, err := unpackerInputArchive(input)
+	if err != nil {
+		return errors.Wrap(err, "unable to prepare the unpacker input")
+	}
+
+	if _, err := cli.CopyToContainer(ctx, containerID, dockerclient.CopyToContainerOptions{
+		DestinationPath: "/",
+		Content:         archive,
+	}); err != nil {
+		return errors.Wrap(err, "unable to copy the input into the unpacker container")
+	}
+
+	return nil
+}
+
+func unpackerInputArchive(input []byte) (io.Reader, error) {
+	buf := &bytes.Buffer{}
+	tw := tar.NewWriter(buf)
+
+	if err := tw.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeDir,
+		Name:     unpackerInputDir + "/",
+		Mode:     0o700,
+	}); err != nil {
+		return nil, err
+	}
+
+	if err := tw.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeReg,
+		Name:     strings.TrimPrefix(unpackerInputPath, "/"),
+		Mode:     0o600,
+		Size:     int64(len(input)),
+	}); err != nil {
+		return nil, err
+	}
+
+	if _, err := tw.Write(input); err != nil {
+		return nil, err
+	}
+
+	if err := tw.Close(); err != nil {
+		return nil, err
+	}
+
+	return buf, nil
 }
 
 func requiresPortainerStackConfig(operation StackRemoteOperation) bool {

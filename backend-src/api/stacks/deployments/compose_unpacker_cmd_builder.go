@@ -7,6 +7,8 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/portainer/portainer/api/internal/registryutils"
+
+	"github.com/segmentio/encoding/json"
 )
 
 type StackRemoteOperation string
@@ -43,9 +45,11 @@ type unpackerCmdBuilderOptions struct {
 	gitConfig              *gittypes.RepoConfig
 	// gitCommit pins the deployed commit to the one Vessel validated
 	gitCommit string
+	// inputFile is where the unpacker reads values that must stay off its command line
+	inputFile string
 }
 
-type buildCmdFunc func(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string
+type buildCmdFunc func(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string) []string
 
 var funcmap = map[StackRemoteOperation]buildCmdFunc{
 	OperationDeploy:        buildDeployCmd,
@@ -58,21 +62,33 @@ var funcmap = map[StackRemoteOperation]buildCmdFunc{
 	OperationSwarmStop:     buildSwarmStopCmd,
 }
 
-// build the unpacker cmd for stack based on stackOperation
-func (d *stackDeployer) buildUnpackerCmdForStack(stack *portainer.Stack, operation StackRemoteOperation, opts unpackerCmdBuilderOptions) ([]string, error) {
+// build the unpacker cmd for stack based on stackOperation. The returned input holds the
+// stack environment, which can contain resolved secrets: it must reach the unpacker at
+// unpackerInputPath, never on the command line that docker inspect shows.
+func (d *stackDeployer) buildUnpackerCmdForStack(stack *portainer.Stack, operation StackRemoteOperation, opts unpackerCmdBuilderOptions) (cmd []string, input []byte, err error) {
 	fn := funcmap[operation]
 	if fn == nil {
-		return nil, fmt.Errorf("unknown stack operation %s", operation)
+		return nil, nil, fmt.Errorf("unknown stack operation %s", operation)
+	}
+
+	if operationResolvesSecrets(operation) {
+		if input, err = buildUnpackerInput(stack.Env); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	opts.inputFile = ""
+	if input != nil {
+		opts.inputFile = unpackerInputPath
 	}
 
 	registriesStrings := generateRegistriesStrings(opts.registries, d.dataStore)
-	envStrings := getEnv(stack.Env)
 
-	return fn(stack, opts, registriesStrings, envStrings), nil
+	return fn(stack, opts, registriesStrings), input, nil
 }
 
-// deploy [-u username -p password] [--skip-tls-verify] [--force-recreate] [-r] [-k] [--env KEY1=VALUE1 --env KEY2=VALUE2] [--git-commit=<sha>] <git-repo-url> <ref> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
-func buildDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
+// deploy [-u username -p password] [--skip-tls-verify] [--force-recreate] [-r] [-k] [--input-file=<path>] [--git-commit=<sha>] <git-repo-url> <ref> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
+func buildDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string) []string {
 	cmd := []string{UnpackerCmdDeploy}
 	cmd = appendGitAuthIfNeeded(cmd, opts.gitConfig)
 	cmd = appendSkipTLSVerifyIfNeeded(cmd, opts.gitConfig)
@@ -87,7 +103,7 @@ func buildDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, regi
 		cmd = append(cmd, "-r")
 	}
 
-	cmd = append(cmd, env...)
+	cmd = appendInputFileIfNeeded(cmd, opts.inputFile)
 	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
 	cmd = append(cmd,
@@ -102,7 +118,7 @@ func buildDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, regi
 }
 
 // undeploy [-u username -p password] [-k] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
-func buildUndeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
+func buildUndeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string) []string {
 	cmd := []string{UnpackerCmdUndeploy}
 	cmd = appendGitAuthIfNeeded(cmd, opts.gitConfig)
 	cmd = appendFlatIfNeeded(cmd, opts.flat)
@@ -116,8 +132,8 @@ func buildUndeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, re
 	return append(cmd, stack.AdditionalFiles...)
 }
 
-// deploy [-u username -p password] [--skip-tls-verify] [-k] [--env KEY1=VALUE1 --env KEY2=VALUE2] [--git-commit=<sha>] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
-func buildComposeStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
+// deploy [-u username -p password] [--skip-tls-verify] [-k] [--input-file=<path>] [--git-commit=<sha>] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
+func buildComposeStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string) []string {
 	cmd := []string{UnpackerCmdDeploy}
 	cmd = appendGitAuthIfNeeded(cmd, opts.gitConfig)
 	cmd = appendSkipTLSVerifyIfNeeded(cmd, opts.gitConfig)
@@ -126,7 +142,7 @@ func buildComposeStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions
 	cmd = appendSourceDirIfNeeded(cmd, opts.sourceDir)
 	cmd = appendDeploymentDirIfNeeded(cmd, opts.deploymentDir)
 	cmd = appendCleanupDeploymentFilesIfNeeded(cmd, opts.cleanupDeploymentFiles)
-	cmd = append(cmd, env...)
+	cmd = appendInputFileIfNeeded(cmd, opts.inputFile)
 	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
 	cmd = append(cmd, opts.gitConfig.URL,
@@ -140,7 +156,7 @@ func buildComposeStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions
 }
 
 // undeploy [-u username -p password] [-k] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
-func buildComposeStopCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
+func buildComposeStopCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string) []string {
 	cmd := []string{UnpackerCmdUndeploy}
 	cmd = appendGitAuthIfNeeded(cmd, opts.gitConfig)
 	cmd = appendFlatIfNeeded(cmd, opts.flat)
@@ -155,8 +171,8 @@ func buildComposeStopCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions,
 	return append(cmd, stack.AdditionalFiles...)
 }
 
-// swarm-deploy [-u username -p password] [--skip-tls-verify] [--force-recreate] [-f] [-r] [-k] [--env KEY1=VALUE1 --env KEY2=VALUE2] [--git-commit=<sha>] <git-repo-url> <git-ref> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
-func buildSwarmDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
+// swarm-deploy [-u username -p password] [--skip-tls-verify] [--force-recreate] [-f] [-r] [-k] [--input-file=<path>] [--git-commit=<sha>] <git-repo-url> <git-ref> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
+func buildSwarmDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string) []string {
 	cmd := []string{UnpackerCmdSwarmDeploy}
 	cmd = appendGitAuthIfNeeded(cmd, opts.gitConfig)
 	cmd = appendSkipTLSVerifyIfNeeded(cmd, opts.gitConfig)
@@ -174,7 +190,7 @@ func buildSwarmDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions,
 		cmd = append(cmd, "-r")
 	}
 
-	cmd = append(cmd, env...)
+	cmd = appendInputFileIfNeeded(cmd, opts.inputFile)
 	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
 	cmd = append(cmd, opts.gitConfig.URL,
@@ -188,15 +204,15 @@ func buildSwarmDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions,
 }
 
 // swarm-undeploy [-k] <project-name> <destination>
-func buildSwarmUndeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
+func buildSwarmUndeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string) []string {
 	cmd := []string{UnpackerCmdSwarmUndeploy}
 	cmd = appendFlatIfNeeded(cmd, opts.flat)
 	cmd = appendKeepFilesIfNeeded(cmd, opts.keepFiles)
 	return append(cmd, stack.Name, opts.composeDestination)
 }
 
-// swarm-deploy [-u username -p password] [-f] [-r] [-k] [--skip-tls-verify] [--env KEY1=VALUE1 --env KEY2=VALUE2] [--git-commit=<sha>] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
-func buildSwarmStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
+// swarm-deploy [-u username -p password] [-f] [-r] [-k] [--skip-tls-verify] [--input-file=<path>] [--git-commit=<sha>] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
+func buildSwarmStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string) []string {
 	cmd := []string{UnpackerCmdSwarmDeploy, "-f", "-r"}
 	cmd = appendSkipTLSVerifyIfNeeded(cmd, opts.gitConfig)
 	cmd = appendFlatIfNeeded(cmd, opts.flat)
@@ -204,7 +220,7 @@ func buildSwarmStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, 
 	cmd = appendSourceDirIfNeeded(cmd, opts.sourceDir)
 	cmd = appendDeploymentDirIfNeeded(cmd, opts.deploymentDir)
 	cmd = appendCleanupDeploymentFilesIfNeeded(cmd, opts.cleanupDeploymentFiles)
-	cmd = append(cmd, getEnv(stack.Env)...)
+	cmd = appendInputFileIfNeeded(cmd, opts.inputFile)
 	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
 	cmd = append(cmd, opts.gitConfig.URL,
@@ -218,7 +234,7 @@ func buildSwarmStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, 
 }
 
 // swarm-undeploy [-k] <project-name> <destination>
-func buildSwarmStopCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
+func buildSwarmStopCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string) []string {
 	cmd := []string{UnpackerCmdSwarmUndeploy}
 	cmd = appendFlatIfNeeded(cmd, opts.flat)
 	return append(cmd, "-k", stack.Name, opts.composeDestination)
@@ -288,6 +304,14 @@ func appendCleanupDeploymentFilesIfNeeded(cmd []string, cleanup bool) []string {
 	return cmd
 }
 
+func appendInputFileIfNeeded(cmd []string, inputFile string) []string {
+	if inputFile != "" {
+		cmd = append(cmd, "--input-file="+inputFile)
+	}
+
+	return cmd
+}
+
 func appendGitCommitIfNeeded(cmd []string, commit string) []string {
 	if commit != "" {
 		cmd = append(cmd, "--git-commit="+commit)
@@ -317,15 +341,25 @@ func generateRegistriesStrings(registries []portainer.Registry, dataStore datase
 	return cmds
 }
 
-func getEnv(env []portainer.Pair) []string {
-	if len(env) == 0 {
-		return nil
-	}
+// unpackerInput is the JSON the unpacker reads from --input-file
+type unpackerInput struct {
+	Env []string `json:"env"`
+}
 
-	cmd := []string{}
+// buildUnpackerInput returns nil when there is nothing to pass
+func buildUnpackerInput(env []portainer.Pair) ([]byte, error) {
+	entries := make([]string, 0, len(env))
 	for _, pair := range env {
-		cmd = append(cmd, fmt.Sprintf(`--env=%s=%s`, pair.Name, pair.Value))
+		if pair.Name == "" {
+			continue
+		}
+
+		entries = append(entries, pair.Name+"="+pair.Value)
 	}
 
-	return cmd
+	if len(entries) == 0 {
+		return nil, nil
+	}
+
+	return json.Marshal(unpackerInput{Env: entries})
 }
