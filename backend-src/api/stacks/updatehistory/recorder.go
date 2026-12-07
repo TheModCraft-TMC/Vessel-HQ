@@ -23,14 +23,12 @@ const (
 	// SystemActor names updates no user started.
 	SystemActor = "system"
 
-	failedMessage       = "Deployment failed; see the stack status for details"
-	notConvergedMessage = "Swarm has not finished replacing tasks"
-	timeoutMessage      = "Swarm did not converge within 5 minutes"
-	supersededMessage   = "A later update replaced this one before it finished"
-	removedMessage      = "The service was removed before the update finished"
-	unknownMessage      = "The running digest could not be read"
-	interruptedMessage  = "Interrupted by a server restart"
-	maxActivityItems    = 50
+	failedMessage      = "Deployment failed; see the stack status for details"
+	replacingMessage   = "Swarm was still replacing tasks"
+	supersededMessage  = "A later update replaced this one before it finished"
+	unknownMessage     = "The running digest could not be read"
+	interruptedMessage = "Interrupted by a server restart"
+	maxActivityItems   = 50
 )
 
 // Actor is who started an update.
@@ -53,19 +51,12 @@ type Options struct {
 }
 
 // Recorder writes image update history entries for stack deployments. One
-// recorder serves the whole server and stops Swarm follow-ups when its context
-// ends. It never holds a stack's lock while a deployment runs: only while it
-// reads digests and writes records.
+// recorder serves the whole server. It never holds a stack's lock while a
+// deployment runs: only while it reads digests and writes records.
 type Recorder struct {
-	ctx       context.Context
 	store     dataservices.DataStore
 	inspector Inspector
 	now       func() time.Time
-
-	// Swarm convergence follow-up after a deployment returned
-	convergeInterval time.Duration
-	convergeTimeout  time.Duration
-	followUps        sync.WaitGroup
 
 	mu     sync.Mutex
 	stacks map[portainer.StackID]*stackState
@@ -81,22 +72,19 @@ type stackState struct {
 	// guarded by Recorder.mu
 	refs   int
 	active int
+	// owners maps each workload to the unfinished run recording it
 	owners map[string]*Run
 	// claimed is the number of the newest run that took each workload
 	claimed map[string]uint64
 }
 
-// NewRecorder returns a recorder whose background work ends with ctx. A nil
-// inspector records outcomes without digests.
-func NewRecorder(ctx context.Context, store dataservices.DataStore, inspector Inspector) *Recorder {
+// NewRecorder returns a recorder. A nil inspector records outcomes without digests.
+func NewRecorder(store dataservices.DataStore, inspector Inspector) *Recorder {
 	return &Recorder{
-		ctx:              ctx,
-		store:            store,
-		inspector:        inspector,
-		now:              time.Now,
-		convergeInterval: 10 * time.Second,
-		convergeTimeout:  5 * time.Minute,
-		stacks:           map[portainer.StackID]*stackState{},
+		store:     store,
+		inspector: inspector,
+		now:       time.Now,
+		stacks:    map[portainer.StackID]*stackState{},
 	}
 }
 
@@ -129,7 +117,7 @@ func (r *Recorder) acquire(stackID portainer.StackID) *stackState {
 	return state
 }
 
-// release forgets a stack's state once nothing uses it and no update is running or pending.
+// release forgets a stack's state once nothing uses it and no update is running.
 func (r *Recorder) release(stackID portainer.StackID, state *stackState) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -152,20 +140,13 @@ type Run struct {
 	// entries is guarded by state.mu
 	entries map[string]*portainer.ImageUpdateHistoryEntry
 
-	beforeImages   map[string]string
-	beforeVersions map[string]uint64
-	beforeSpecs    map[string]string
-	// finishSpecs is the Swarm spec image each service was left at: the rollout
-	// a follow-up waits for
-	finishSpecs map[string]string
-	attempted   map[string]string
+	beforeImages map[string]string
+	beforeSpecs  map[string]string
+	attempted    map[string]string
 
 	// guarded by state.mu
 	finished bool
-	audited  bool
 	gone     bool
-	// guarded by Recorder.mu
-	cancel context.CancelFunc
 }
 
 // Begin writes a pending entry for every workload the stack runs before the
@@ -185,18 +166,16 @@ func (r *Recorder) begin(ctx context.Context, endpoint *portainer.Endpoint, stac
 
 	state := r.acquire(stack.ID)
 	run := &Run{
-		recorder:       r,
-		state:          state,
-		id:             newRunID(),
-		endpoint:       endpoint,
-		stack:          portainer.Stack{ID: stack.ID, Name: stack.Name, EndpointID: stack.EndpointID, Type: stack.Type},
-		opts:           opts,
-		entries:        map[string]*portainer.ImageUpdateHistoryEntry{},
-		beforeImages:   map[string]string{},
-		beforeVersions: map[string]uint64{},
-		beforeSpecs:    map[string]string{},
-		finishSpecs:    map[string]string{},
-		attempted:      attemptedImages(stack),
+		recorder:     r,
+		state:        state,
+		id:           newRunID(),
+		endpoint:     endpoint,
+		stack:        portainer.Stack{ID: stack.ID, Name: stack.Name, EndpointID: stack.EndpointID, Type: stack.Type},
+		opts:         opts,
+		entries:      map[string]*portainer.ImageUpdateHistoryEntry{},
+		beforeImages: map[string]string{},
+		beforeSpecs:  map[string]string{},
+		attempted:    attemptedImages(stack),
 	}
 
 	r.mu.Lock()
@@ -232,7 +211,6 @@ func (r *Recorder) begin(ctx context.Context, endpoint *portainer.Endpoint, stac
 
 	for _, w := range before {
 		run.beforeImages[w.Key] = w.Image
-		run.beforeVersions[w.Key] = w.Version
 		run.beforeSpecs[w.Key] = w.Spec
 
 		entry := run.newEntry(w)
@@ -251,37 +229,25 @@ func (r *Recorder) begin(ctx context.Context, endpoint *portainer.Endpoint, stac
 	return run
 }
 
-// supersede makes run the owner of the given workloads. An older run whose entry
-// for one of them is still pending ends that entry: what the workload ends up
+// supersede makes run the owner of the given workloads. An older run still
+// recording one of them ends its entry for it: what the workload ends up
 // running is no longer its result. Its other workloads are not touched. The
 // caller holds the stack's lock.
 func (r *Recorder) supersede(state *stackState, run *Run, keys []string) {
-	var older []*Run
 	r.mu.Lock()
+	older := map[string]*Run{}
 	for _, key := range keys {
 		if old := state.owners[key]; old != nil && old != run {
-			older = append(older, old)
+			older[key] = old
 		}
 		state.owners[key] = run
 		state.claimed[key] = max(state.claimed[key], run.seq)
 	}
 	r.mu.Unlock()
 
-	for _, old := range older {
-		for _, key := range keys {
-			if entry, ok := old.entries[key]; ok && entry.Outcome == portainer.ImageUpdateOutcomePending {
-				old.finalize(entry, portainer.ImageUpdateOutcomeUnknown, supersededMessage)
-			}
-		}
-
-		if !old.pending() && old.finished {
-			// Nothing left to follow: stop its follow-up and report it
-			r.mu.Lock()
-			if old.cancel != nil {
-				old.cancel()
-			}
-			r.mu.Unlock()
-			old.audit()
+	for key, old := range older {
+		if entry, ok := old.entries[key]; ok && entry.Outcome == portainer.ImageUpdateOutcomePending {
+			old.finalize(entry, portainer.ImageUpdateOutcomeUnknown, supersededMessage)
 		}
 	}
 }
@@ -321,8 +287,7 @@ func (run *Run) Release(ctx context.Context) {
 }
 
 // Finish records the outcome of the deployment with the digests running
-// afterwards. Swarm services that still replace tasks stay pending and are
-// followed up in the background. Only the first call counts.
+// afterwards. Only the first call counts.
 func (run *Run) Finish(ctx context.Context, deployErr error) {
 	if run == nil {
 		return
@@ -336,46 +301,23 @@ func (run *Run) Finish(ctx context.Context, deployErr error) {
 	}
 	run.finished = true
 
-	followingUp := false
 	defer func() {
-		// Also on panic: the deployment is over, and so is the run unless it is followed up
+		// Also on panic: the deployment and the run are over
 		r.mu.Lock()
 		run.state.active--
 		r.mu.Unlock()
 		run.state.mu.Unlock()
-
-		if !followingUp {
-			run.end()
-		}
+		run.end()
 	}()
 
 	after, ok := r.workloads(context.WithoutCancel(ctx), run.endpoint, &run.stack)
-	after = run.scope(after)
 	if ok {
-		run.apply(after, deployErr, false)
-		for _, w := range after {
-			run.finishSpecs[w.Key] = w.Spec
-		}
+		run.apply(run.scope(after), deployErr)
 	} else {
-		run.applyUnknown(deployErr, r.inspector == nil || run.stack.Type != portainer.DockerSwarmStack)
+		run.applyUnknown(deployErr)
 	}
 
-	if run.gone || !run.pending() {
-		run.audit()
-		return
-	}
-
-	followCtx, cancel := context.WithCancel(r.ctx)
-	r.mu.Lock()
-	run.cancel = cancel
-	r.mu.Unlock()
-
-	followingUp = true
-	r.followUps.Go(func() {
-		defer cancel()
-		defer run.end()
-		run.followUp(followCtx)
-	})
+	run.audit()
 }
 
 // end gives up the run's workloads and its use of the stack's state.
@@ -392,10 +334,10 @@ func (run *Run) end() {
 	r.release(run.stack.ID, run.state)
 }
 
-// apply updates the run's entries from the workloads found after the deployment.
-// A follow-up only settles entries still pending, and only while the service is
-// at the version the deployment left it at.
-func (run *Run) apply(after []Workload, deployErr error, followUp bool) {
+// apply settles the run's entries from the workloads found after the deployment.
+// Swarm services still replacing tasks end unknown: what they will run is not
+// known yet.
+func (run *Run) apply(after []Workload, deployErr error) {
 	now := run.recorder.now().Unix()
 	found := make(map[string]bool, len(after))
 
@@ -405,23 +347,6 @@ func (run *Run) apply(after []Workload, deployErr error, followUp bool) {
 		entry, existed := run.entries[w.Key]
 		if existed && entry.Outcome != portainer.ImageUpdateOutcomePending {
 			continue
-		}
-
-		if followUp {
-			if !existed {
-				continue
-			}
-
-			spec, seeded := run.finishSpecs[w.Key]
-			if !seeded {
-				// Finish could not read the service: this is the rollout to follow
-				run.finishSpecs[w.Key] = w.Spec
-			} else if w.Spec != spec {
-				// The service was set to another image since: what it runs is not this update's result.
-				// Swarm's own progress updates change the version, not the image.
-				run.finalize(entry, portainer.ImageUpdateOutcomeUnknown, supersededMessage)
-				continue
-			}
 		}
 
 		if !existed && !run.claim(w.Key) {
@@ -439,23 +364,19 @@ func (run *Run) apply(after []Workload, deployErr error, followUp bool) {
 			entry.Image = w.Image
 		}
 		entry.DeployedDigest = w.Digest
-
-		failure := w.Failure
-		if !created && run.beforeVersions[w.Key] == w.Version {
-			// The deployment did not touch this service: an old update status is not its result
-			failure = ""
-		}
+		entry.FinishedAt = now
 
 		switch {
 		case deployErr != nil:
 			entry.Outcome = portainer.ImageUpdateOutcomeFailed
 			entry.Message = failedMessage
-		case failure != "":
+		case w.Failure != "" && run.touched(w):
 			entry.Outcome = portainer.ImageUpdateOutcomeFailed
-			entry.Message = failure
+			entry.Message = w.Failure
 		case !w.Converged:
-			entry.Outcome = portainer.ImageUpdateOutcomePending
-			entry.Message = notConvergedMessage
+			entry.Outcome = portainer.ImageUpdateOutcomeUnknown
+			entry.Message = replacingMessage
+			entry.DeployedDigest = ""
 		default:
 			entry.Outcome = portainer.ImageUpdateOutcomeSuccess
 			entry.Message = ""
@@ -465,10 +386,6 @@ func (run *Run) apply(after []Workload, deployErr error, followUp bool) {
 			if attempted := run.attemptedImage(w.Name); attempted != entry.Image {
 				entry.AttemptedImage = attempted
 			}
-		}
-
-		if entry.Outcome != portainer.ImageUpdateOutcomePending {
-			entry.FinishedAt = now
 		}
 
 		if run.unchanged(entry, created, w) {
@@ -493,8 +410,6 @@ func (run *Run) apply(after []Workload, deployErr error, followUp bool) {
 		}
 
 		switch {
-		case followUp:
-			run.finalize(entry, portainer.ImageUpdateOutcomeUnknown, removedMessage)
 		case deployErr != nil:
 			// The failed deployment left the service stopped or removed
 			entry.Outcome = portainer.ImageUpdateOutcomeFailed
@@ -535,6 +450,18 @@ func (run *Run) claim(key string) bool {
 	return true
 }
 
+// touched tells whether the run deployed a service: a single-service run its
+// service, a stack deployment the services its stack files name (all of them
+// when the files could not be read). A paused or rolled back Swarm update of a
+// service it did not deploy is not its failure.
+func (run *Run) touched(w Workload) bool {
+	if run.opts.Workload != "" || len(run.attempted) == 0 {
+		return true
+	}
+
+	return run.attemptedImage(w.Name) != ""
+}
+
 // unchanged tells a deployment that left a service's image as it was. Only users
 // asking for a pull keep such an entry: periodic GitOps, webhook and scheduled
 // runs would otherwise push real updates out of the bounded history.
@@ -563,84 +490,26 @@ func (run *Run) unchanged(entry *portainer.ImageUpdateHistoryEntry, created bool
 	return !run.opts.Repull && run.beforeImages[entry.WorkloadKey] == entry.Image
 }
 
-func (run *Run) followUp(ctx context.Context) {
-	deadline := run.recorder.now().Add(run.recorder.convergeTimeout)
-	ticker := time.NewTicker(run.recorder.convergeInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			// Server shutdown, or later runs took over every workload
-			return
-		case <-ticker.C:
-		}
-
-		if done := run.followUpTick(ctx, deadline); done {
-			return
-		}
-	}
-}
-
-// followUpTick settles what converged and reports whether nothing is left to follow.
-func (run *Run) followUpTick(ctx context.Context, deadline time.Time) bool {
-	run.state.mu.Lock()
-	defer run.state.mu.Unlock()
-
-	if !run.pending() {
-		return true
-	}
-
-	if !run.recorder.now().Before(deadline) {
-		// Too late: whatever runs now is not known to be this update's result
-		run.finalizePending(portainer.ImageUpdateOutcomeUnknown, timeoutMessage)
-	} else if after, ok := run.recorder.workloads(ctx, run.endpoint, &run.stack); ok {
-		run.apply(run.scope(after), nil, true)
-	}
-
-	if run.pending() && !run.gone {
-		return false
-	}
-
-	run.audit()
-
-	return true
-}
-
-// applyUnknown records outcomes when the workloads could not be read after the
-// deployment. Without final, successful entries stay pending for a later read.
-func (run *Run) applyUnknown(deployErr error, final bool) {
+// applyUnknown records outcomes when the workloads could not be read after the deployment.
+func (run *Run) applyUnknown(deployErr error) {
 	now := run.recorder.now().Unix()
 	for _, entry := range run.entries {
 		if entry.Outcome != portainer.ImageUpdateOutcomePending {
 			continue
 		}
 
-		switch {
-		case deployErr != nil:
+		entry.FinishedAt = now
+		if deployErr != nil {
 			entry.Outcome = portainer.ImageUpdateOutcomeFailed
 			entry.Message = failedMessage
-			entry.FinishedAt = now
-		case final:
+		} else {
 			entry.Outcome = portainer.ImageUpdateOutcomeSuccess
-			entry.FinishedAt = now
 			if run.recorder.inspector != nil {
 				entry.Message = unknownMessage
 			}
-		default:
-			continue
 		}
 
 		run.save(entry)
-	}
-}
-
-// finalizePending ends the entries still pending without a known result.
-func (run *Run) finalizePending(outcome portainer.ImageUpdateOutcome, message string) {
-	for _, entry := range run.entries {
-		if entry.Outcome == portainer.ImageUpdateOutcomePending {
-			run.finalize(entry, outcome, message)
-		}
 	}
 }
 
@@ -651,16 +520,6 @@ func (run *Run) finalize(entry *portainer.ImageUpdateHistoryEntry, outcome porta
 	entry.DeployedDigest = ""
 	entry.FinishedAt = run.recorder.now().Unix()
 	run.save(entry)
-}
-
-func (run *Run) pending() bool {
-	for _, entry := range run.entries {
-		if entry.Outcome == portainer.ImageUpdateOutcomePending {
-			return true
-		}
-	}
-
-	return false
 }
 
 // attemptedImage returns the reference the stack files ask for, for Compose service
@@ -762,15 +621,13 @@ func (run *Run) remove(entry *portainer.ImageUpdateHistoryEntry) {
 	delete(run.entries, entry.WorkloadKey)
 }
 
-// audit writes one compact Activity log entry for the run, once, unless it
-// recorded nothing or its stack was deleted. It holds no secrets: only names,
-// image references, digests, the trigger and outcomes. The caller holds the
-// stack's lock.
+// audit writes one compact Activity log entry for the run, unless it recorded
+// nothing or its stack was deleted. It holds no secrets: only names, image
+// references, digests, the trigger and outcomes.
 func (run *Run) audit() {
-	if run.audited || run.gone || len(run.entries) == 0 {
+	if run.gone || len(run.entries) == 0 {
 		return
 	}
-	run.audited = true
 
 	entries := make([]portainer.ImageUpdateHistoryEntry, 0, len(run.entries))
 	for _, entry := range run.entries {
@@ -793,11 +650,6 @@ func (r *Recorder) workloads(ctx context.Context, endpoint *portainer.Endpoint, 
 	}
 
 	return workloads, true
-}
-
-// Wait blocks until background Swarm follow-ups finished. Tests use it.
-func (r *Recorder) Wait() {
-	r.followUps.Wait()
 }
 
 // FinalizeInterruptedTx ends the entries a previous server process left pending

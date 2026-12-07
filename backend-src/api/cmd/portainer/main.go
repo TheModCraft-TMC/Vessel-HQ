@@ -598,9 +598,8 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	vaultTokenRenewer := gitopssecrets.NewVaultTokenRenewer(dataStore)
 	vaultTokenRenewer.Start(shutdownCtx)
 	stackDeployer := deployments.NewStackDeployer(swarmStackManager, composeStackManager, kubernetesDeployer, dockerClientFactory, dataStore)
-	// One recorder for all deployments: it serializes each stack's runs and its
-	// Swarm follow-ups end with the server
-	updateHistory := updatehistory.NewRecorder(shutdownCtx, dataStore, updatehistory.NewDockerInspector(dockerClientFactory))
+	// One recorder for all deployments, so overlapping updates of a stack see each other
+	updateHistory := updatehistory.NewRecorder(dataStore, updatehistory.NewDockerInspector(dockerClientFactory))
 	// Updates the previous process left pending have no known result; settle
 	// them before GitOps polling can start new ones
 	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {

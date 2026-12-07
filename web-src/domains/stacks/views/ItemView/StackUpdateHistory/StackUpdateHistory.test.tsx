@@ -76,7 +76,7 @@ const entries: ImageUpdateHistoryEntry[] = [
     actor: 'admin',
     startedAt: 1765100000,
     outcome: 'unknown',
-    message: 'Swarm did not converge within 5 minutes',
+    message: 'Swarm was still replacing tasks',
   },
 ];
 
@@ -140,7 +140,7 @@ describe('StackUpdateHistory', () => {
     const unknownRow = screen.getByText('edge').closest('tr')!;
     expect(within(unknownRow).getByText('Unknown')).toBeVisible();
     expect(
-      within(unknownRow).getByText('Swarm did not converge within 5 minutes')
+      within(unknownRow).getByText('Swarm was still replacing tasks')
     ).toBeVisible();
   });
 

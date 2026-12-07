@@ -41,7 +41,7 @@ func runRecordedStackUpdate(t *testing.T, stackID portainer.StackID, failing boo
 		StackFileContent:       "services:\n  web:\n    image: nginx:latest",
 		RepullImageAndRedeploy: true,
 	})
-	setup.handler.UpdateHistory = updatehistory.NewRecorder(t.Context(), setup.store, nil)
+	setup.handler.UpdateHistory = updatehistory.NewRecorder(setup.store, nil)
 	if failing {
 		setup.handler.StackDeployer = failingStackDeployer{testhelpers.NewTestStackDeployer()}
 	}
@@ -210,7 +210,7 @@ func TestImageCheckRecordsChangesVesselDidNotStart(t *testing.T) {
 	handler := NewHandler(testhelpers.NewTestRequestBouncer(), nil)
 	handler.DataStore = store
 	handler.DockerClientFactory = dockerclient.NewClientFactory(nil, nil)
-	handler.UpdateHistory = updatehistory.NewRecorder(t.Context(), store, nil)
+	handler.UpdateHistory = updatehistory.NewRecorder(store, nil)
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, mockCreateStackRequestWithSecurityContext(http.MethodGet, "/stacks/1/images_status", nil))

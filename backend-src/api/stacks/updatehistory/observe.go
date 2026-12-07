@@ -34,10 +34,6 @@ func (r *Recorder) Observe(stack *portainer.Stack, workloads []Workload, checked
 
 	r.mu.Lock()
 	running := state.active > 0
-	owned := make(map[string]bool, len(state.owners))
-	for key := range state.owners {
-		owned[key] = true
-	}
 	r.mu.Unlock()
 	if running {
 		// A deployment of the stack is in progress: what runs now may be its doing
@@ -66,11 +62,6 @@ func (r *Recorder) Observe(stack *portainer.Stack, workloads []Workload, checked
 	var observed []portainer.ImageUpdateHistoryEntry
 	for _, w := range workloads {
 		if w.Digest == "" || !w.Converged || w.Failure != "" {
-			continue
-		}
-
-		if owned[w.Key] {
-			// An update by Vessel of this workload has not finished
 			continue
 		}
 

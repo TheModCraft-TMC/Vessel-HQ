@@ -124,8 +124,7 @@ func swarmTestService(image string, update *swarm.UpdateStatus) swarm.Service {
 	replicas := uint64(2)
 
 	return swarm.Service{
-		ID:   "svc",
-		Meta: swarm.Meta{Version: swarm.Version{Index: 7}},
+		ID: "svc",
 		Spec: swarm.ServiceSpec{
 			Annotations:  swarm.Annotations{Name: "edge_api", Labels: map[string]string{swarmNamespaceLabel: "edge"}},
 			TaskTemplate: swarm.TaskSpec{ContainerSpec: &swarm.ContainerSpec{Image: image}},
@@ -158,7 +157,7 @@ func TestSwarmWorkloadConvergence(t *testing.T) {
 	require.Equal(t, digestB, converged.Digest)
 	require.Equal(t, "nginx:1.27", converged.Image)
 	require.Equal(t, "edge_api", converged.Name)
-	require.Equal(t, uint64(7), converged.Version)
+	require.Equal(t, newImage, converged.Spec)
 
 	replacing := swarmWorkload(swarmTestService(newImage, nil), []swarm.Task{
 		swarmTask(oldImage, swarm.TaskStateRunning),

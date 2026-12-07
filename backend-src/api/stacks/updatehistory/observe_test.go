@@ -92,7 +92,7 @@ func TestObserveNeverLabelsUnfinishedVesselUpdates(t *testing.T) {
 
 	for _, last := range []portainer.ImageUpdateHistoryEntry{
 		{PreviousDigest: digestA, Outcome: portainer.ImageUpdateOutcomePending},
-		{PreviousDigest: digestA, Outcome: portainer.ImageUpdateOutcomeUnknown, Message: timeoutMessage},
+		{PreviousDigest: digestA, Outcome: portainer.ImageUpdateOutcomeUnknown, Message: replacingMessage},
 		{PreviousDigest: digestA, Outcome: portainer.ImageUpdateOutcomeFailed, Message: interruptedMessage},
 	} {
 		recorder, store := newTestRecorder(t, nil)
@@ -155,7 +155,7 @@ func TestObserveSkipsUnconvergedAndUnknownDigests(t *testing.T) {
 		Outcome: portainer.ImageUpdateOutcomeSuccess, StartedAt: 1, FinishedAt: 1,
 	}))
 
-	observed, err := recorder.Observe(swarmStack, []Workload{swarmService("api", digestB, false, 1), swarmService("api", "", true, 1)}, time.Now())
+	observed, err := recorder.Observe(swarmStack, []Workload{swarmService("api", digestB, false), swarmService("api", "", true)}, time.Now())
 	require.NoError(t, err)
 	require.Empty(t, observed)
 }

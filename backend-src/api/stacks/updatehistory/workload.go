@@ -59,9 +59,6 @@ type Workload struct {
 	Converged bool
 	// Failure is set when Swarm paused or rolled back the service update
 	Failure string
-	// Version is the Swarm service version; it changes with every service update
-	// and when Swarm records the progress of one
-	Version uint64
 	// Spec is the image a Swarm service is set to run, digest included: it
 	// identifies a rollout
 	Spec string
@@ -251,7 +248,7 @@ func swarmWorkload(service swarm.Service, tasks []swarm.Task, resolve func(swarm
 
 	w := Workload{
 		Name: service.Spec.Name, Kind: KindSwarmService, Image: DisplayReference(specImage), Converged: true,
-		Version: service.Version.Index, Spec: specImage, ScaledToZero: scaledToZero(service),
+		Spec: specImage, ScaledToZero: scaledToZero(service),
 	}
 
 	if status := service.UpdateStatus; status != nil {

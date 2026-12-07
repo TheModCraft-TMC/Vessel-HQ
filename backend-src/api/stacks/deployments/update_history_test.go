@@ -46,7 +46,7 @@ func (s staticInspector) Workloads(context.Context, *portainer.Endpoint, *portai
 func withHistory(t *testing.T, store dataservices.DataStore, inspector updatehistory.Inspector) context.Context {
 	t.Helper()
 
-	return updatehistory.WithRecorder(t.Context(), updatehistory.NewRecorder(t.Context(), store, inspector))
+	return updatehistory.WithRecorder(t.Context(), updatehistory.NewRecorder(store, inspector))
 }
 
 func stackHistory(t require.TestingT, store dataservices.DataStore, stackID portainer.StackID) []portainer.ImageUpdateHistoryEntry {

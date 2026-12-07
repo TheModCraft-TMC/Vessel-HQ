@@ -2291,7 +2291,7 @@ const (
 	ImageUpdateOutcomeFailed   ImageUpdateOutcome = "failed"
 	ImageUpdateOutcomeObserved ImageUpdateOutcome = "observed"
 	// ImageUpdateOutcomeUnknown is an update whose result could not be established,
-	// e.g. Swarm did not converge in time or a later update replaced it
+	// e.g. Swarm was still replacing tasks or a later update replaced it
 	ImageUpdateOutcomeUnknown ImageUpdateOutcome = "unknown"
 )
 
