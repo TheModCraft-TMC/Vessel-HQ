@@ -47,6 +47,8 @@ export async function invokeStackExtension<T>(
       enabled: boolean;
       mode: 'monitor-only' | 'automatic';
       intervalMinutes: number;
+      /** Write-only webhook target. Omit to keep the stored one, `''` removes it. */
+      notifyWebhookUrl?: string;
     };
   },
   binding: { revision: number; packageDigest: string }
@@ -81,6 +83,8 @@ export async function watchStackTraffic<T>(
       enabled: boolean;
       mode: 'monitor-only' | 'automatic';
       intervalMinutes: number;
+      /** Write-only webhook target. Omit to keep the stored one, `''` removes it. */
+      notifyWebhookUrl?: string;
     };
   },
   binding: { revision: number; packageDigest: string },

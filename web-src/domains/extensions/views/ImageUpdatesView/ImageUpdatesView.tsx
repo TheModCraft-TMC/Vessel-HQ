@@ -333,7 +333,7 @@ function statusLabel(status: string) {
 type Schedule = Pick<
   NonNullable<StackDeliverySnapshot['automation']>,
   'version' | 'enabled' | 'mode' | 'intervalMinutes'
->;
+> & { notifyWebhookUrl?: string };
 
 function ScheduleForm({
   policy,
@@ -353,9 +353,13 @@ function ScheduleForm({
   const [interval, setInterval] = useState(
     policy?.intervalMinutes.toString() ?? '60'
   );
+  // The webhook URL is write-only: the host only reports whether one is set.
+  const [webhook, setWebhook] = useState('');
+  const [removeWebhook, setRemoveWebhook] = useState(false);
   const save = useMutation(onSave);
   const modeId = useId();
   const intervalId = useId();
+  const webhookId = useId();
   const scheduleAllowed = canSchedule && (mode !== 'automatic' || canUpdate);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -368,11 +372,17 @@ function ScheduleForm({
       intervalMinutes > 1440
     )
       return;
+    const target = webhook.trim();
     save.mutate({
       version: policy?.version || 0,
       enabled,
       mode,
       intervalMinutes,
+      ...(removeWebhook
+        ? { notifyWebhookUrl: '' }
+        : target
+          ? { notifyWebhookUrl: target }
+          : {}),
     });
   }
 
@@ -422,6 +432,40 @@ function ScheduleForm({
           onChange={(event) => setInterval(event.target.value)}
         />
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={webhookId}>Notification webhook</label>
+        <input
+          id={webhookId}
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={
+            policy?.notifyConfigured
+              ? 'Configured. Enter a new URL to replace it'
+              : 'https://hooks.example.com/…'
+          }
+          value={webhook}
+          disabled={save.isLoading || removeWebhook}
+          onChange={(event) => setWebhook(event.target.value)}
+        />
+        {policy?.notifyConfigured && (
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={removeWebhook}
+              disabled={save.isLoading}
+              onChange={(event) => setRemoveWebhook(event.target.checked)}
+            />
+            Remove webhook
+          </label>
+        )}
+      </div>
+      <p>
+        {policy?.notifyConfigured
+          ? 'Scheduled checks send one webhook notification per new image digest. The stored URL is not shown.'
+          : 'Optional. Scheduled checks send one notification per new image digest to a public http or https URL.'}
+      </p>
       {enabled && mode === 'automatic' && (
         <p>Automatic redeployment can restart this stack’s workloads.</p>
       )}

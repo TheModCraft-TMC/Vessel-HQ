@@ -97,3 +97,128 @@ test('saves a monitor-only schedule for the approved stack and binding', async (
     expect(invoke).toHaveBeenCalledTimes(3);
   });
 });
+
+test('sends a new webhook target once and never shows the stored one', async () => {
+  invoke.mockReset();
+  const snapshot = {
+    environmentId: 1,
+    stackId: 2,
+    name: 'Storefront',
+    images: [],
+    version: 'stack-revision',
+    automation: {
+      version: 1,
+      enabled: true,
+      mode: 'monitor-only',
+      intervalMinutes: 15,
+      environmentId: 1,
+      stackId: 2,
+      lastCheck: 0,
+      lastOutcome: '',
+      notifyConfigured: false,
+    },
+  };
+  invoke
+    .mockResolvedValueOnce(snapshot)
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({
+      ...snapshot,
+      automation: {
+        ...snapshot.automation,
+        version: 2,
+        notifyConfigured: true,
+      },
+    });
+  const user = userEvent.setup();
+  const View = withTestQueryProvider(StackImageSchedules);
+  render(<View environmentId={1} />);
+
+  await user.selectOptions(screen.getByLabelText('Stack'), '2');
+  await user.type(
+    await screen.findByLabelText('Notification webhook'),
+    ' https://hooks.example.com/T0KEN '
+  );
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+
+  await waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith(
+      8,
+      'stacks.images.configure',
+      {
+        environmentId: 1,
+        stackId: 2,
+        automation: {
+          version: 1,
+          enabled: true,
+          mode: 'monitor-only',
+          intervalMinutes: 15,
+          notifyWebhookUrl: 'https://hooks.example.com/T0KEN',
+        },
+      },
+      { revision: 2, packageDigest: 'digest' }
+    );
+    expect(invoke).toHaveBeenCalledTimes(3);
+  });
+  expect(await screen.findByLabelText('Notification webhook')).toHaveValue('');
+  expect(screen.getByLabelText('Notification webhook')).toHaveAttribute(
+    'placeholder',
+    'Configured. Enter a new URL to replace it'
+  );
+  expect(screen.queryByDisplayValue(/T0KEN/)).toBeNull();
+});
+
+test('removes a stored webhook target', async () => {
+  invoke.mockReset();
+  const automation = {
+    version: 3,
+    enabled: true,
+    mode: 'monitor-only',
+    intervalMinutes: 30,
+    environmentId: 1,
+    stackId: 2,
+    lastCheck: 0,
+    lastOutcome: '',
+    notifyConfigured: true,
+  };
+  const snapshot = {
+    environmentId: 1,
+    stackId: 2,
+    name: 'Storefront',
+    images: [],
+    version: 'stack-revision',
+    automation,
+  };
+  invoke
+    .mockResolvedValueOnce(snapshot)
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce(snapshot);
+  const user = userEvent.setup();
+  const View = withTestQueryProvider(StackImageSchedules);
+  render(<View environmentId={1} />);
+
+  await user.selectOptions(screen.getByLabelText('Stack'), '2');
+  await user.click(
+    await screen.findByRole('checkbox', { name: 'Remove webhook' })
+  );
+  expect(screen.getByLabelText('Notification webhook')).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith(
+      8,
+      'stacks.images.configure',
+      {
+        environmentId: 1,
+        stackId: 2,
+        automation: {
+          version: 3,
+          enabled: true,
+          mode: 'monitor-only',
+          intervalMinutes: 30,
+          notifyWebhookUrl: '',
+        },
+      },
+      { revision: 2, packageDigest: 'digest' }
+    )
+  );
+});

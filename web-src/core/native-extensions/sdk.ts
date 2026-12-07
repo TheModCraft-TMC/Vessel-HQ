@@ -40,6 +40,8 @@ export interface NativeExtensionProps {
         enabled: boolean;
         mode: 'monitor-only' | 'automatic';
         intervalMinutes: number;
+        /** Write-only webhook target. Omit to keep the stored one, `''` removes it. */
+        notifyWebhookUrl?: string;
       };
     }
   ): Promise<T>;
@@ -115,6 +117,8 @@ export interface StackDeliverySnapshot {
     stackId: number;
     lastCheck: number;
     lastOutcome: string;
+    /** Whether a webhook target is stored. The URL itself is never returned. */
+    notifyConfigured?: boolean;
   };
   environmentId: number;
   stackId: number;
