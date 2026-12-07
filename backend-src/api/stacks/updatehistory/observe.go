@@ -1,6 +1,8 @@
 package updatehistory
 
 import (
+	"context"
+	"errors"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
@@ -32,6 +34,10 @@ func (r *Recorder) Observe(stack *portainer.Stack, workloads []Workload, checked
 
 	r.mu.Lock()
 	running := state.active > 0
+	owned := make(map[string]bool, len(state.owners))
+	for key := range state.owners {
+		owned[key] = true
+	}
 	r.mu.Unlock()
 	if running {
 		// A deployment of the stack is in progress: what runs now may be its doing
@@ -60,6 +66,11 @@ func (r *Recorder) Observe(stack *portainer.Stack, workloads []Workload, checked
 	var observed []portainer.ImageUpdateHistoryEntry
 	for _, w := range workloads {
 		if w.Digest == "" || !w.Converged || w.Failure != "" {
+			continue
+		}
+
+		if owned[w.Key] {
+			// An update by Vessel of this workload has not finished
 			continue
 		}
 
@@ -93,7 +104,16 @@ func (r *Recorder) Observe(stack *portainer.Stack, workloads []Workload, checked
 		return nil, nil
 	}
 
-	if err := r.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+	err := r.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		exists, err := stackExistsTx(tx, stack)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			// Deleted meanwhile, with its history
+			return errStackGone
+		}
+
 		for i := range observed {
 			if err := tx.ImageUpdateHistory().Create(&observed[i]); err != nil {
 				return err
@@ -101,7 +121,11 @@ func (r *Recorder) Observe(stack *portainer.Stack, workloads []Workload, checked
 		}
 
 		return nil
-	}); err != nil {
+	})
+	if errors.Is(err, errStackGone) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 
@@ -109,4 +133,22 @@ func (r *Recorder) Observe(stack *portainer.Stack, workloads []Workload, checked
 	log.Debug().Int("stack_id", int(stack.ID)).Int("count", len(observed)).Msg("recorded image changes not started by Vessel")
 
 	return observed, nil
+}
+
+// ObserveRunning reads what a stack's services run across the cluster and
+// records the changes Vessel did not start. Swarm stacks use it: the image check
+// only sees the containers of the node it talks to, while the task list covers
+// every node, and a service whose running tasks disagree is not observed.
+func (r *Recorder) ObserveRunning(ctx context.Context, endpoint *portainer.Endpoint, stack *portainer.Stack) ([]portainer.ImageUpdateHistoryEntry, error) {
+	if r == nil || r.inspector == nil || stack == nil {
+		return nil, nil
+	}
+
+	checkedAt := r.now()
+	workloads, err := r.inspector.Workloads(ctx, endpoint, stack)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.Observe(stack, workloads, checkedAt)
 }

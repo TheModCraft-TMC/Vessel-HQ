@@ -57,6 +57,7 @@ func (f deployFunc) GetResponse() string            { return "" }
 const (
 	digestA = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	digestB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	digestC = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 )
 
 var (
@@ -77,11 +78,21 @@ func swarmService(name, digest string, converged bool, version uint64) Workload 
 	return Workload{Key: StackWorkloadKey(1, "edge", name), Name: name, Kind: KindSwarmService, Image: "nginx:latest", Digest: digest, Converged: converged, Version: version}
 }
 
+func withSpec(w Workload, spec string) Workload {
+	w.Spec = spec
+
+	return w
+}
+
 func newTestRecorder(t *testing.T, inspector Inspector) (*Recorder, dataservices.DataStore) {
 	t.Helper()
 
 	_, store := datastore.MustNewTestStore(t, false, false)
 	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		if err := tx.Endpoint().Create(&portainer.Endpoint{ID: testEndpoint.ID, Name: "local"}); err != nil {
+			return err
+		}
+
 		for _, stack := range []*portainer.Stack{composeStack, swarmStack} {
 			if err := tx.Stack().Create(&portainer.Stack{ID: stack.ID, Name: stack.Name, EndpointID: stack.EndpointID, Type: stack.Type}); err != nil {
 				return err
@@ -379,10 +390,10 @@ func TestSwarmFollowUpDoesNotAdoptALaterRollout(t *testing.T) {
 	t.Parallel()
 
 	inspector := &sequenceInspector{results: [][]Workload{
-		{swarmService("api", digestA, true, 1)},
-		{swarmService("api", digestA, false, 2)},
-		// Someone else updated the service meanwhile
-		{swarmService("api", digestB, true, 3)},
+		{withSpec(swarmService("api", digestA, true, 1), "nginx@"+digestA)},
+		{withSpec(swarmService("api", digestA, false, 2), "nginx@"+digestB)},
+		// Someone else set the service to another image meanwhile
+		{withSpec(swarmService("api", digestC, true, 3), "nginx@"+digestC)},
 	}}
 	recorder, store := newTestRecorder(t, inspector)
 
@@ -739,4 +750,275 @@ func TestNothingIsWrittenBackForADeletedStack(t *testing.T) {
 	require.Empty(t, history(t, store, composeStack.ID))
 	require.Empty(t, activity(t, store))
 	require.Zero(t, stackStates(recorder))
+}
+
+// R2: Swarm writes its own update status, which bumps the service version
+func TestSwarmProgressUpdatesDoNotSupersedeTheRollout(t *testing.T) {
+	t.Parallel()
+
+	spec := "nginx@" + digestB
+	inspector := &sequenceInspector{results: [][]Workload{
+		{withSpec(swarmService("api", digestA, true, 1), "nginx@"+digestA)},
+		{withSpec(swarmService("api", digestA, false, 2), spec)},
+		{withSpec(swarmService("api", digestA, false, 3), spec)},
+		{withSpec(swarmService("api", digestB, true, 4), spec)},
+	}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
+	run.Finish(t.Context(), nil)
+	recorder.Wait()
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, portainer.ImageUpdateOutcomeSuccess, entries[0].Outcome)
+	require.Equal(t, digestB, entries[0].DeployedDigest)
+}
+
+// R2: Finish could not read the services; the first read seeds the rollout
+func TestFollowUpSeedsTheRolloutWhenFinishCouldNotRead(t *testing.T) {
+	t.Parallel()
+
+	spec := "nginx@" + digestB
+	inspector := &sequenceInspector{
+		results: [][]Workload{
+			{withSpec(swarmService("api", digestA, true, 1), "nginx@"+digestA)},
+			nil,
+			{withSpec(swarmService("api", digestA, false, 3), spec)},
+			{withSpec(swarmService("api", digestB, true, 4), spec)},
+		},
+		errs: []error{nil, errors.New("engine unavailable")},
+	}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
+	run.Finish(t.Context(), nil)
+	recorder.Wait()
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, portainer.ImageUpdateOutcomeSuccess, entries[0].Outcome)
+	require.Equal(t, digestB, entries[0].DeployedDigest)
+}
+
+// R3: nothing is written back for a deleted environment
+func TestNothingIsWrittenBackForADeletedEnvironment(t *testing.T) {
+	t.Parallel()
+
+	inspector := &sequenceInspector{results: [][]Workload{{composeWorkload("nginx", digestA)}, {composeWorkload("nginx", digestB)}}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, composeStack, manualRepull)
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		if err := tx.Endpoint().DeleteEndpoint(testEndpoint.ID); err != nil {
+			return err
+		}
+
+		return tx.ImageUpdateHistory().DeleteByEnvironment(testEndpoint.ID)
+	}))
+	run.Finish(t.Context(), nil)
+
+	require.Empty(t, history(t, store, composeStack.ID))
+	require.Empty(t, activity(t, store))
+}
+
+// R3: the image check does not restore the history of a deleted stack
+func TestObserveDoesNotWriteForADeletedStack(t *testing.T) {
+	t.Parallel()
+
+	recorder, store := newTestRecorder(t, nil)
+	require.NoError(t, store.ImageUpdateHistory().Create(&portainer.ImageUpdateHistoryEntry{
+		WorkloadKey: StackWorkloadKey(1, "web", "nginx"), EnvironmentID: 1, StackID: composeStack.ID,
+		DeployedDigest: digestA, Outcome: portainer.ImageUpdateOutcomeSuccess, StartedAt: 1, FinishedAt: 1,
+	}))
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		// The stack record goes first; its history in the same teardown
+		return tx.Stack().Delete(composeStack.ID)
+	}))
+
+	observed, err := recorder.Observe(composeStack, []Workload{composeWorkload("nginx", digestB)}, time.Now())
+	require.NoError(t, err)
+	require.Empty(t, observed)
+	require.Len(t, history(t, store, composeStack.ID), 1, "only the entry that existed")
+	require.Empty(t, activity(t, store))
+}
+
+// R4: a periodic run over a service scaled to zero records nothing
+func TestUnchangedServiceScaledToZeroIsNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	idle := withSpec(swarmService("worker", "", true, 1), "nginx@"+digestA)
+	idle.ScaledToZero = true
+	after := idle
+	after.Version = 2
+	inspector := &sequenceInspector{results: [][]Workload{{idle}, {after}}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	for range 3 {
+		inspector.set([]Workload{idle}, []Workload{after})
+		run := recorder.Begin(t.Context(), testEndpoint, swarmStack, gitOps)
+		run.Finish(t.Context(), nil)
+	}
+	recorder.Wait()
+
+	require.Empty(t, history(t, store, swarmStack.ID))
+	require.Empty(t, activity(t, store))
+}
+
+// R5: a follow-up past its deadline does not record success
+func TestAnExpiredFollowUpDoesNotRecordSuccess(t *testing.T) {
+	t.Parallel()
+
+	spec := "nginx@" + digestB
+	inspector := &sequenceInspector{results: [][]Workload{
+		{withSpec(swarmService("api", digestA, true, 1), "nginx@"+digestA)},
+		{withSpec(swarmService("api", digestA, false, 2), spec)},
+		{withSpec(swarmService("api", digestB, true, 2), spec)},
+	}}
+	recorder, store := newTestRecorder(t, inspector)
+	recorder.convergeTimeout = 0
+
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
+	run.Finish(t.Context(), nil)
+	recorder.Wait()
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, portainer.ImageUpdateOutcomeUnknown, entries[0].Outcome)
+	require.Equal(t, timeoutMessage, entries[0].Message)
+}
+
+// R6: an overlapping run does not claim a service another running run added
+func TestOverlappingRunsDoNotClaimEachOthersNewServices(t *testing.T) {
+	t.Parallel()
+
+	inspector := &sequenceInspector{results: [][]Workload{{composeWorkload("nginx", digestA)}}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	first := recorder.Begin(t.Context(), testEndpoint, composeStack, manualRepull)
+	second := recorder.Begin(t.Context(), testEndpoint, composeStack, manualRepull)
+
+	// The second run adds "cache"; the first is still deploying
+	inspector.set([]Workload{composeWorkload("nginx", digestA), composeWorkload("cache", digestB)})
+	second.Finish(t.Context(), nil)
+	first.Finish(t.Context(), nil)
+
+	byRun := map[string][]string{}
+	for _, entry := range history(t, store, composeStack.ID) {
+		byRun[entry.RunID] = append(byRun[entry.RunID], entry.Workload)
+	}
+	require.NotContains(t, byRun[first.id], "cache")
+	require.Contains(t, byRun[second.id], "cache")
+}
+
+// R6: the image check leaves alone a workload whose Vessel update is unfinished
+func TestObserveSkipsWorkloadsOwnedByAnUnfinishedRun(t *testing.T) {
+	t.Parallel()
+
+	spec := "nginx@" + digestB
+	inspector := &sequenceInspector{results: [][]Workload{
+		{withSpec(swarmService("api", digestA, true, 1), "nginx@"+digestA), withSpec(swarmService("db", digestA, true, 1), "db@"+digestA)},
+		{withSpec(swarmService("api", digestA, false, 2), spec), withSpec(swarmService("db", digestB, true, 2), "db@"+digestB)},
+	}}
+	recorder, _ := newTestRecorder(t, inspector)
+	recorder.convergeInterval = time.Hour
+
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, manualRepull)
+	run.Finish(t.Context(), nil)
+
+	// api is still rolling out: running B on some node is this run's doing
+	observed, err := recorder.Observe(swarmStack, []Workload{withSpec(swarmService("api", digestB, true, 3), spec)}, time.Now().Add(2*time.Second))
+	require.NoError(t, err)
+	require.Empty(t, observed)
+}
+
+type panickingInspector struct{}
+
+func (panickingInspector) Workloads(context.Context, *portainer.Endpoint, *portainer.Stack) ([]Workload, error) {
+	panic("inspect")
+}
+
+// R9: a panic while Begin or Finish read the stack leaves nothing behind
+func TestPanicsWhileReadingTheStackLeaveNothingBehind(t *testing.T) {
+	t.Parallel()
+
+	_, store := newTestRecorder(t, nil)
+	recorder := NewRecorder(t.Context(), store, panickingInspector{})
+
+	require.PanicsWithValue(t, "inspect", func() {
+		recorder.Begin(t.Context(), testEndpoint, composeStack, manualRepull)
+	})
+	require.Zero(t, stackStates(recorder))
+
+	recorder.inspector = nil
+	run := recorder.Begin(t.Context(), testEndpoint, composeStack, manualRepull)
+	recorder.inspector = panickingInspector{}
+	require.PanicsWithValue(t, "inspect", func() { run.Finish(t.Context(), nil) })
+	require.Zero(t, stackStates(recorder))
+
+	// The image check is not blocked by a run that never finished
+	recorder.inspector = nil
+	require.NoError(t, store.ImageUpdateHistory().Create(&portainer.ImageUpdateHistoryEntry{
+		WorkloadKey: StackWorkloadKey(1, "web", "nginx"), EnvironmentID: 1, StackID: composeStack.ID,
+		DeployedDigest: digestA, Outcome: portainer.ImageUpdateOutcomeSuccess, StartedAt: 1, FinishedAt: 1,
+	}))
+	observed, err := recorder.Observe(composeStack, []Workload{composeWorkload("nginx", digestB)}, time.Now().Add(2*time.Second))
+	require.NoError(t, err)
+	require.Len(t, observed, 1)
+}
+
+// R7: Swarm services are observed from the cluster-wide reading only when settled
+func TestObserveRunningUsesTheClusterWideReading(t *testing.T) {
+	t.Parallel()
+
+	inspector := &sequenceInspector{results: [][]Workload{{swarmService("api", digestB, false, 2)}}}
+	recorder, store := newTestRecorder(t, inspector)
+	require.NoError(t, store.ImageUpdateHistory().Create(&portainer.ImageUpdateHistoryEntry{
+		WorkloadKey: StackWorkloadKey(1, "edge", "api"), EnvironmentID: 1, StackID: swarmStack.ID,
+		DeployedDigest: digestA, Outcome: portainer.ImageUpdateOutcomeSuccess, StartedAt: 1, FinishedAt: 1,
+	}))
+
+	// Tasks on some node still run another digest
+	observed, err := recorder.ObserveRunning(t.Context(), testEndpoint, swarmStack)
+	require.NoError(t, err)
+	require.Empty(t, observed)
+
+	inspector.set([]Workload{swarmService("api", digestB, true, 3)})
+	observed, err = recorder.ObserveRunning(t.Context(), testEndpoint, swarmStack)
+	require.NoError(t, err)
+	require.Len(t, observed, 1)
+}
+
+// R10: time spent waiting to record does not shorten the deployment
+func TestRecordingDoesNotEatTheDeploymentDeadline(t *testing.T) {
+	t.Parallel()
+
+	recorder, _ := newTestRecorder(t, nil)
+	state := recorder.acquire(composeStack.ID)
+	state.mu.Lock()
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		state.mu.Unlock()
+		recorder.release(composeStack.ID, state)
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+
+	var left time.Duration
+	deployment := recorder.Deployment(deadlineReader{left: &left}, testEndpoint, composeStack, manualRepull)
+	require.NoError(t, deployment.Deploy(ctx))
+	require.Greater(t, left, 350*time.Millisecond, "the deployment kept the time it had when it was started")
+}
+
+type deadlineReader struct {
+	deployFunc
+	left *time.Duration
+}
+
+func (d deadlineReader) Deploy(ctx context.Context) error {
+	deadline, _ := ctx.Deadline()
+	*d.left = time.Until(deadline)
+
+	return nil
 }

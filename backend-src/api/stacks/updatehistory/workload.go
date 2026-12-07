@@ -60,7 +60,13 @@ type Workload struct {
 	// Failure is set when Swarm paused or rolled back the service update
 	Failure string
 	// Version is the Swarm service version; it changes with every service update
+	// and when Swarm records the progress of one
 	Version uint64
+	// Spec is the image a Swarm service is set to run, digest included: it
+	// identifies a rollout
+	Spec string
+	// ScaledToZero is a replicated Swarm service set to run no task
+	ScaledToZero bool
 }
 
 // Inspector reads the current workloads of a stack.
@@ -243,7 +249,10 @@ func swarmWorkload(service swarm.Service, tasks []swarm.Task, resolve func(swarm
 		specImage = service.Spec.TaskTemplate.ContainerSpec.Image
 	}
 
-	w := Workload{Name: service.Spec.Name, Kind: KindSwarmService, Image: DisplayReference(specImage), Converged: true, Version: service.Version.Index}
+	w := Workload{
+		Name: service.Spec.Name, Kind: KindSwarmService, Image: DisplayReference(specImage), Converged: true,
+		Version: service.Version.Index, Spec: specImage, ScaledToZero: scaledToZero(service),
+	}
 
 	if status := service.UpdateStatus; status != nil {
 		switch status.State {
@@ -284,7 +293,7 @@ func swarmWorkload(service swarm.Service, tasks []swarm.Task, resolve func(swarm
 
 	// Only a replicated service scaled to zero is settled without tasks; nothing
 	// runs, so its digest stays unknown. Any other service is still starting them.
-	if len(digests) == 0 && !scaledToZero(service) {
+	if len(digests) == 0 && !w.ScaledToZero {
 		w.Converged = false
 	}
 
