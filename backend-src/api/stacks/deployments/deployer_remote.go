@@ -38,6 +38,7 @@ const (
 	defaultUnpackerImage       = "themodcrafttmc/compose-unpacker:2.39.3.2.4"
 	composeUnpackerImageEnvVar = "COMPOSE_UNPACKER_IMAGE"
 	composePathPrefix          = "portainer-compose-unpacker"
+	unpackerRemoveTimeout      = time.Minute
 
 	// The input is copied into the unpacker container, outside any bind mount, before it
 	// starts; the unpacker deletes it after reading and the container is removed afterwards
@@ -339,11 +340,7 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 	if err != nil {
 		return errors.Wrap(err, "unable to create unpacker container")
 	}
-	defer func() {
-		if _, err := cli.ContainerRemove(ctx, unpackerContainer.ID, dockerclient.ContainerRemoveOptions{}); err != nil {
-			log.Warn().Err(err).Msg("unable to remove unpacker container")
-		}
-	}()
+	defer removeUnpackerContainer(ctx, cli, unpackerContainer.ID)
 
 	if input != nil {
 		if err := copyUnpackerInput(ctx, cli, unpackerContainer.ID, input); err != nil {
@@ -555,6 +552,17 @@ func isGitCommitID(commit string) bool {
 	_, err := hex.DecodeString(commit)
 
 	return err == nil
+}
+
+// removeUnpackerContainer removes the container, and the input file in it, even when ctx was
+// canceled or it is still running
+func removeUnpackerContainer(ctx context.Context, cli *dockerclient.Client, containerID string) {
+	removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unpackerRemoveTimeout)
+	defer cancel()
+
+	if _, err := cli.ContainerRemove(removeCtx, containerID, dockerclient.ContainerRemoveOptions{Force: true}); err != nil {
+		log.Warn().Err(err).Msg("unable to remove unpacker container")
+	}
 }
 
 // copyUnpackerInput writes the input to unpackerInputPath in the created, not yet started,
