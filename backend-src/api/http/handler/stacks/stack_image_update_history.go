@@ -49,10 +49,6 @@ func (handler *Handler) stackImageUpdateHistory(w http.ResponseWriter, r *http.R
 			return httperror.InternalServerError("Unable to find a stack with the specified identifier inside the database", err)
 		}
 
-		if stack.Type != portainer.DockerComposeStack && stack.Type != portainer.DockerSwarmStack {
-			return httperror.BadRequest("Image update history requires a Compose or Swarm stack", nil)
-		}
-
 		endpoint, err = tx.Endpoint().Endpoint(stack.EndpointID)
 		if tx.IsErrObjectNotFound(err) {
 			return httperror.NotFound("Unable to find an environment with the specified identifier inside the database", err)
@@ -67,6 +63,10 @@ func (handler *Handler) stackImageUpdateHistory(w http.ResponseWriter, r *http.R
 
 	if err := handler.requestBouncer.AuthorizedEndpointOperation(r, endpoint); err != nil {
 		return httperror.Forbidden("Permission denied to access environment", err)
+	}
+
+	if stack.Type != portainer.DockerComposeStack && stack.Type != portainer.DockerSwarmStack {
+		return httperror.BadRequest("Image update history requires a Compose or Swarm stack", nil)
 	}
 
 	securityContext, err := security.RetrieveRestrictedRequestContext(r)
@@ -88,6 +88,11 @@ func (handler *Handler) stackImageUpdateHistory(w http.ResponseWriter, r *http.R
 
 	result := make([]portainer.ImageUpdateHistoryEntry, 0, len(entries))
 	for _, entry := range entries {
+		// A migrated stack keeps its identifier: show only its current environment's history
+		if entry.EnvironmentID != stack.EndpointID {
+			continue
+		}
+
 		if workload == "" || entry.Workload == workload {
 			result = append(result, entry)
 		}

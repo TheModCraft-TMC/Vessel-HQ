@@ -117,9 +117,11 @@ func TestStackImageUpdateHistoryIsScopedToReadableStacks(t *testing.T) {
 	require.NoError(t, store.Stack().Create(&portainer.Stack{ID: 2, EndpointID: 1, Name: "kube", Type: portainer.KubernetesStack}))
 
 	for _, entry := range []portainer.ImageUpdateHistoryEntry{
-		{WorkloadKey: "1/demo/web", StackID: 1, StackName: "demo", Workload: "web", StartedAt: 10, Outcome: portainer.ImageUpdateOutcomeSuccess},
-		{WorkloadKey: "1/demo/db", StackID: 1, StackName: "demo", Workload: "db", StartedAt: 20, Outcome: portainer.ImageUpdateOutcomeObserved},
+		{WorkloadKey: "1/demo/web", EnvironmentID: 1, StackID: 1, StackName: "demo", Workload: "web", StartedAt: 10, Outcome: portainer.ImageUpdateOutcomeSuccess},
+		{WorkloadKey: "1/demo/db", EnvironmentID: 1, StackID: 1, StackName: "demo", Workload: "db", StartedAt: 20, Outcome: portainer.ImageUpdateOutcomeObserved},
 		{WorkloadKey: "1/other/web", StackID: 3, StackName: "other", Workload: "web", StartedAt: 30},
+		// Recorded before the stack was migrated from another environment
+		{WorkloadKey: "2/demo/web", EnvironmentID: 2, StackID: 1, StackName: "demo", Workload: "web", StartedAt: 40},
 	} {
 		require.NoError(t, store.ImageUpdateHistory().Create(&entry))
 	}
@@ -156,6 +158,11 @@ func TestStackImageUpdateHistoryIsScopedToReadableStacks(t *testing.T) {
 	req := mockCreateStackRequestWithSecurityContext(http.MethodGet, "/stacks/1/image_update_history", bytes.NewReader(nil))
 	req = req.WithContext(security.StoreRestrictedRequestContext(req, &security.RestrictedRequestContext{UserID: reader.ID, User: reader}))
 	code, _ = read(req)
+	require.Equal(t, http.StatusForbidden, code)
+
+	// The environment is authorized before the stack type is revealed
+	handler.requestBouncer = denyEnvironmentBouncer{testhelpers.NewTestRequestBouncer()}
+	code, _ = read(mockCreateStackRequestWithSecurityContext(http.MethodGet, "/stacks/2/image_update_history", nil))
 	require.Equal(t, http.StatusForbidden, code)
 }
 
@@ -216,4 +223,12 @@ func TestImageCheckRecordsChangesVesselDidNotStart(t *testing.T) {
 	require.Equal(t, deployed, entries[0].PreviousDigest)
 	require.Equal(t, running, entries[0].DeployedDigest)
 	require.Equal(t, "nginx:1.27", entries[0].Image)
+}
+
+type denyEnvironmentBouncer struct {
+	security.BouncerService
+}
+
+func (denyEnvironmentBouncer) AuthorizedEndpointOperation(*http.Request, *portainer.Endpoint) error {
+	return errors.New("denied")
 }
