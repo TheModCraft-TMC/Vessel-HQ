@@ -191,39 +191,42 @@ func ParseRepoTag(repoTag string) *Image {
 
 // LocalRepoDigest returns the repository digest of a local image that belongs to
 // the repository of the given image reference, such as "nginx:1.27". A digest
-// pinned in the reference is preferred when the image carries it. It returns ""
-// when the image has no digest for that repository, for example a local build.
+// pinned in the reference wins when the image carries it. It returns "" when the
+// image has no digest for that repository, for example a local build, or when it
+// has several and the reference does not say which one runs.
 func LocalRepoDigest(repoDigests []string, imageReference string) digest.Digest {
-	ref, err := ParseImage(ParseImageOptions{Name: imageReference})
+	ref, err := reference.ParseNormalizedNamed(imageReference)
 	if err != nil {
 		return ""
 	}
 
-	var first digest.Digest
+	var pinned digest.Digest
+	if canonical, ok := ref.(reference.Canonical); ok {
+		pinned = canonical.Digest()
+	}
+
+	var match digest.Digest
 	for _, repoDigest := range repoDigests {
-		name, _, ok := strings.Cut(repoDigest, "@")
+		named, err := reference.ParseNormalizedNamed(repoDigest)
+		if err != nil || named.Name() != ref.Name() {
+			continue
+		}
+
+		canonical, ok := named.(reference.Canonical)
 		if !ok {
 			continue
 		}
 
-		repo, err := reference.ParseNormalizedNamed(name)
-		if err != nil || repo.Name() != ref.Name() {
-			continue
-		}
-
-		d := ParseRepoDigest(repoDigest)
-		if d == "" {
-			continue
-		}
-
-		if ref.Digest != "" && d == ref.Digest {
+		d := canonical.Digest()
+		if pinned != "" && d == pinned {
 			return d
 		}
 
-		if first == "" {
-			first = d
+		if match != "" && match != d {
+			return ""
 		}
+		match = d
 	}
 
-	return first
+	return match
 }

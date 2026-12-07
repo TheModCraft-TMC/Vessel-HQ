@@ -197,7 +197,9 @@ func (c *DigestClient) ContainerImageCheck(ctx context.Context, containerID stri
 
 	digs := make([]digest.Digest, 0)
 	images := make([]*Image, 0)
-	if i, err := ParseImage(ParseImageOptions{Name: container.Config.Image}); err == nil {
+	i, err := ParseImage(ParseImageOptions{Name: container.Config.Image})
+	configured := err == nil
+	if configured {
 		images = append(images, &i)
 	}
 
@@ -219,6 +221,10 @@ func (c *DigestClient) ContainerImageCheck(ctx context.Context, containerID stri
 	localDigest := LocalRepoDigest(imageInspect.RepoDigests, container.Config.Image)
 
 	s, remoteDigest, err := c.checkStatus(ctx, images, digs)
+	if !configured {
+		// The newest digest is only reported for the reference the container was created from
+		remoteDigest = ""
+	}
 	if err != nil {
 		log.Debug().Str("image", container.Image).Err(err).Msg("fetching a certain image status")
 		return ImageCheck{Status: Error, LocalDigest: localDigest}, err

@@ -55,6 +55,11 @@ func TestLocalRepoDigest(t *testing.T) {
 	f([]string{"mirror.local/nginx@" + a}, "ghcr.io/acme/nginx:2", "")
 	// A digest pinned in the reference wins when present
 	f([]string{"nginx@" + a, "nginx@" + b}, "nginx:1.27@"+b, b)
+	// Several digests for the repository without a pin are ambiguous
+	f([]string{"nginx@" + a, "nginx@" + b}, "nginx:1.27", "")
+	f([]string{"nginx@" + a, "docker.io/library/nginx@" + a}, "nginx:1.27", a)
+	// GitHub registry references without an owner do not panic
+	f([]string{"ghcr.io/app@" + a}, "ghcr.io/app:1", a)
 	// Local builds and invalid input have no digest
 	f(nil, "app:dev", "")
 	f([]string{"<none>@<none>"}, "app:dev", "")
