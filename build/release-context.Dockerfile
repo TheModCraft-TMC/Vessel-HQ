@@ -6,7 +6,7 @@ FROM node:24.21.0-alpine AS node-runtime
 FROM portainer/base:latest
 
 ARG TARGETARCH
-ARG COMPOSE_UNPACKER_IMAGE=themodcrafttmc/compose-unpacker:2.39.3.2.3
+ARG COMPOSE_UNPACKER_IMAGE=themodcrafttmc/compose-unpacker:2.39.3.2.4
 ARG GIT_COMMIT=unspecified
 ARG BUILD_DATE=unspecified
 ARG RELEASE_VERSION=unspecified

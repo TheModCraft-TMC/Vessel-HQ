@@ -5,7 +5,7 @@ FROM node:24.21.0-alpine AS node-runtime
 # access and upgrades. Deploy only with trusted sockets; --user may override it.
 FROM portainer/base AS production
 
-ARG COMPOSE_UNPACKER_IMAGE=themodcrafttmc/compose-unpacker:2.39.3.2.3
+ARG COMPOSE_UNPACKER_IMAGE=themodcrafttmc/compose-unpacker:2.39.3.2.4
 ENV COMPOSE_UNPACKER_IMAGE=${COMPOSE_UNPACKER_IMAGE}
 ENV HOSTNAME=127.0.0.1 \
   PORT=8999 \
