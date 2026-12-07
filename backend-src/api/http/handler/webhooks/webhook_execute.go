@@ -119,9 +119,16 @@ func (handler *Handler) executeServiceWebhook(
 		}
 	}
 
+	// Record it as an update of the stack the service belongs to, if Vessel manages it,
+	// including a pull of the new tag that fails
+	run := handler.UpdateHistory.BeginWorkload(ctx, endpoint, portainer.DockerSwarmStack, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name,
+		updatehistory.Options{Trigger: portainer.ImageUpdateTriggerWebhook, Actor: updatehistory.System, Repull: true})
+	defer run.Release(ctx)
+
 	if imageTag != "" {
 		rc, err := dockerClient.ImagePull(ctx, service.Spec.TaskTemplate.ContainerSpec.Image, client.ImagePullOptions{RegistryAuth: serviceUpdateOptions.EncodedRegistryAuth})
 		if err != nil {
+			run.Finish(ctx, err)
 			return httperror.NotFound("Error pulling image with the specified tag", err)
 		}
 		defer logs.CloseAndLogErr(rc)
@@ -129,10 +136,6 @@ func (handler *Handler) executeServiceWebhook(
 
 	serviceUpdateOptions.Version = service.Version
 	serviceUpdateOptions.Spec = service.Spec
-	// Record it as an update of the stack the service belongs to, if Vessel manages it
-	run := handler.UpdateHistory.BeginWorkload(ctx, endpoint, portainer.DockerSwarmStack, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name,
-		updatehistory.Options{Trigger: portainer.ImageUpdateTriggerWebhook, Actor: updatehistory.System, Repull: true})
-	defer run.Release(ctx)
 	_, err = dockerClient.ServiceUpdate(ctx, resourceID, serviceUpdateOptions)
 	run.Finish(ctx, err)
 	if err != nil {
