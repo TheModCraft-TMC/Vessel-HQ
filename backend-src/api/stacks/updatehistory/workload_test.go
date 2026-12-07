@@ -24,6 +24,9 @@ type fakeDocker struct {
 	containers []container.Summary
 	inspects   map[string]container.InspectResponse
 	images     map[string]image.InspectResponse
+	services   []swarm.Service
+	tasks      []swarm.Task
+	nodeID     string
 }
 
 func (f fakeDocker) ContainerList(context.Context, mobyclient.ContainerListOptions) (mobyclient.ContainerListResult, error) {
@@ -39,11 +42,18 @@ func (f fakeDocker) ImageInspect(_ context.Context, id string, _ ...mobyclient.I
 }
 
 func (f fakeDocker) ServiceList(context.Context, mobyclient.ServiceListOptions) (mobyclient.ServiceListResult, error) {
-	return mobyclient.ServiceListResult{}, nil
+	return mobyclient.ServiceListResult{Items: f.services}, nil
 }
 
 func (f fakeDocker) TaskList(context.Context, mobyclient.TaskListOptions) (mobyclient.TaskListResult, error) {
-	return mobyclient.TaskListResult{}, nil
+	return mobyclient.TaskListResult{Items: f.tasks}, nil
+}
+
+func (f fakeDocker) Info(context.Context, mobyclient.InfoOptions) (mobyclient.SystemInfoResult, error) {
+	var result mobyclient.SystemInfoResult
+	result.Info.Swarm.NodeID = f.nodeID
+
+	return result, nil
 }
 
 func composeContainer(id, service string, state container.ContainerState) container.Summary {
@@ -111,9 +121,16 @@ func TestReadWorkloadsRejectsOtherStackTypes(t *testing.T) {
 }
 
 func swarmTestService(image string, update *swarm.UpdateStatus) swarm.Service {
+	replicas := uint64(2)
+
 	return swarm.Service{
-		ID:           "svc",
-		Spec:         swarm.ServiceSpec{Annotations: swarm.Annotations{Name: "edge_api"}, TaskTemplate: swarm.TaskSpec{ContainerSpec: &swarm.ContainerSpec{Image: image}}},
+		ID:   "svc",
+		Meta: swarm.Meta{Version: swarm.Version{Index: 7}},
+		Spec: swarm.ServiceSpec{
+			Annotations:  swarm.Annotations{Name: "edge_api", Labels: map[string]string{swarmNamespaceLabel: "edge"}},
+			TaskTemplate: swarm.TaskSpec{ContainerSpec: &swarm.ContainerSpec{Image: image}},
+			Mode:         swarm.ServiceMode{Replicated: &swarm.ReplicatedService{Replicas: &replicas}},
+		},
 		UpdateStatus: update,
 	}
 }
@@ -135,35 +152,81 @@ func TestSwarmWorkloadConvergence(t *testing.T) {
 	converged := swarmWorkload(swarmTestService(newImage, &swarm.UpdateStatus{State: swarm.UpdateStateCompleted}), []swarm.Task{
 		swarmTask(newImage, swarm.TaskStateRunning),
 		swarmTask(newImage, swarm.TaskStateRunning),
-	})
+	}, nil)
 	require.True(t, converged.Converged)
 	require.Empty(t, converged.Failure)
 	require.Equal(t, digestB, converged.Digest)
 	require.Equal(t, "nginx:1.27", converged.Image)
 	require.Equal(t, "edge_api", converged.Name)
+	require.Equal(t, uint64(7), converged.Version)
 
 	replacing := swarmWorkload(swarmTestService(newImage, nil), []swarm.Task{
 		swarmTask(oldImage, swarm.TaskStateRunning),
 		swarmTask(newImage, swarm.TaskStatePreparing),
-	})
+	}, nil)
 	require.False(t, replacing.Converged)
 	require.Equal(t, digestA, replacing.Digest, "only running tasks count")
 
-	updating := swarmWorkload(swarmTestService(newImage, &swarm.UpdateStatus{State: swarm.UpdateStateUpdating}), []swarm.Task{swarmTask(newImage, swarm.TaskStateRunning)})
+	updating := swarmWorkload(swarmTestService(newImage, &swarm.UpdateStatus{State: swarm.UpdateStateUpdating}), []swarm.Task{swarmTask(newImage, swarm.TaskStateRunning)}, nil)
 	require.False(t, updating.Converged)
 
-	rolledBack := swarmWorkload(swarmTestService(oldImage, &swarm.UpdateStatus{State: swarm.UpdateStateRollbackCompleted}), []swarm.Task{swarmTask(oldImage, swarm.TaskStateRunning)})
+	rolledBack := swarmWorkload(swarmTestService(oldImage, &swarm.UpdateStatus{State: swarm.UpdateStateRollbackCompleted}), []swarm.Task{swarmTask(oldImage, swarm.TaskStateRunning)}, nil)
 	require.NotEmpty(t, rolledBack.Failure)
 	require.Equal(t, digestA, rolledBack.Digest)
 
-	paused := swarmWorkload(swarmTestService(newImage, &swarm.UpdateStatus{State: swarm.UpdateStatePaused}), nil)
+	paused := swarmWorkload(swarmTestService(newImage, &swarm.UpdateStatus{State: swarm.UpdateStatePaused}), nil, nil)
 	require.NotEmpty(t, paused.Failure)
 
-	scaledToZero := swarmWorkload(swarmTestService(newImage, nil), nil)
-	require.True(t, scaledToZero.Converged)
-	require.Equal(t, digestB, scaledToZero.Digest)
+	// Replicas wanted but no task yet: still starting, nothing known
+	starting := swarmWorkload(swarmTestService(newImage, nil), nil, nil)
+	require.False(t, starting.Converged)
+	require.Empty(t, starting.Digest)
 
-	unpinned := swarmWorkload(swarmTestService("nginx:1.27", nil), []swarm.Task{swarmTask("nginx:1.27", swarm.TaskStateRunning)})
+	global := swarmTestService(newImage, nil)
+	global.Spec.Mode = swarm.ServiceMode{Global: &swarm.GlobalService{}}
+	require.False(t, swarmWorkload(global, nil, nil).Converged)
+
+	zero := swarmTestService(newImage, nil)
+	none := uint64(0)
+	zero.Spec.Mode.Replicated.Replicas = &none
+	scaledToZero := swarmWorkload(zero, nil, nil)
+	require.True(t, scaledToZero.Converged)
+	require.Empty(t, scaledToZero.Digest, "nothing runs, so no digest is known")
+
+	unpinned := swarmWorkload(swarmTestService("nginx:1.27", nil), []swarm.Task{swarmTask("nginx:1.27", swarm.TaskStateRunning)}, nil)
 	require.True(t, unpinned.Converged)
-	require.Empty(t, unpinned.Digest, "tasks without a resolved digest")
+	require.Empty(t, unpinned.Digest, "tasks without a resolvable digest")
+
+	resolved := swarmWorkload(swarmTestService("nginx:1.27", nil), []swarm.Task{swarmTask("nginx:1.27", swarm.TaskStateRunning)}, func(swarm.Task) string { return digestA })
+	require.Equal(t, digestA, resolved.Digest)
+}
+
+func TestSwarmWorkloadsResolveUnpinnedTasksOnTheLocalNode(t *testing.T) {
+	t.Parallel()
+
+	local := swarmTask("nginx:1.27", swarm.TaskStateRunning)
+	local.NodeID = "manager"
+	local.Status.ContainerStatus = &swarm.ContainerStatus{ContainerID: "c1"}
+
+	docker := fakeDocker{
+		services: []swarm.Service{swarmTestService("nginx:1.27", nil)},
+		tasks:    []swarm.Task{local},
+		nodeID:   "manager",
+		inspects: map[string]container.InspectResponse{"c1": {Image: "sha256:img"}},
+		images:   map[string]image.InspectResponse{"sha256:img": {RepoDigests: []string{"nginx@" + digestA}}},
+	}
+
+	workloads, err := readWorkloads(t.Context(), docker, swarmStack)
+	require.NoError(t, err)
+	require.Len(t, workloads, 1)
+	require.Equal(t, StackWorkloadKey(1, "edge", "edge_api"), workloads[0].Key)
+	require.Equal(t, digestA, workloads[0].Digest)
+
+	// A task on another node cannot be inspected here
+	remote := local
+	remote.NodeID = "worker"
+	docker.tasks = []swarm.Task{remote}
+	workloads, err = readWorkloads(t.Context(), docker, swarmStack)
+	require.NoError(t, err)
+	require.Empty(t, workloads[0].Digest)
 }

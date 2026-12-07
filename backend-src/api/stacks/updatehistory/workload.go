@@ -59,6 +59,8 @@ type Workload struct {
 	Converged bool
 	// Failure is set when Swarm paused or rolled back the service update
 	Failure string
+	// Version is the Swarm service version; it changes with every service update
+	Version uint64
 }
 
 // Inspector reads the current workloads of a stack.
@@ -71,6 +73,7 @@ type dockerAPI interface {
 	ContainerInspect(ctx context.Context, containerID string, options mobyclient.ContainerInspectOptions) (mobyclient.ContainerInspectResult, error)
 	ImageInspect(ctx context.Context, imageID string, inspectOpts ...mobyclient.ImageInspectOption) (mobyclient.ImageInspectResult, error)
 	ServiceList(ctx context.Context, options mobyclient.ServiceListOptions) (mobyclient.ServiceListResult, error)
+	Info(ctx context.Context, options mobyclient.InfoOptions) (mobyclient.SystemInfoResult, error)
 	TaskList(ctx context.Context, options mobyclient.TaskListOptions) (mobyclient.TaskListResult, error)
 }
 
@@ -182,6 +185,31 @@ func swarmWorkloads(ctx context.Context, cli dockerAPI, stack *portainer.Stack) 
 		return nil, err
 	}
 
+	// Tasks without a pinned digest are resolved through their container, which
+	// can only be inspected on the node this client talks to
+	var localNodeID string
+	if info, err := cli.Info(ctx, mobyclient.InfoOptions{}); err == nil {
+		localNodeID = info.Info.Swarm.NodeID
+	}
+
+	resolve := func(task swarm.Task) string {
+		if localNodeID == "" || task.NodeID != localNodeID || task.Status.ContainerStatus == nil || task.Spec.ContainerSpec == nil {
+			return ""
+		}
+
+		inspect, err := cli.ContainerInspect(ctx, task.Status.ContainerStatus.ContainerID, mobyclient.ContainerInspectOptions{})
+		if err != nil {
+			return ""
+		}
+
+		imageInspect, err := cli.ImageInspect(ctx, inspect.Container.Image)
+		if err != nil {
+			return ""
+		}
+
+		return images.LocalRepoDigest(imageInspect.RepoDigests, task.Spec.ContainerSpec.Image).String()
+	}
+
 	workloads := make([]Workload, 0, len(list.Items))
 	for _, service := range list.Items {
 		if service.Spec.Labels[swarmNamespaceLabel] != stack.Name {
@@ -195,7 +223,7 @@ func swarmWorkloads(ctx context.Context, cli dockerAPI, stack *portainer.Stack) 
 			return nil, err
 		}
 
-		w := swarmWorkload(service, tasks.Items)
+		w := swarmWorkload(service, tasks.Items, resolve)
 		w.Key = StackWorkloadKey(stack.EndpointID, stack.Name, w.Name)
 		workloads = append(workloads, w)
 	}
@@ -206,14 +234,16 @@ func swarmWorkloads(ctx context.Context, cli dockerAPI, stack *portainer.Stack) 
 }
 
 // swarmWorkload reports what the tasks of a service run. It is converged once every
-// task that should run does run the current service image and no update is in progress.
-func swarmWorkload(service swarm.Service, tasks []swarm.Task) Workload {
+// task that should run does run the current service image and no update is in
+// progress. resolve returns the digest of a running task whose image is not pinned
+// by digest, or "" when it cannot tell.
+func swarmWorkload(service swarm.Service, tasks []swarm.Task, resolve func(swarm.Task) string) Workload {
 	var specImage string
 	if service.Spec.TaskTemplate.ContainerSpec != nil {
 		specImage = service.Spec.TaskTemplate.ContainerSpec.Image
 	}
 
-	w := Workload{Name: service.Spec.Name, Kind: KindSwarmService, Image: displayReference(specImage), Converged: true}
+	w := Workload{Name: service.Spec.Name, Kind: KindSwarmService, Image: displayReference(specImage), Converged: true, Version: service.Version.Index}
 
 	if status := service.UpdateStatus; status != nil {
 		switch status.State {
@@ -241,18 +271,32 @@ func swarmWorkload(service swarm.Service, tasks []swarm.Task) Workload {
 			w.Converged = false
 		}
 
-		if task.Status.State == swarm.TaskStateRunning {
-			digests = append(digests, referenceDigest(taskImage))
+		if task.Status.State != swarm.TaskStateRunning {
+			continue
 		}
+
+		d := referenceDigest(taskImage)
+		if d == "" && resolve != nil {
+			d = resolve(task)
+		}
+		digests = append(digests, d)
+	}
+
+	// Only a replicated service scaled to zero is settled without tasks; nothing
+	// runs, so its digest stays unknown. Any other service is still starting them.
+	if len(digests) == 0 && !scaledToZero(service) {
+		w.Converged = false
 	}
 
 	w.Digest = uniform(digests)
-	if len(tasks) == 0 && w.Converged {
-		// Scaled to zero: nothing runs, the service is set to the spec digest
-		w.Digest = referenceDigest(specImage)
-	}
 
 	return w
+}
+
+func scaledToZero(service swarm.Service) bool {
+	replicated := service.Spec.Mode.Replicated
+
+	return replicated != nil && replicated.Replicas != nil && *replicated.Replicas == 0
 }
 
 // displayReference returns the familiar reference without digest, e.g. nginx:1.27.
