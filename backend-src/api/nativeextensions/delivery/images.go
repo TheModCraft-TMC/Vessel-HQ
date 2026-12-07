@@ -141,21 +141,26 @@ func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, facto
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// Record digest changes Vessel did not start; a failure must not fail the check
-	if _, err := history.Observe(stack, observations(endpoint, stack, workloads), checkedAt); err != nil {
+	// Record digest changes Vessel did not start; a failure must not fail the check.
+	// Swarm services are read from the cluster-wide task list: this check only
+	// sees the containers of the node it talks to.
+	var observeErr error
+	if stack.Type == portainer.DockerSwarmStack {
+		_, observeErr = history.ObserveRunning(ctx, endpoint, stack)
+	} else {
+		_, observeErr = history.Observe(stack, observations(endpoint, stack, workloads), checkedAt)
+	}
+	if err := observeErr; err != nil {
 		log.Debug().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to record observed image changes")
 	}
 	return workloads, nil
 }
 
-// observations turns the checked workloads into one entry per stack service:
-// Compose replicas only count when they agree on the digest they run.
+// observations turns the checked containers of a Compose stack into one entry
+// per service: replicas only count when they agree on the digest they run.
 func observations(endpoint *portainer.Endpoint, stack *portainer.Stack, workloads []Image) []updatehistory.Workload {
 	prefix := updatehistory.StackWorkloadKey(endpoint.ID, stack.Name, "")
 	kind := updatehistory.KindComposeService
-	if stack.Type == portainer.DockerSwarmStack {
-		kind = updatehistory.KindSwarmService
-	}
 
 	byKey := map[string]*updatehistory.Workload{}
 	var order []string
