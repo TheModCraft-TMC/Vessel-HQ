@@ -696,7 +696,7 @@ paths:
     get:
       description: >-
         Lists the containers, Compose stacks and Swarm services of the
-        environment per image ID.
+        environment per image ID and Agent node.
 
         Workloads the user cannot access are only counted. Images without workloads are omitted.
 
@@ -14333,10 +14333,13 @@ components:
     images.ImageUsageResponse:
       properties:
         hiddenCount:
-          description: Number of workloads using the image that the current user cannot
-            access
+          description: Number of workloads (containers for stacks not managed by Vessel)
+            using the image that the current user cannot access
           type: integer
         imageId:
+          type: string
+        nodeName:
+          description: Agent node hosting the image; empty outside Agent environments
           type: string
         workloads:
           description: Workloads the current user can access
@@ -14355,14 +14358,22 @@ components:
           type: string
         name:
           type: string
+        nodeName:
+          description: Agent node running the container
+          type: string
         services:
-          description: Compose services of the stack that use the image
+          description: Compose services of the stack that use the image and that the user
+            can access
           items:
             type: string
           type: array
         stackId:
           description: Vessel stack identifier; 0 when the stack is not managed by Vessel
           type: integer
+        stackType:
+          allOf:
+            - $ref: "#/components/schemas/portainer.StackType"
+          description: Type of the Vessel stack; 0 when the stack is not managed by Vessel
         type:
           allOf:
             - $ref: "#/components/schemas/images.ImageWorkloadType"

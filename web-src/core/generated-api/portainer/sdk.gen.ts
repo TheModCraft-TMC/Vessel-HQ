@@ -2234,7 +2234,7 @@ export const dockerImageUpdateStatus = <ThrowOnError extends boolean = true>(
 /**
  * List the workloads that use each image
  *
- * Lists the containers, Compose stacks and Swarm services of the environment per image ID.
+ * Lists the containers, Compose stacks and Swarm services of the environment per image ID and Agent node.
  * Workloads the user cannot access are only counted. Images without workloads are omitted.
  * **Access policy**: authenticated user with access to the Docker environment
  */

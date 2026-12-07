@@ -892,10 +892,14 @@ export type ImagesImageUpdateStatusResponse = {
 
 export type ImagesImageUsageResponse = {
   /**
-   * Number of workloads using the image that the current user cannot access
+   * Number of workloads (containers for stacks not managed by Vessel) using the image that the current user cannot access
    */
   hiddenCount: number;
   imageId: string;
+  /**
+   * Agent node hosting the image; empty outside Agent environments
+   */
+  nodeName?: string;
   /**
    * Workloads the current user can access
    */
@@ -909,13 +913,21 @@ export type ImagesImageWorkload = {
   id?: string;
   name: string;
   /**
-   * Compose services of the stack that use the image
+   * Agent node running the container
+   */
+  nodeName?: string;
+  /**
+   * Compose services of the stack that use the image and that the user can access
    */
   services?: Array<string>;
   /**
    * Vessel stack identifier; 0 when the stack is not managed by Vessel
    */
   stackId?: number;
+  /**
+   * Type of the Vessel stack; 0 when the stack is not managed by Vessel
+   */
+  stackType?: PortainerStackType;
   type: 'container' | 'stack' | 'service';
 };
 
