@@ -692,6 +692,43 @@ paths:
       summary: Check an installed image tag for updates
       tags:
         - docker
+  "/docker/{environmentId}/images/usage":
+    get:
+      description: >-
+        Lists the containers, Compose stacks and Swarm services of the
+        environment per image ID.
+
+        Workloads the user cannot access are only counted. Images without workloads are omitted.
+
+        **Access policy**: authenticated user with access to the Docker environment
+      operationId: dockerImagesUsage
+      parameters:
+        - description: Environment identifier
+          in: path
+          name: environmentId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/images.ImageUsageResponse"
+                type: array
+        "400":
+          description: Bad request
+        "403":
+          description: Forbidden
+        "500":
+          description: Internal server error
+      security:
+        - jwt: []
+      summary: List the workloads that use each image
+      tags:
+        - docker
   /edge_groups:
     get:
       description: "**Access policy**: administrator"
@@ -14293,6 +14330,60 @@ components:
         status:
           $ref: "#/components/schemas/images.Status"
       type: object
+    images.ImageUsageResponse:
+      properties:
+        hiddenCount:
+          description: Number of workloads using the image that the current user cannot
+            access
+          type: integer
+        imageId:
+          type: string
+        workloads:
+          description: Workloads the current user can access
+          items:
+            $ref: "#/components/schemas/images.ImageWorkload"
+          type: array
+      required:
+        - hiddenCount
+        - imageId
+        - workloads
+      type: object
+    images.ImageWorkload:
+      properties:
+        id:
+          description: Container or Swarm service identifier; empty for stacks
+          type: string
+        name:
+          type: string
+        services:
+          description: Compose services of the stack that use the image
+          items:
+            type: string
+          type: array
+        stackId:
+          description: Vessel stack identifier; 0 when the stack is not managed by Vessel
+          type: integer
+        type:
+          allOf:
+            - $ref: "#/components/schemas/images.ImageWorkloadType"
+          enum:
+            - container
+            - stack
+            - service
+      required:
+        - name
+        - type
+      type: object
+    images.ImageWorkloadType:
+      enum:
+        - container
+        - stack
+        - service
+      type: string
+      x-enum-varnames:
+        - ImageWorkloadContainer
+        - ImageWorkloadStack
+        - ImageWorkloadService
     images.Status:
       enum:
         - processing
