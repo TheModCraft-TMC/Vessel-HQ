@@ -107,8 +107,13 @@ func TestFailedRedeployThenStartPinsTheCheckoutOnDisk(t *testing.T) {
 	err := RedeployWhenChanged(t.Context(), stackID, failingDeployer{deployErr: errors.New("deploy failed")}, store, testhelpers.NewGitService(nil, newCommit), nil)
 	require.NoError(t, err)
 
-	stored, err := store.Stack().Read(stackID)
-	require.NoError(t, err)
+	var stored *portainer.Stack
+	require.NoError(t, store.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		stored, err = tx.Stack().Read(stackID)
+
+		return err
+	}))
 	require.Equal(t, portainer.StackStatusError, stored.Status)
 	require.Equal(t, oldCommit, stored.CurrentDeploymentInfo.ConfigHash, "the failed deployment is not recorded")
 	assert.Equal(t, newCommit, stored.GitCheckoutCommit, "the checkout on disk is recorded")

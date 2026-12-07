@@ -581,7 +581,8 @@ func newUnpackerInputPath(mountTargets []string) (string, error) {
 		return "", err
 	}
 
-	return path.Join(dir, unpackerInputFileName), nil
+	// A path inside the Linux unpacker container, not on this host
+	return dir + "/" + unpackerInputFileName, nil
 }
 
 func checkUnpackerInputDir(dir string, mountTargets []string) error {

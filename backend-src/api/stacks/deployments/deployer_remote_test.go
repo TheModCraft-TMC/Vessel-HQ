@@ -346,7 +346,7 @@ func TestUnpackerErrorEndsOnPlainTextOutput(t *testing.T) {
 
 	select {
 	case err := <-done:
-		assert.EqualError(t, err, "the compose-unpacker image does not support --git-commit or --input-file: set COMPOSE_UNPACKER_IMAGE to "+defaultUnpackerImage+" or newer")
+		require.EqualError(t, err, "the compose-unpacker image does not support --git-commit or --input-file: set COMPOSE_UNPACKER_IMAGE to "+defaultUnpackerImage+" or newer")
 	case <-time.After(5 * time.Second):
 		t.Fatal("unpackerError did not return on plain text output")
 	}
