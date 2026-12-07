@@ -601,6 +601,13 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	// One recorder for all deployments: it serializes each stack's runs and its
 	// Swarm follow-ups end with the server
 	updateHistory := updatehistory.NewRecorder(shutdownCtx, dataStore, updatehistory.NewDockerInspector(dockerClientFactory))
+	// Updates the previous process left pending have no known result; settle
+	// them before GitOps polling can start new ones
+	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return updatehistory.FinalizeInterruptedTx(tx, time.Now())
+	}); err != nil {
+		log.Warn().Err(err).Msg("unable to finalize interrupted image updates")
+	}
 	sourceScheduler := scheduling.NewSourceScheduler(sched, dataStore, scheduling.Deployers{
 		Stack: func(ctx context.Context, stackID portainer.StackID) error {
 			return deployments.RedeployWhenChanged(updatehistory.WithRecorder(ctx, updateHistory), stackID, stackDeployer, dataStore, gitService, fileService)
@@ -660,12 +667,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	}
 
 	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		if err := recoverStaleDeployingStacks(tx); err != nil {
-			return err
-		}
-
-		// Updates the previous process left pending never finished as far as Vessel knows
-		return updatehistory.FinalizeInterruptedTx(tx, time.Now())
+		return recoverStaleDeployingStacks(tx)
 	}); err != nil {
 		log.Info().Err(err).
 			Msg("Error recovering stale deploying stacks")

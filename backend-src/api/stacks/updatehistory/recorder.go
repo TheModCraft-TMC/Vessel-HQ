@@ -721,8 +721,8 @@ func (r *Recorder) Wait() {
 	r.followUps.Wait()
 }
 
-// FinalizeInterruptedTx ends the entries a previous server process left pending:
-// it stopped before it could tell what the update did.
+// FinalizeInterruptedTx ends the entries a previous server process left pending
+// as "unknown": it stopped before it could tell what the update did.
 func FinalizeInterruptedTx(tx dataservices.DataStoreTx, now time.Time) error {
 	entries, err := tx.ImageUpdateHistory().ReadAll(func(entry portainer.ImageUpdateHistoryEntry) bool {
 		return entry.Outcome == portainer.ImageUpdateOutcomePending
@@ -732,7 +732,7 @@ func FinalizeInterruptedTx(tx dataservices.DataStoreTx, now time.Time) error {
 	}
 
 	for _, entry := range entries {
-		entry.Outcome = portainer.ImageUpdateOutcomeFailed
+		entry.Outcome = portainer.ImageUpdateOutcomeUnknown
 		entry.Message = interruptedMessage
 		entry.DeployedDigest = ""
 		entry.FinishedAt = now.Unix()

@@ -514,7 +514,7 @@ func TestInterruptedUpdatesAreFinalizedAtStartup(t *testing.T) {
 
 	finalized, err := store.ImageUpdateHistory().Read(pending.ID)
 	require.NoError(t, err)
-	require.Equal(t, portainer.ImageUpdateOutcomeFailed, finalized.Outcome)
+	require.Equal(t, portainer.ImageUpdateOutcomeUnknown, finalized.Outcome)
 	require.Equal(t, interruptedMessage, finalized.Message)
 	require.NotZero(t, finalized.FinishedAt)
 
