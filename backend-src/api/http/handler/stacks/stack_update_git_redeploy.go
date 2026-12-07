@@ -196,7 +196,8 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		TLSSkipVerify: gitConfig.TLSSkipVerify,
 	}
 
-	clean, err := git.CloneWithBackup(r.Context(), handler.GitService, handler.FileService, cloneOptions)
+	// Record the commit of this checkout: validation reads it and the remote unpacker deploys it
+	newHash, clean, err := git.CloneWithBackupAndCommit(r.Context(), handler.GitService, handler.FileService, cloneOptions)
 	if err != nil {
 		if persistErr := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 			return persistSourceSyncError(tx, securityContext, sourceID, err)
@@ -209,15 +210,12 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 
 	defer clean()
 
-	newHash, err := handler.GitService.LatestCommitID(r.Context(), gitConfig.URL, gitConfig.ReferenceName, auth.Username, auth.Password, gitConfig.TLSSkipVerify)
-	if err != nil {
-		if persistErr := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-			return persistSourceSyncError(tx, securityContext, sourceID, err)
-		}); persistErr != nil {
-			return httperror.InternalServerError("Unable get latest commit id", fmt.Errorf("%w (and failed to persist status: %w)", errors.WithMessagef(err, "failed to fetch latest commit id of the stack %v", stack.ID), persistErr))
-		}
-
-		return httperror.InternalServerError("Unable get latest commit id", errors.WithMessagef(err, "failed to fetch latest commit id of the stack %v", stack.ID))
+	// ProjectPath now holds newHash: record it before anything else can fail
+	stack.GitCheckoutCommit = newHash
+	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return stackutils.RecordGitCheckoutCommit(tx, stack.ID, newHash)
+	}); err != nil {
+		return httperror.InternalServerError("Unable to persist the cloned commit", err)
 	}
 
 	oldConfigHash := gitConfig.ConfigHash

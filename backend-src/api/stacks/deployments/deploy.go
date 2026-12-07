@@ -194,7 +194,18 @@ func redeployWhenChangedSecondStage(
 			return err
 		}
 
+		if updated {
+			// ProjectPath now holds newHash, whether or not the deployment below succeeds
+			stack.GitCheckoutCommit = newHash
+		}
+
 		if txErr := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			if updated {
+				if err := stackutils.RecordGitCheckoutCommit(tx, stack.ID, newHash); err != nil {
+					return err
+				}
+			}
+
 			return workflows.SaveStackStatus(tx, userContext, stack.WorkflowID, stack.ID, gitSrc.ID, nil)
 		}); txErr != nil {
 			return fmt.Errorf("failed to persist git sync status for stack %d: %w", stack.ID, txErr)

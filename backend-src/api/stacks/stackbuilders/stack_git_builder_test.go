@@ -302,6 +302,7 @@ func TestGitMethodStackBuilder_PreparePersistsRelativePathSettings(t *testing.T)
 
 	assert.True(t, builder.stack.SupportRelativePath)
 	assert.Equal(t, "/mnt/stacks", builder.stack.FilesystemPath)
+	assert.Equal(t, "feedcafe", builder.stack.GitCheckoutCommit, "the commit of the first clone is recorded with the stack")
 }
 
 func TestGitMethodStackBuilder_RelativePathRequiresPortainerConfig(t *testing.T) {

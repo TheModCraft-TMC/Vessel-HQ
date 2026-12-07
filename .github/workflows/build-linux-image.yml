@@ -29,13 +29,13 @@ on:
       compose_unpacker_tag:
         description: Compose unpacker image version tag
         required: true
-        default: '2.39.3.2.3'
+        default: '2.39.3.2.4'
         type: string
 
 env:
   IMAGE_NAME: themodcrafttmc/vessel-hq
   UNPACKER_IMAGE_NAME: themodcrafttmc/compose-unpacker
-  DEFAULT_COMPOSE_UNPACKER_TAG: '2.39.3.2.3'
+  DEFAULT_COMPOSE_UNPACKER_TAG: '2.39.3.2.4'
 
 concurrency:
   # Keep untrusted PR checks isolated from the serialized publication queue.

@@ -1,11 +1,15 @@
 package deployments
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,6 +19,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/docker/images"
 	"github.com/portainer/portainer/api/filesystem"
+	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/api/stacks/stackutils"
@@ -31,9 +36,16 @@ import (
 )
 
 const (
-	defaultUnpackerImage       = "themodcrafttmc/compose-unpacker:2.39.3.2.3"
+	// The image must support --git-commit and --input-file
+	defaultUnpackerImage       = "themodcrafttmc/compose-unpacker:2.39.3.2.4"
 	composeUnpackerImageEnvVar = "COMPOSE_UNPACKER_IMAGE"
 	composePathPrefix          = "portainer-compose-unpacker"
+	unpackerRemoveTimeout      = time.Minute
+
+	// The input is copied into the unpacker container, outside any bind mount, before it
+	// starts; the unpacker deletes it after reading and the container is removed afterwards
+	unpackerInputDirPrefix = "/vessel-unpacker-input-"
+	unpackerInputFileName  = "input.json"
 )
 
 type RemoteStackDeployer interface {
@@ -266,6 +278,13 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 		if requiresPortainerStackConfig(operation) && !foundConfig {
 			return fmt.Errorf("%s is required before relative path volumes can pull Git content to the target environment", stackutils.PortainerStackConfigFile)
 		}
+
+		if requiresPortainerStackConfig(operation) {
+			// Deploy the commit whose local checkout was validated, not whatever the reference points to now
+			if opts.gitCommit, err = validatedGitCommit(stack, opts.gitConfig); err != nil {
+				return err
+			}
+		}
 	}
 
 	cli, err := d.createDockerClient(ctx, endpoint)
@@ -300,7 +319,11 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 
 	opts.composeDestination = composeDestination
 
-	cmd, err := d.buildUnpackerCmdForStack(stack, operation, opts)
+	if opts.inputFile, err = newUnpackerInputPath([]string{composeDestination, targetSocketBindContainer}); err != nil {
+		return err
+	}
+
+	cmd, input, err := d.buildUnpackerCmdForStack(stack, operation, opts)
 	if err != nil {
 		return errors.Wrap(err, "unable to build command for unpacker")
 	}
@@ -323,11 +346,13 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 	if err != nil {
 		return errors.Wrap(err, "unable to create unpacker container")
 	}
-	defer func() {
-		if _, err := cli.ContainerRemove(ctx, unpackerContainer.ID, dockerclient.ContainerRemoveOptions{}); err != nil {
-			log.Warn().Err(err).Msg("unable to remove unpacker container")
+	defer removeUnpackerContainer(ctx, cli, unpackerContainer.ID)
+
+	if input != nil {
+		if err := copyUnpackerInput(ctx, cli, unpackerContainer.ID, opts.inputFile, input); err != nil {
+			return err
 		}
-	}()
+	}
 
 	if _, err := cli.ContainerStart(ctx, unpackerContainer.ID, dockerclient.ContainerStartOptions{}); err != nil {
 		return errors.Wrap(err, "start unpacker container error")
@@ -367,27 +392,40 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 		return nil
 	}
 
-	dec := json.NewDecoder(stdErr)
-	for {
-		errorStruct := struct {
+	return unpackerError(stdErr.String(), status.State.ExitCode)
+}
+
+// unpackerError returns the first error the unpacker logged. Its output mixes JSON log lines
+// with plain text, such as a usage error, so it is read line by line.
+func unpackerError(output string, exitCode int) error {
+	// An image older than defaultUnpackerImage rejects the flags with a plain usage error
+	if strings.Contains(output, "unknown flag --git-commit") || strings.Contains(output, "unknown flag --input-file") {
+		return fmt.Errorf("the compose-unpacker image does not support --git-commit or --input-file: set %s to %s or newer", composeUnpackerImageEnvVar, defaultUnpackerImage)
+	}
+
+	for line := range strings.Lines(output) {
+		entry := struct {
 			Level string
 			Error string
 		}{}
 
-		if err := dec.Decode(&errorStruct); errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			log.Warn().Err(err).Msg("unable to parse logs from unpacker container")
-
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			continue
 		}
 
-		if errorStruct.Level == "error" {
-			return fmt.Errorf("an error occurred while running unpacker container with exit code %d: %s", status.State.ExitCode, errorStruct.Error)
+		if entry.Level != "error" {
+			continue
 		}
+
+		if strings.HasPrefix(entry.Error, "pinned commit ") {
+			// The repository URL or reference changed without a redeploy, or the commit is gone
+			return fmt.Errorf("an error occurred while running unpacker container with exit code %d: %s: pull and redeploy the stack from Git", exitCode, entry.Error)
+		}
+
+		return fmt.Errorf("an error occurred while running unpacker container with exit code %d: %s", exitCode, entry.Error)
 	}
 
-	return fmt.Errorf("an error occurred while running unpacker container with exit code %d", status.State.ExitCode)
+	return fmt.Errorf("an error occurred while running unpacker container with exit code %d", exitCode)
 }
 
 // Creates a docker client with 1 hour timeout
@@ -490,6 +528,123 @@ func applyRelativePathStackConfig(stack *portainer.Stack, opts *unpackerCmdBuild
 	}
 
 	return true, nil
+}
+
+// validatedGitCommit returns the commit of the local checkout that validation read:
+// GitCheckoutCommit, which every clone into ProjectPath records and failed deployments do not
+// revert. Stacks cloned before that field existed fall back to the commit of their last
+// deployment, then to the commit in their Git config.
+func validatedGitCommit(stack *portainer.Stack, gitConfig *gittypes.RepoConfig) (string, error) {
+	commit := stack.GitCheckoutCommit
+	if commit == "" && stack.CurrentDeploymentInfo != nil {
+		commit = stack.CurrentDeploymentInfo.ConfigHash
+	}
+
+	if commit == "" && gitConfig != nil {
+		commit = gitConfig.ConfigHash
+	}
+
+	if !isGitCommitID(commit) {
+		return "", errors.New("the validated Git commit of this relative path stack is unknown, pull and redeploy the stack from Git")
+	}
+
+	return strings.ToLower(commit), nil
+}
+
+func isGitCommitID(commit string) bool {
+	if len(commit) != 40 {
+		return false
+	}
+
+	_, err := hex.DecodeString(commit)
+
+	return err == nil
+}
+
+// removeUnpackerContainer removes the container, and the input file in it, even when ctx was
+// canceled or it is still running
+func removeUnpackerContainer(ctx context.Context, cli *dockerclient.Client, containerID string) {
+	removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unpackerRemoveTimeout)
+	defer cancel()
+
+	if _, err := cli.ContainerRemove(removeCtx, containerID, dockerclient.ContainerRemoveOptions{Force: true}); err != nil {
+		log.Warn().Err(err).Msg("unable to remove unpacker container")
+	}
+}
+
+// newUnpackerInputPath returns a path for the input file in a new, randomly named top-level
+// directory. Copying into a bind mount would write the secrets to the host, so the directory must
+// not be a mount target or inside one.
+func newUnpackerInputPath(mountTargets []string) (string, error) {
+	dir := unpackerInputDirPrefix + strings.ToLower(rand.Text())
+	if err := checkUnpackerInputDir(dir, mountTargets); err != nil {
+		return "", err
+	}
+
+	// A path inside the Linux unpacker container, not on this host
+	return dir + "/" + unpackerInputFileName, nil
+}
+
+func checkUnpackerInputDir(dir string, mountTargets []string) error {
+	for _, target := range mountTargets {
+		target = path.Clean(strings.TrimSpace(target))
+		if target == "/" || dir == target || strings.HasPrefix(dir, target+"/") {
+			return fmt.Errorf("the bind mount %s would expose the unpacker input on the host", target)
+		}
+	}
+
+	return nil
+}
+
+// copyUnpackerInput writes the input to inputPath in the created, not yet started, container.
+// Unlike the command line, the container's filesystem is not shown by docker inspect.
+func copyUnpackerInput(ctx context.Context, cli *dockerclient.Client, containerID string, inputPath string, input []byte) error {
+	archive, err := unpackerInputArchive(inputPath, input)
+	if err != nil {
+		return errors.Wrap(err, "unable to prepare the unpacker input")
+	}
+
+	if _, err := cli.CopyToContainer(ctx, containerID, dockerclient.CopyToContainerOptions{
+		DestinationPath: "/",
+		Content:         archive,
+	}); err != nil {
+		return errors.Wrap(err, "unable to copy the input into the unpacker container")
+	}
+
+	return nil
+}
+
+// unpackerInputArchive returns a tar archive, extracted at "/", that creates inputPath
+func unpackerInputArchive(inputPath string, input []byte) (io.Reader, error) {
+	buf := &bytes.Buffer{}
+	tw := tar.NewWriter(buf)
+
+	if err := tw.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeDir,
+		Name:     strings.TrimPrefix(path.Dir(inputPath), "/") + "/",
+		Mode:     0o700,
+	}); err != nil {
+		return nil, err
+	}
+
+	if err := tw.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeReg,
+		Name:     strings.TrimPrefix(inputPath, "/"),
+		Mode:     0o600,
+		Size:     int64(len(input)),
+	}); err != nil {
+		return nil, err
+	}
+
+	if _, err := tw.Write(input); err != nil {
+		return nil, err
+	}
+
+	if err := tw.Close(); err != nil {
+		return nil, err
+	}
+
+	return buf, nil
 }
 
 func requiresPortainerStackConfig(operation StackRemoteOperation) bool {

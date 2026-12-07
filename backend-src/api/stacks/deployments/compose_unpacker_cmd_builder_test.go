@@ -1,22 +1,26 @@
 package deployments
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
 	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBuildDeployCmdKeepFiles(t *testing.T) {
 	t.Parallel()
 
-	cmd := buildDeployCmd(testRemoteStack(), testKeepFilesOptions(), nil, nil)
+	cmd := buildDeployCmd(testRemoteStack(), testKeepFilesOptions(), nil)
 
 	assert.Equal(t, []string{
 		"deploy",
 		"--flat",
 		"-k",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -30,7 +34,7 @@ func TestBuildDeployCmdDoesNotKeepFilesByDefault(t *testing.T) {
 
 	opts := testKeepFilesOptions()
 	opts.keepFiles = false
-	cmd := buildDeployCmd(testRemoteStack(), opts, nil, nil)
+	cmd := buildDeployCmd(testRemoteStack(), opts, nil)
 
 	assert.NotContains(t, cmd, "-k")
 }
@@ -40,7 +44,7 @@ func TestBuildDeployCmdDoesNotUseFlatByDefault(t *testing.T) {
 
 	opts := testKeepFilesOptions()
 	opts.flat = false
-	cmd := buildDeployCmd(testRemoteStack(), opts, nil, nil)
+	cmd := buildDeployCmd(testRemoteStack(), opts, nil)
 
 	assert.NotContains(t, cmd, "--flat")
 }
@@ -53,7 +57,7 @@ func TestBuildDeployCmdSourceDir(t *testing.T) {
 	stack := testRemoteStack()
 	stack.EntryPoint = "tmc-proxy/docker-compose.yml"
 
-	cmd := buildDeployCmd(stack, opts, nil, nil)
+	cmd := buildDeployCmd(stack, opts, nil)
 
 	assert.Equal(t, []string{
 		"deploy",
@@ -61,6 +65,7 @@ func TestBuildDeployCmdSourceDir(t *testing.T) {
 		"-k",
 		"--source-dir",
 		"tmc-proxy",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -79,7 +84,7 @@ func TestBuildDeployCmdDeploymentFileOptions(t *testing.T) {
 	stack := testRemoteStack()
 	stack.EntryPoint = "tmc-proxy/docker-compose.yml"
 
-	cmd := buildDeployCmd(stack, opts, nil, nil)
+	cmd := buildDeployCmd(stack, opts, nil)
 
 	assert.Equal(t, []string{
 		"deploy",
@@ -90,6 +95,7 @@ func TestBuildDeployCmdDeploymentFileOptions(t *testing.T) {
 		"--deployment-dir",
 		".deployed",
 		"--cleanup-deployment-files",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -101,12 +107,13 @@ func TestBuildDeployCmdDeploymentFileOptions(t *testing.T) {
 func TestBuildUndeployCmdKeepFiles(t *testing.T) {
 	t.Parallel()
 
-	cmd := buildUndeployCmd(testRemoteStack(), testKeepFilesOptions(), nil, nil)
+	cmd := buildUndeployCmd(testRemoteStack(), testKeepFilesOptions(), nil)
 
 	assert.Equal(t, []string{
 		"undeploy",
 		"--flat",
 		"-k",
+		"--",
 		"https://github.com/example/stack",
 		"my-stack",
 		"/mnt/stacks",
@@ -122,7 +129,7 @@ func TestBuildComposeStartCmdSourceDir(t *testing.T) {
 	stack := testRemoteStack()
 	stack.EntryPoint = "tmc-proxy/docker-compose.yml"
 
-	cmd := buildComposeStartCmd(stack, opts, nil, nil)
+	cmd := buildComposeStartCmd(stack, opts, nil)
 
 	assert.Equal(t, []string{
 		"deploy",
@@ -130,6 +137,7 @@ func TestBuildComposeStartCmdSourceDir(t *testing.T) {
 		"-k",
 		"--source-dir",
 		"tmc-proxy",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -145,7 +153,7 @@ func TestBuildComposeStartCmdDeploymentFileOptions(t *testing.T) {
 	opts.deploymentDir = ".deployed"
 	opts.cleanupDeploymentFiles = true
 
-	cmd := buildComposeStartCmd(testRemoteStack(), opts, nil, nil)
+	cmd := buildComposeStartCmd(testRemoteStack(), opts, nil)
 
 	assert.Contains(t, cmd, "--deployment-dir")
 	assert.Contains(t, cmd, ".deployed")
@@ -155,12 +163,13 @@ func TestBuildComposeStartCmdDeploymentFileOptions(t *testing.T) {
 func TestBuildSwarmDeployCmdKeepFiles(t *testing.T) {
 	t.Parallel()
 
-	cmd := buildSwarmDeployCmd(testRemoteStack(), testKeepFilesOptions(), nil, nil)
+	cmd := buildSwarmDeployCmd(testRemoteStack(), testKeepFilesOptions(), nil)
 
 	assert.Equal(t, []string{
 		"swarm-deploy",
 		"--flat",
 		"-k",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -177,7 +186,7 @@ func TestBuildSwarmDeployCmdSourceDir(t *testing.T) {
 	stack := testRemoteStack()
 	stack.EntryPoint = "tmc-proxy/docker-compose.yml"
 
-	cmd := buildSwarmDeployCmd(stack, opts, nil, nil)
+	cmd := buildSwarmDeployCmd(stack, opts, nil)
 
 	assert.Equal(t, []string{
 		"swarm-deploy",
@@ -185,6 +194,7 @@ func TestBuildSwarmDeployCmdSourceDir(t *testing.T) {
 		"-k",
 		"--source-dir",
 		"tmc-proxy",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -205,7 +215,7 @@ func TestBuildSwarmDeployCmdPreservesRelativePathsWithRepullAndForceRedeploy(t *
 	stack := testRemoteStack()
 	stack.EntryPoint = "tmc-proxy/docker-compose.yml"
 
-	cmd := buildSwarmDeployCmd(stack, opts, nil, nil)
+	cmd := buildSwarmDeployCmd(stack, opts, nil)
 	assert.Contains(t, cmd, "--source-dir")
 	assert.Contains(t, cmd, "tmc-proxy")
 	assert.Contains(t, cmd, "--deployment-dir")
@@ -222,7 +232,7 @@ func TestBuildSwarmDeployCmdDeploymentFileOptions(t *testing.T) {
 	opts.deploymentDir = ".deployed"
 	opts.cleanupDeploymentFiles = true
 
-	cmd := buildSwarmDeployCmd(testRemoteStack(), opts, nil, nil)
+	cmd := buildSwarmDeployCmd(testRemoteStack(), opts, nil)
 
 	assert.Contains(t, cmd, "--deployment-dir")
 	assert.Contains(t, cmd, ".deployed")
@@ -232,7 +242,7 @@ func TestBuildSwarmDeployCmdDeploymentFileOptions(t *testing.T) {
 func TestBuildSwarmUndeployCmdKeepFiles(t *testing.T) {
 	t.Parallel()
 
-	cmd := buildSwarmUndeployCmd(testRemoteStack(), testKeepFilesOptions(), nil, nil)
+	cmd := buildSwarmUndeployCmd(testRemoteStack(), testKeepFilesOptions(), nil)
 
 	assert.Equal(t, []string{
 		"swarm-undeploy",
@@ -251,7 +261,7 @@ func TestBuildSwarmStartCmdSourceDir(t *testing.T) {
 	stack := testRemoteStack()
 	stack.EntryPoint = "tmc-proxy/docker-compose.yml"
 
-	cmd := buildSwarmStartCmd(stack, opts, nil, nil)
+	cmd := buildSwarmStartCmd(stack, opts, nil)
 
 	assert.Equal(t, []string{
 		"swarm-deploy",
@@ -261,6 +271,7 @@ func TestBuildSwarmStartCmdSourceDir(t *testing.T) {
 		"-k",
 		"--source-dir",
 		"tmc-proxy",
+		"--",
 		"https://github.com/example/stack",
 		"refs/heads/main",
 		"my-stack",
@@ -276,7 +287,7 @@ func TestBuildSwarmStartCmdDeploymentFileOptions(t *testing.T) {
 	opts.deploymentDir = ".deployed"
 	opts.cleanupDeploymentFiles = true
 
-	cmd := buildSwarmStartCmd(testRemoteStack(), opts, nil, nil)
+	cmd := buildSwarmStartCmd(testRemoteStack(), opts, nil)
 
 	assert.Contains(t, cmd, "--deployment-dir")
 	assert.Contains(t, cmd, ".deployed")
@@ -299,5 +310,24 @@ func testKeepFilesOptions() unpackerCmdBuilderOptions {
 			URL:           "https://github.com/example/stack",
 			ReferenceName: "refs/heads/main",
 		},
+	}
+}
+
+// Compose file names come from the repository: one shaped like an option must stay positional
+func TestBuildCmdsKeepOptionShapedComposeFilesAfterSeparator(t *testing.T) {
+	t.Parallel()
+
+	stack := testRemoteStack()
+	stack.EntryPoint = "--git-commit=0000000000000000000000000000000000000000"
+	stack.AdditionalFiles = []string{"--env=INJECTED=1", "-v"}
+
+	for _, operation := range []StackRemoteOperation{OperationDeploy, OperationComposeStart, OperationSwarmDeploy, OperationSwarmStart, OperationUndeploy, OperationComposeStop} {
+		cmd := funcmap[operation](stack, testKeepFilesOptions(), nil)
+
+		separator := slices.Index(cmd, "--")
+		require.GreaterOrEqual(t, separator, 0, operation)
+		assert.Equal(t, "https://github.com/example/stack", cmd[separator+1], operation)
+		assert.Equal(t, []string{stack.EntryPoint, "--env=INJECTED=1", "-v"}, cmd[len(cmd)-3:], operation)
+		assert.Equal(t, 1, strings.Count(strings.Join(cmd, "\x00"), "--git-commit=0000000000000000000000000000000000000000"), operation)
 	}
 }

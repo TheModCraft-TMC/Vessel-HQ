@@ -3624,6 +3624,12 @@ export type PortainerStack = {
    */
   FromAppTemplate?: boolean;
   /**
+   * GitCheckoutCommit is the commit of the Git checkout in ProjectPath. It is set whenever Vessel
+   * clones the repository there and, unlike CurrentDeploymentInfo, is not reverted when the
+   * deployment fails: it always describes the files on disk that validation reads.
+   */
+  GitCheckoutCommit?: string;
+  /**
    * GitConfig is the git repository configuration for git-backed stacks.
    * Deprecated: loaded from Source via WorkflowID; kept for DB backwards-compatibility only.
    * Non-migration code must not read or write this field; use Source records instead.
@@ -5395,6 +5401,12 @@ export type StacksStackResponse = {
    * Whether the stack is from a app template
    */
   FromAppTemplate?: boolean;
+  /**
+   * GitCheckoutCommit is the commit of the Git checkout in ProjectPath. It is set whenever Vessel
+   * clones the repository there and, unlike CurrentDeploymentInfo, is not reverted when the
+   * deployment fails: it always describes the files on disk that validation reads.
+   */
+  GitCheckoutCommit?: string;
   /**
    * GitConfig is the git repository configuration for git-backed stacks.
    * Deprecated: loaded from Source via WorkflowID; kept for DB backwards-compatibility only.
