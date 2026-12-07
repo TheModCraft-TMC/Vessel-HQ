@@ -5,7 +5,10 @@ Relative-path stacks require their Git working tree and user-managed files on th
 - `--flat` and `-k`;
 - `--source-dir` when the compose file is below the repository root;
 - `--deployment-dir` and `--cleanup-deployment-files` when configured;
-- the compose destination and original entry-point path.
+- the compose destination and original entry-point path;
+- `--git-commit=<sha>` on deploy and start: the commit of the local checkout that validation read (`CurrentDeploymentInfo.ConfigHash`, otherwise the Git config's `ConfigHash` from the first clone). The unpacker fails instead of deploying another commit, and Vessel refuses to deploy when the commit is unknown.
+
+This flag needs `themodcrafttmc/compose-unpacker:2.39.3.2.4` or newer (`COMPOSE_UNPACKER_IMAGE`).
 
 Repull, prune, and force-recreate flags are additive. They must never replace or reorder away the path arguments. See `api/stacks/deployments/deployer_remote.go`, `relative_path_config.go`, and `compose_unpacker_cmd_builder.go`.
 

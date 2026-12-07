@@ -3,6 +3,7 @@ package deployments
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/docker/images"
 	"github.com/portainer/portainer/api/filesystem"
+	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/api/stacks/stackutils"
@@ -31,7 +33,8 @@ import (
 )
 
 const (
-	defaultUnpackerImage       = "themodcrafttmc/compose-unpacker:2.39.3.2.3"
+	// The image must support --git-commit
+	defaultUnpackerImage       = "themodcrafttmc/compose-unpacker:2.39.3.2.4"
 	composeUnpackerImageEnvVar = "COMPOSE_UNPACKER_IMAGE"
 	composePathPrefix          = "portainer-compose-unpacker"
 )
@@ -266,6 +269,13 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 		if requiresPortainerStackConfig(operation) && !foundConfig {
 			return fmt.Errorf("%s is required before relative path volumes can pull Git content to the target environment", stackutils.PortainerStackConfigFile)
 		}
+
+		if requiresPortainerStackConfig(operation) {
+			// Deploy the commit whose local checkout was validated, not whatever the reference points to now
+			if opts.gitCommit, err = validatedGitCommit(stack, opts.gitConfig); err != nil {
+				return err
+			}
+		}
 	}
 
 	cli, err := d.createDockerClient(ctx, endpoint)
@@ -490,6 +500,36 @@ func applyRelativePathStackConfig(stack *portainer.Stack, opts *unpackerCmdBuild
 	}
 
 	return true, nil
+}
+
+// validatedGitCommit returns the commit of the local checkout that validation read. Git
+// deployments record the commit they cloned in CurrentDeploymentInfo before validating; a stack
+// not redeployed since its creation still has the commit of its first clone in its Git config.
+func validatedGitCommit(stack *portainer.Stack, gitConfig *gittypes.RepoConfig) (string, error) {
+	commit := ""
+	if stack.CurrentDeploymentInfo != nil {
+		commit = stack.CurrentDeploymentInfo.ConfigHash
+	}
+
+	if commit == "" && gitConfig != nil {
+		commit = gitConfig.ConfigHash
+	}
+
+	if !isGitCommitID(commit) {
+		return "", errors.New("the validated Git commit of this relative path stack is unknown, pull and redeploy the stack from Git")
+	}
+
+	return strings.ToLower(commit), nil
+}
+
+func isGitCommitID(commit string) bool {
+	if len(commit) != 40 {
+		return false
+	}
+
+	_, err := hex.DecodeString(commit)
+
+	return err == nil
 }
 
 func requiresPortainerStackConfig(operation StackRemoteOperation) bool {

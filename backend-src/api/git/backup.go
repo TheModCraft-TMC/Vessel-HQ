@@ -26,6 +26,37 @@ type CloneOptions struct {
 }
 
 func CloneWithBackup(ctx context.Context, gitService portainer.GitService, fileService portainer.FileService, options CloneOptions) (clean func(), err error) {
+	_, clean, err = cloneWithBackup(fileService, options, func() (string, error) {
+		return "", gitService.CloneRepository(
+			ctx,
+			options.ProjectPath,
+			options.URL,
+			options.ReferenceName,
+			options.Username,
+			options.Password,
+			options.TLSSkipVerify,
+		)
+	})
+
+	return clean, err
+}
+
+// CloneWithBackupAndCommit is CloneWithBackup that also returns the commit it checked out
+func CloneWithBackupAndCommit(ctx context.Context, gitService portainer.GitService, fileService portainer.FileService, options CloneOptions) (commit string, clean func(), err error) {
+	return cloneWithBackup(fileService, options, func() (string, error) {
+		return gitService.CloneRepositoryWithCommit(
+			ctx,
+			options.ProjectPath,
+			options.URL,
+			options.ReferenceName,
+			options.Username,
+			options.Password,
+			options.TLSSkipVerify,
+		)
+	})
+}
+
+func cloneWithBackup(fileService portainer.FileService, options CloneOptions, clone func() (string, error)) (string, func(), error) {
 	backupProjectPath := options.ProjectPath + "-old"
 	cleanUp := false
 	cleanFn := func() {
@@ -39,31 +70,24 @@ func CloneWithBackup(ctx context.Context, gitService portainer.GitService, fileS
 	}
 
 	if err := filesystem.MoveDirectory(options.ProjectPath, backupProjectPath, true); err != nil {
-		return cleanFn, errors.WithMessage(err, "Unable to move git repository directory")
+		return "", cleanFn, errors.WithMessage(err, "Unable to move git repository directory")
 	}
 
 	cleanUp = true
 
-	if err := gitService.CloneRepository(
-		ctx,
-		options.ProjectPath,
-		options.URL,
-		options.ReferenceName,
-		options.Username,
-		options.Password,
-		options.TLSSkipVerify,
-	); err != nil {
+	commit, err := clone()
+	if err != nil {
 		cleanUp = false
 		if err := filesystem.MoveDirectory(backupProjectPath, options.ProjectPath, false); err != nil {
 			log.Warn().Err(err).Msg("failed restoring backup folder")
 		}
 
 		if errors.Is(err, gittypes.ErrAuthenticationFailure) {
-			return cleanFn, errors.WithMessage(err, ErrInvalidGitCredential.Error())
+			return "", cleanFn, errors.WithMessage(err, ErrInvalidGitCredential.Error())
 		}
 
-		return cleanFn, errors.WithMessage(err, "Unable to clone git repository")
+		return "", cleanFn, errors.WithMessage(err, "Unable to clone git repository")
 	}
 
-	return cleanFn, nil
+	return commit, cleanFn, nil
 }

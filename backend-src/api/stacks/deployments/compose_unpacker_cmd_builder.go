@@ -41,6 +41,8 @@ type unpackerCmdBuilderOptions struct {
 	composeDestination     string
 	registries             []portainer.Registry
 	gitConfig              *gittypes.RepoConfig
+	// gitCommit pins the deployed commit to the one Vessel validated
+	gitCommit string
 }
 
 type buildCmdFunc func(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string
@@ -69,7 +71,7 @@ func (d *stackDeployer) buildUnpackerCmdForStack(stack *portainer.Stack, operati
 	return fn(stack, opts, registriesStrings, envStrings), nil
 }
 
-// deploy [-u username -p password] [--skip-tls-verify] [--force-recreate] [-r] [-k] [--env KEY1=VALUE1 --env KEY2=VALUE2] <git-repo-url> <ref> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
+// deploy [-u username -p password] [--skip-tls-verify] [--force-recreate] [-r] [-k] [--env KEY1=VALUE1 --env KEY2=VALUE2] [--git-commit=<sha>] <git-repo-url> <ref> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
 func buildDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
 	cmd := []string{UnpackerCmdDeploy}
 	cmd = appendGitAuthIfNeeded(cmd, opts.gitConfig)
@@ -86,6 +88,7 @@ func buildDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, regi
 	}
 
 	cmd = append(cmd, env...)
+	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
 	cmd = append(cmd,
 		opts.gitConfig.URL,
@@ -113,7 +116,7 @@ func buildUndeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, re
 	return append(cmd, stack.AdditionalFiles...)
 }
 
-// deploy [-u username -p password] [--skip-tls-verify] [-k] [--env KEY1=VALUE1 --env KEY2=VALUE2] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
+// deploy [-u username -p password] [--skip-tls-verify] [-k] [--env KEY1=VALUE1 --env KEY2=VALUE2] [--git-commit=<sha>] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
 func buildComposeStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
 	cmd := []string{UnpackerCmdDeploy}
 	cmd = appendGitAuthIfNeeded(cmd, opts.gitConfig)
@@ -124,6 +127,7 @@ func buildComposeStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions
 	cmd = appendDeploymentDirIfNeeded(cmd, opts.deploymentDir)
 	cmd = appendCleanupDeploymentFilesIfNeeded(cmd, opts.cleanupDeploymentFiles)
 	cmd = append(cmd, env...)
+	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
 	cmd = append(cmd, opts.gitConfig.URL,
 		opts.gitConfig.ReferenceName,
@@ -151,7 +155,7 @@ func buildComposeStopCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions,
 	return append(cmd, stack.AdditionalFiles...)
 }
 
-// swarm-deploy [-u username -p password] [--skip-tls-verify] [--force-recreate] [-f] [-r] [-k] [--env KEY1=VALUE1 --env KEY2=VALUE2] <git-repo-url> <git-ref> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
+// swarm-deploy [-u username -p password] [--skip-tls-verify] [--force-recreate] [-f] [-r] [-k] [--env KEY1=VALUE1 --env KEY2=VALUE2] [--git-commit=<sha>] <git-repo-url> <git-ref> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
 func buildSwarmDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
 	cmd := []string{UnpackerCmdSwarmDeploy}
 	cmd = appendGitAuthIfNeeded(cmd, opts.gitConfig)
@@ -171,6 +175,7 @@ func buildSwarmDeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions,
 	}
 
 	cmd = append(cmd, env...)
+	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
 	cmd = append(cmd, opts.gitConfig.URL,
 		opts.gitConfig.ReferenceName,
@@ -190,7 +195,7 @@ func buildSwarmUndeployCmd(stack *portainer.Stack, opts unpackerCmdBuilderOption
 	return append(cmd, stack.Name, opts.composeDestination)
 }
 
-// swarm-deploy [-u username -p password] [-f] [-r] [-k] [--skip-tls-verify] [--env KEY1=VALUE1 --env KEY2=VALUE2] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
+// swarm-deploy [-u username -p password] [-f] [-r] [-k] [--skip-tls-verify] [--env KEY1=VALUE1 --env KEY2=VALUE2] [--git-commit=<sha>] <git-repo-url> <project-name> <destination> <compose-file-path> [<more-file-paths>...]
 func buildSwarmStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, registries []string, env []string) []string {
 	cmd := []string{UnpackerCmdSwarmDeploy, "-f", "-r"}
 	cmd = appendSkipTLSVerifyIfNeeded(cmd, opts.gitConfig)
@@ -200,6 +205,7 @@ func buildSwarmStartCmd(stack *portainer.Stack, opts unpackerCmdBuilderOptions, 
 	cmd = appendDeploymentDirIfNeeded(cmd, opts.deploymentDir)
 	cmd = appendCleanupDeploymentFilesIfNeeded(cmd, opts.cleanupDeploymentFiles)
 	cmd = append(cmd, getEnv(stack.Env)...)
+	cmd = appendGitCommitIfNeeded(cmd, opts.gitCommit)
 	cmd = append(cmd, registries...)
 	cmd = append(cmd, opts.gitConfig.URL,
 		opts.gitConfig.ReferenceName,
@@ -277,6 +283,14 @@ func appendDeploymentDirIfNeeded(cmd []string, deploymentDir string) []string {
 func appendCleanupDeploymentFilesIfNeeded(cmd []string, cleanup bool) []string {
 	if cleanup {
 		cmd = append(cmd, "--cleanup-deployment-files")
+	}
+
+	return cmd
+}
+
+func appendGitCommitIfNeeded(cmd []string, commit string) []string {
+	if commit != "" {
+		cmd = append(cmd, "--git-commit="+commit)
 	}
 
 	return cmd
