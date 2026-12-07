@@ -522,3 +522,43 @@ func TestNilRecorderRecordsNothing(t *testing.T) {
 	require.Nil(t, FromContext(t.Context()))
 	require.Equal(t, recorder, FromContext(WithRecorder(t.Context(), recorder)))
 }
+
+func TestBeginWorkloadRecordsOnlyServicesOfManagedStacks(t *testing.T) {
+	t.Parallel()
+
+	inspector := &sequenceInspector{results: [][]Workload{
+		{swarmService("edge_api", digestA, true, 1), swarmService("edge_db", digestA, true, 1)},
+		{swarmService("edge_api", digestB, true, 2), swarmService("edge_db", digestA, true, 1)},
+	}}
+	recorder, store := newTestRecorder(t, inspector)
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return tx.Stack().Create(&portainer.Stack{ID: swarmStack.ID, Name: "edge", EndpointID: 1, Type: portainer.DockerSwarmStack})
+	}))
+
+	// Not a stack Vessel manages: nothing to record
+	require.Nil(t, recorder.BeginWorkload(t.Context(), testEndpoint, portainer.DockerSwarmStack, "other", "other_api", Options{Trigger: portainer.ImageUpdateTriggerWebhook, Actor: System}))
+	require.Nil(t, recorder.BeginWorkload(t.Context(), testEndpoint, portainer.DockerComposeStack, "edge", "edge_api", Options{Trigger: portainer.ImageUpdateTriggerWebhook, Actor: System}))
+	require.Nil(t, recorder.BeginWorkload(t.Context(), &portainer.Endpoint{ID: 2}, portainer.DockerSwarmStack, "edge", "edge_api", Options{Trigger: portainer.ImageUpdateTriggerWebhook, Actor: System}))
+
+	run := recorder.BeginWorkload(t.Context(), testEndpoint, portainer.DockerSwarmStack, "edge", "edge_api", Options{Trigger: portainer.ImageUpdateTriggerWebhook, Actor: System, Repull: true})
+	require.NotNil(t, run)
+	run.Finish(t.Context(), nil)
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, "edge_api", entries[0].Workload)
+	require.Equal(t, portainer.ImageUpdateTriggerWebhook, entries[0].Trigger)
+	require.Equal(t, digestB, entries[0].DeployedDigest)
+
+	// The change is Vessel's own: the image check does not call it observed
+	observed, err := recorder.Observe(swarmStack, []Workload{swarmService("edge_api", digestB, true, 2)}, time.Now().Add(2*time.Second))
+	require.NoError(t, err)
+	require.Empty(t, observed)
+}
+
+func TestUserActor(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, System, UserActor(nil))
+	require.Equal(t, Actor{UserID: 3, Name: "ops"}, UserActor(&portainer.User{ID: 3, Username: "ops"}))
+}

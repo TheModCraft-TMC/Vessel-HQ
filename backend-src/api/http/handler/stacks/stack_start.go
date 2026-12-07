@@ -14,6 +14,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -159,7 +160,12 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 	}
 
 	startCtx := deployments.ContextWithSecretRedactor(context.TODO(), redactor)
-	if err := redactor.Redact(handler.startStack(startCtx, securityContext.UserID, resolvedStack, endpoint, securityContext)); err != nil {
+	// Starting deploys the stack again, re-pulling Swarm images: record what it changed
+	trigger, actor := updateTrigger(r)
+	run := handler.UpdateHistory.Begin(startCtx, endpoint, stack, updatehistory.Options{Trigger: trigger, Actor: actor})
+	startErr := redactor.Redact(handler.startStack(startCtx, securityContext.UserID, resolvedStack, endpoint, securityContext))
+	run.Finish(startCtx, startErr)
+	if err := startErr; err != nil {
 		stack.Status = portainer.StackStatusError
 		stack.DeploymentStatus = append(stack.DeploymentStatus, portainer.StackDeploymentStatus{
 			Status:  portainer.StackStatusError,

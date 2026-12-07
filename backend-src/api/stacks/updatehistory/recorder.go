@@ -701,3 +701,40 @@ func newRunID() string {
 
 	return hex.EncodeToString(bytes)
 }
+
+// BeginWorkload records an update Vessel applies to one service outside a stack
+// deployment, such as a service force update, a service webhook or a container
+// recreate. It records nothing unless the service belongs to a Compose or Swarm
+// stack Vessel manages in that environment. Every Begin must be followed by Finish.
+func (r *Recorder) BeginWorkload(ctx context.Context, endpoint *portainer.Endpoint, stackType portainer.StackType, stackName, workload string, opts Options) *Run {
+	if r == nil || r.store == nil || endpoint == nil || stackName == "" || workload == "" {
+		return nil
+	}
+
+	var stack *portainer.Stack
+	if err := r.store.ViewTx(func(tx dataservices.DataStoreTx) error {
+		stacks, err := tx.Stack().ReadAll(func(s portainer.Stack) bool {
+			return s.EndpointID == endpoint.ID && s.Type == stackType && s.Name == stackName
+		})
+		if err == nil && len(stacks) > 0 {
+			stack = &stacks[0]
+		}
+
+		return err
+	}); err != nil || stack == nil {
+		return nil
+	}
+
+	opts.Workload = workload
+
+	return r.Begin(ctx, endpoint, stack, opts)
+}
+
+// UserActor returns the actor for a signed-in user, or System without one.
+func UserActor(user *portainer.User) Actor {
+	if user == nil {
+		return System
+	}
+
+	return Actor{UserID: user.ID, Name: user.Username}
+}

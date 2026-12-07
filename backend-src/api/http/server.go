@@ -254,6 +254,7 @@ func (server *Server) Start(ctx context.Context) error {
 	endpointHandler.SnapshotService = server.SnapshotService
 	endpointHandler.K8sClientFactory = server.KubernetesClientFactory
 	endpointHandler.DockerClientFactory = server.DockerClientFactory
+	endpointHandler.UpdateHistory = server.UpdateHistory
 	endpointHandler.ReverseTunnelService = server.ReverseTunnelService
 	endpointHandler.ComposeStackManager = server.ComposeStackManager
 	endpointHandler.AuthorizationService = server.AuthorizationService
@@ -278,7 +279,7 @@ func (server *Server) Start(ctx context.Context) error {
 
 	containerService := docker.NewContainerService(server.DockerClientFactory, server.DataStore)
 
-	var dockerHandler = dockerhandler.NewHandler(requestBouncer, server.AuthorizationService, server.DataStore, server.DockerClientFactory, containerService)
+	var dockerHandler = dockerhandler.NewHandler(requestBouncer, server.AuthorizationService, server.DataStore, server.DockerClientFactory, containerService, server.UpdateHistory)
 	dockerHandler.Start(ctx)
 
 	var fileHandler = file.NewHandler(filesystem.JoinPaths(server.AssetsPath, "public"), server.CSP, adminMonitor.WasInstanceDisabled)
@@ -440,6 +441,7 @@ func (server *Server) Start(ctx context.Context) error {
 	var webhookHandler = webhooks.NewHandler(requestBouncer)
 	webhookHandler.DataStore = server.DataStore
 	webhookHandler.DockerClientFactory = server.DockerClientFactory
+	webhookHandler.UpdateHistory = server.UpdateHistory
 	reserveWebhook, completeWebhook := webhookgateway.PersistentAudit(server.DataStore)
 	webhookGateway, err := webhookgateway.FromEnvironment(webhookgateway.LocalDispatch(stackHandler, webhookHandler), reserveWebhook, completeWebhook)
 	if err != nil {
