@@ -104,7 +104,7 @@ func TestDeliveryBrokerBindingAdminAndResponseRedaction(t *testing.T) {
 	require.Equal(t, 1, writes)
 	current, err := store.NativeExtension().Read(record.ID)
 	require.NoError(t, err)
-	require.Equal(t, "update-available", current.ImageAutomation.LastOutcome)
+	require.Equal(t, "update-available", current.ImageSchedule(payload.EnvironmentID, payload.StackID).LastOutcome)
 	payload.Automation.Version = 1
 	payload.Automation.Mode = "automatic"
 	require.Equal(t, 200, call(token, payload).Code)

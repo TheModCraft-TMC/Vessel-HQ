@@ -1,5 +1,30 @@
 # Native extension development
 
+## Stack image updates
+
+In a Docker environment, open **Stacks** and click a stack’s indicator in the
+**Images up to date** column to check its images. Administrators can open
+**Image updates** in the environment sidebar to see individual image results,
+repull and redeploy, or set a separate schedule for each approved stack.
+The schedule offers monitor-only checks or automatic redeployment. Automatic
+redeployment requires additional grants and can restart workloads. Upload and
+approve a stack image update package with the matching scopes in **Extensions**.
+
+## Extension marketplace
+
+Run `pnpm build:marketplace` to generate the static site in
+`dist/extension-marketplace`. It lists curated example packages by category
+and includes `.vesselhq` downloads, source links and SHA-256 checksums. The
+examples declare environment and stack IDs for their fixtures. When your IDs
+differ, adjust the manifest and repack using the
+[extension builder](../scripts/native-extensions/README.md) before uploading.
+
+To publish the catalog, set the repository’s **Settings → Pages → Source** to
+**GitHub Actions** and run the
+[Extension marketplace workflow](../.github/workflows/extension-marketplace.yml)
+from `develop`. Pull requests that change the marketplace or package sources
+build the catalog for validation. Publishing is triggered manually.
+
 ## Runtime safety stops
 
 The host SDK blocks more than 120 calls per minute, more than eight failed calls

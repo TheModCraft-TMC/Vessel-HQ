@@ -62,17 +62,9 @@ func (handler *Handler) stackInspect(w http.ResponseWriter, r *http.Request) *ht
 		}
 
 		if stack.Type == portainer.DockerSwarmStack || stack.Type == portainer.DockerComposeStack {
-			resourceControl, err := handler.DataStore.ResourceControl().ResourceControlByResourceIDAndType(stackutils.ResourceControlID(stack.EndpointID, stack.Name), portainer.StackResourceControl)
-			if err != nil {
-				return httperror.InternalServerError("Unable to retrieve a resource control associated to the stack", err)
-			}
-
-			access, err := handler.userCanReadStack(securityContext, resourceControl)
-			if err != nil {
-				return httperror.InternalServerError("Unable to verify user authorizations to validate stack access", err)
-			}
-			if !access {
-				return httperror.Forbidden("Access denied to resource", httperrors.ErrResourceAccessDenied)
+			resourceControl, handlerErr := handler.authorizeDockerStackRead(securityContext, stack)
+			if handlerErr != nil {
+				return handlerErr
 			}
 
 			if resourceControl != nil {
@@ -99,6 +91,22 @@ func (handler *Handler) stackInspect(w http.ResponseWriter, r *http.Request) *ht
 	}
 
 	return response.JSON(w, resp)
+}
+
+func (handler *Handler) authorizeDockerStackRead(securityContext *security.RestrictedRequestContext, stack *portainer.Stack) (*portainer.ResourceControl, *httperror.HandlerError) {
+	resourceControl, err := handler.DataStore.ResourceControl().ResourceControlByResourceIDAndType(stackutils.ResourceControlID(stack.EndpointID, stack.Name), portainer.StackResourceControl)
+	if err != nil {
+		return nil, httperror.InternalServerError("Unable to retrieve a resource control associated to the stack", err)
+	}
+
+	access, err := handler.userCanReadStack(securityContext, resourceControl)
+	if err != nil {
+		return nil, httperror.InternalServerError("Unable to verify user authorizations to validate stack access", err)
+	}
+	if !access {
+		return nil, httperror.Forbidden("Access denied to resource", httperrors.ErrResourceAccessDenied)
+	}
+	return resourceControl, nil
 }
 
 func sanitizeReadOnlyStack(stack *portainer.Stack) {

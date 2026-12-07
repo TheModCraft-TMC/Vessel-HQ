@@ -17,3 +17,43 @@ type ImageAutomation struct {
 func (p ImageAutomation) Valid() bool {
 	return (p.Mode == "monitor-only" || p.Mode == "automatic") && p.IntervalMinutes >= 5 && p.IntervalMinutes <= 1440 && p.EnvironmentID > 0 && p.StackID > 0
 }
+
+// ImageSchedules exposes policies persisted before and after multi-stack scheduling.
+func (r Record) ImageSchedules() []ImageAutomation {
+	if r.ImageAutomation != nil && len(r.ImageAutomations) == 0 {
+		return []ImageAutomation{*r.ImageAutomation}
+	}
+	return r.ImageAutomations
+}
+
+func (r Record) ImageSchedule(environmentID, stackID int) *ImageAutomation {
+	for _, policy := range r.ImageSchedules() {
+		if policy.EnvironmentID == environmentID && policy.StackID == stackID {
+			return &policy
+		}
+	}
+	return nil
+}
+
+func (r *Record) SetImageSchedule(policy ImageAutomation) {
+	r.ImageAutomations = r.ImageSchedules()
+	r.ImageAutomation = nil
+	for i, current := range r.ImageAutomations {
+		if current.EnvironmentID == policy.EnvironmentID && current.StackID == policy.StackID {
+			r.ImageAutomations[i] = policy
+			return
+		}
+	}
+	r.ImageAutomations = append(r.ImageAutomations, policy)
+}
+
+func (r *Record) DisableImageSchedules() {
+	if r.ImageAutomation != nil {
+		r.ImageAutomation.Enabled = false
+		r.ImageAutomation.Version++
+	}
+	for i := range r.ImageAutomations {
+		r.ImageAutomations[i].Enabled = false
+		r.ImageAutomations[i].Version++
+	}
+}

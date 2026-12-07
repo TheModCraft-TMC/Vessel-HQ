@@ -28,10 +28,7 @@ func disableRecord(v *domain.Record) {
 	v.Grants = []domain.Permission{}
 	v.TrustedNativeUI = false
 	v.ServiceReadEnabled = false
-	if v.ImageAutomation != nil {
-		v.ImageAutomation.Enabled = false
-		v.ImageAutomation.Version++
-	}
+	v.DisableImageSchedules()
 }
 
 // Reports are admin-only and bound to the exact package revision. A late report
