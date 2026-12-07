@@ -107,6 +107,10 @@ type (
 		ReadByWorkload(workloadKey string) ([]portainer.ImageUpdateHistoryEntry, error)
 		// ReadByStack returns the entries of one stack, newest first
 		ReadByStack(stackID portainer.StackID) ([]portainer.ImageUpdateHistoryEntry, error)
+		// DeleteByStack removes the history of a deleted stack
+		DeleteByStack(stackID portainer.StackID) error
+		// DeleteByEnvironment removes the history of a deleted environment
+		DeleteByEnvironment(environmentID portainer.EndpointID) error
 	}
 
 	// EdgeStackService represents a service to manage Edge stacks

@@ -66,3 +66,63 @@ func TestEntriesStartedInTheSameSecondKeepCreationOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []portainer.ImageUpdateHistoryID{second.ID, first.ID}, []portainer.ImageUpdateHistoryID{entries[0].ID, entries[1].ID})
 }
+
+func TestPendingEntriesNeitherPruneNorArePruned(t *testing.T) {
+	t.Parallel()
+
+	service := newTestService(t)
+
+	for i := range RetainedPerWorkload {
+		require.NoError(t, service.Create(&portainer.ImageUpdateHistoryEntry{WorkloadKey: "1/web/app", StartedAt: int64(i), Outcome: portainer.ImageUpdateOutcomeSuccess}))
+	}
+
+	// A new update starts: the 20 finished entries stay
+	pending := &portainer.ImageUpdateHistoryEntry{WorkloadKey: "1/web/app", StartedAt: 100, Outcome: portainer.ImageUpdateOutcomePending}
+	require.NoError(t, service.Create(pending))
+	entries, err := service.ReadByWorkload("1/web/app")
+	require.NoError(t, err)
+	require.Len(t, entries, RetainedPerWorkload+1)
+
+	// It changed nothing and is dropped: still 20 real entries
+	require.NoError(t, service.Delete(pending.ID))
+	entries, err = service.ReadByWorkload("1/web/app")
+	require.NoError(t, err)
+	require.Len(t, entries, RetainedPerWorkload)
+
+	// Another one finishes and is kept: the oldest finished entry goes
+	kept := &portainer.ImageUpdateHistoryEntry{WorkloadKey: "1/web/app", StartedAt: 101, Outcome: portainer.ImageUpdateOutcomePending}
+	require.NoError(t, service.Create(kept))
+	kept.Outcome = portainer.ImageUpdateOutcomeSuccess
+	require.NoError(t, service.Update(kept.ID, kept))
+	entries, err = service.ReadByWorkload("1/web/app")
+	require.NoError(t, err)
+	require.Len(t, entries, RetainedPerWorkload)
+	require.Equal(t, kept.ID, entries[0].ID)
+	require.Equal(t, int64(1), entries[len(entries)-1].StartedAt)
+}
+
+func TestDeleteByStackAndEnvironment(t *testing.T) {
+	t.Parallel()
+
+	service := newTestService(t)
+
+	for _, entry := range []portainer.ImageUpdateHistoryEntry{
+		{WorkloadKey: "1/web/app", EnvironmentID: 1, StackID: 1},
+		{WorkloadKey: "1/web/db", EnvironmentID: 1, StackID: 1},
+		{WorkloadKey: "1/api/app", EnvironmentID: 1, StackID: 2},
+		{WorkloadKey: "2/web/app", EnvironmentID: 2, StackID: 3},
+	} {
+		require.NoError(t, service.Create(&entry))
+	}
+
+	require.NoError(t, service.DeleteByStack(1))
+	all, err := service.ReadAll()
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+
+	require.NoError(t, service.DeleteByEnvironment(2))
+	all, err = service.ReadAll()
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	require.Equal(t, portainer.StackID(2), all[0].StackID)
+}

@@ -12,7 +12,9 @@ type ServiceTx struct {
 	dataservices.BaseDataServiceTx[portainer.ImageUpdateHistoryEntry, portainer.ImageUpdateHistoryID]
 }
 
-// Create stores a new entry and drops the oldest entries of its workload beyond RetainedPerWorkload.
+// Create stores a new entry. Finished entries drop the oldest finished entries of
+// their workload beyond RetainedPerWorkload; pending entries never do, so an
+// update that turns out to change nothing cannot push out a real one.
 func (service ServiceTx) Create(entry *portainer.ImageUpdateHistoryEntry) error {
 	if err := service.Tx.CreateObject(BucketName, func(id uint64) (int, any) {
 		entry.ID = portainer.ImageUpdateHistoryID(id)
@@ -22,13 +24,64 @@ func (service ServiceTx) Create(entry *portainer.ImageUpdateHistoryEntry) error 
 		return err
 	}
 
+	return service.prune(entry)
+}
+
+// Update stores an entry and, once it is finished, applies the retention limit.
+func (service ServiceTx) Update(ID portainer.ImageUpdateHistoryID, entry *portainer.ImageUpdateHistoryEntry) error {
+	if err := service.BaseDataServiceTx.Update(ID, entry); err != nil {
+		return err
+	}
+
+	return service.prune(entry)
+}
+
+// prune keeps the newest RetainedPerWorkload finished entries of the entry's workload.
+func (service ServiceTx) prune(entry *portainer.ImageUpdateHistoryEntry) error {
+	if entry.Outcome == portainer.ImageUpdateOutcomePending {
+		return nil
+	}
+
 	entries, err := service.ReadByWorkload(entry.WorkloadKey)
 	if err != nil {
 		return err
 	}
 
-	for _, old := range entries[min(len(entries), RetainedPerWorkload):] {
+	finished := slices.DeleteFunc(entries, func(e portainer.ImageUpdateHistoryEntry) bool {
+		return e.Outcome == portainer.ImageUpdateOutcomePending
+	})
+	for _, old := range finished[min(len(finished), RetainedPerWorkload):] {
 		if err := service.Delete(old.ID); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// DeleteByStack removes the history of a deleted stack, so a stack re-created
+// under the same name starts without it.
+func (service ServiceTx) DeleteByStack(stackID portainer.StackID) error {
+	return service.deleteWhere(func(entry portainer.ImageUpdateHistoryEntry) bool {
+		return entry.StackID == stackID
+	})
+}
+
+// DeleteByEnvironment removes the history of a deleted environment.
+func (service ServiceTx) DeleteByEnvironment(environmentID portainer.EndpointID) error {
+	return service.deleteWhere(func(entry portainer.ImageUpdateHistoryEntry) bool {
+		return entry.EnvironmentID == environmentID
+	})
+}
+
+func (service ServiceTx) deleteWhere(predicate func(portainer.ImageUpdateHistoryEntry) bool) error {
+	entries, err := service.ReadAll(predicate)
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		if err := service.Delete(entry.ID); err != nil {
 			return err
 		}
 	}

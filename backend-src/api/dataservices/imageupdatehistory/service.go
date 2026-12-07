@@ -42,10 +42,31 @@ func (service *Service) Tx(tx portainer.Transaction) ServiceTx {
 	}
 }
 
-// Create stores a new entry and drops the oldest entries of its workload beyond RetainedPerWorkload.
+// Create stores a new entry; see ServiceTx.Create for retention.
 func (service *Service) Create(entry *portainer.ImageUpdateHistoryEntry) error {
 	return service.Connection.UpdateTx(func(tx portainer.Transaction) error {
 		return service.Tx(tx).Create(entry)
+	})
+}
+
+// Update stores an entry; see ServiceTx.Update for retention.
+func (service *Service) Update(ID portainer.ImageUpdateHistoryID, entry *portainer.ImageUpdateHistoryEntry) error {
+	return service.Connection.UpdateTx(func(tx portainer.Transaction) error {
+		return service.Tx(tx).Update(ID, entry)
+	})
+}
+
+// DeleteByStack removes the history of a stack.
+func (service *Service) DeleteByStack(stackID portainer.StackID) error {
+	return service.Connection.UpdateTx(func(tx portainer.Transaction) error {
+		return service.Tx(tx).DeleteByStack(stackID)
+	})
+}
+
+// DeleteByEnvironment removes the history of an environment.
+func (service *Service) DeleteByEnvironment(environmentID portainer.EndpointID) error {
+	return service.Connection.UpdateTx(func(tx portainer.Transaction) error {
+		return service.Tx(tx).DeleteByEnvironment(environmentID)
 	})
 }
 
