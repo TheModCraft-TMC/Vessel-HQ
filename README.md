@@ -23,7 +23,7 @@ The frontend migration was built using GPT-5.6 Sol agents exclusively. Local fro
 ## Project identity
 
 - Repository: [TheModCraft-TMC/Vessel-HQ](https://github.com/TheModCraft-TMC/Vessel-HQ).
-- Vessel release version: [RELEASE_VERSION](./RELEASE_VERSION).
+- Vessel release version: [RELEASE_VERSION](./RELEASE_VERSION). See the [release cycle](./RELEASE.md).
 - Upstream API and datastore compatibility baseline: **Portainer 2.45.0**, separate from the Vessel release number.
 - Vessel images: [themodcrafttmc/vessel-hq](https://hub.docker.com/r/themodcrafttmc/vessel-hq), also mirrored at `ghcr.io/themodcraft-tmc/vessel-hq`. Preview releases use the `beta` channel; stable releases use `latest`. Historical images remain at [themodcrafttmc/portainer](https://hub.docker.com/r/themodcrafttmc/portainer).
 
