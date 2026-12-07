@@ -16,6 +16,7 @@ import { PageHeader } from '@/ui/layouts/view-layout';
 
 import { StackDetails } from './StackDetails';
 import { StackServicesDatatable } from './StackServicesDatatable';
+import { StackUpdateHistory } from './StackUpdateHistory/StackUpdateHistory';
 
 export function ItemView() {
   return (
@@ -104,6 +105,12 @@ export function StackDetailsContent() {
             )}
           </>
         )}
+        {stack &&
+          !isOrphaned &&
+          (stack.Type === StackType.DockerCompose ||
+            stack.Type === StackType.DockerSwarm) && (
+            <StackUpdateHistory stackId={stack.Id} />
+          )}
         {stack && !isOrphaned && (
           <AccessControlPanel
             environmentId={stack.EndpointId}

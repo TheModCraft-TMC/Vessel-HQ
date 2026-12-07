@@ -9,6 +9,7 @@ import { useStack } from '@/domains/stacks/queries/common/useStack';
 import { StackContainersDatatable } from '@/domains/stacks/views/ItemView/StackContainersDatatable';
 import { StackDetails } from '@/domains/stacks/views/ItemView/StackDetails';
 import { StackServicesDatatable } from '@/domains/stacks/views/ItemView/StackServicesDatatable';
+import { StackUpdateHistory } from '@/domains/stacks/views/ItemView/StackUpdateHistory/StackUpdateHistory';
 import { useUpdateStackResourcesOnDeployment } from '@/domains/stacks/views/ItemView/useUpdateStackResourcesOnDeployment';
 import { queryKeys } from '@/domains/stacks/queries/common/query-keys';
 import { Stack, StackType } from '@/domains/stacks/models/types';
@@ -102,6 +103,12 @@ export default function Page() {
               )}
             </>
           )}
+          {stack &&
+            !isOrphaned &&
+            (stack.Type === StackType.DockerCompose ||
+              stack.Type === StackType.DockerSwarm) && (
+              <StackUpdateHistory stackId={stack.Id} />
+            )}
           {stack && !isOrphaned && (
             <AccessControlPanel
               environmentId={stack.EndpointId}
