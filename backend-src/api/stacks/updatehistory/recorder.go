@@ -380,9 +380,13 @@ func (run *Run) apply(after []Workload, deployErr error, followUp bool) {
 		case followUp:
 			run.finalize(entry, portainer.ImageUpdateOutcomeUnknown, removedMessage)
 		case deployErr != nil:
+			// The failed deployment left the service stopped or removed
 			entry.Outcome = portainer.ImageUpdateOutcomeFailed
 			entry.Message = failedMessage
 			entry.FinishedAt = now
+			if attempted := run.attemptedImage(entry.Workload); attempted != entry.Image {
+				entry.AttemptedImage = attempted
+			}
 			run.save(entry)
 		case entry.WorkloadKind == KindStack && len(after) == 0:
 			entry.Outcome = portainer.ImageUpdateOutcomeSuccess

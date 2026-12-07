@@ -229,6 +229,28 @@ func TestFailedDeployIsRecordedAsFailedWithTheAttemptedImage(t *testing.T) {
 	require.NotContains(t, logs[0].Payload, base64.StdEncoding.EncodeToString([]byte("hunter2")))
 }
 
+func TestFailedDeployThatRemovedTheServiceKeepsTheAttemptedImage(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(dir, "docker-compose.yml"), []byte("services:\n  nginx:\n    image: nginx:does-not-exist\n"), 0o600))
+	stack := *composeStack
+	stack.ProjectPath = dir
+	stack.EntryPoint = "docker-compose.yml"
+
+	inspector := &sequenceInspector{results: [][]Workload{{composeWorkload("nginx", digestA)}, {}}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, &stack, manualRepull)
+	run.Finish(t.Context(), errors.New("pull failed"))
+
+	entries := history(t, store, composeStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, portainer.ImageUpdateOutcomeFailed, entries[0].Outcome)
+	require.Empty(t, entries[0].DeployedDigest)
+	require.Equal(t, "nginx:does-not-exist", entries[0].AttemptedImage)
+}
+
 func TestFailedDeployWithoutWorkloadsRecordsTheStack(t *testing.T) {
 	t.Parallel()
 
