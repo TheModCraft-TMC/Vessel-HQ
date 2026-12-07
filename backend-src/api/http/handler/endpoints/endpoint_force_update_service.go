@@ -122,6 +122,7 @@ func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *htt
 	// Record it as an update of the stack the service belongs to, if Vessel manages it
 	run := handler.UpdateHistory.BeginWorkload(r.Context(), endpoint, portaineree.DockerSwarmStack, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name,
 		updatehistory.Options{Trigger: portaineree.ImageUpdateTriggerManual, Actor: actor, Repull: payload.PullImage})
+	defer run.Release(r.Context())
 	newService, err := dockerClient.ServiceUpdate(context.Background(), service.ID, client.ServiceUpdateOptions{Version: service.Version, Spec: service.Spec, QueryRegistry: true})
 	run.Finish(r.Context(), err)
 	if err != nil {

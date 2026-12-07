@@ -163,6 +163,7 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 	// Starting deploys the stack again, re-pulling Swarm images: record what it changed
 	trigger, actor := updateTrigger(r)
 	run := handler.UpdateHistory.Begin(startCtx, endpoint, stack, updatehistory.Options{Trigger: trigger, Actor: actor})
+	defer run.Release(startCtx)
 	startErr := redactor.Redact(handler.startStack(startCtx, securityContext.UserID, resolvedStack, endpoint, securityContext))
 	run.Finish(startCtx, startErr)
 	if err := startErr; err != nil {

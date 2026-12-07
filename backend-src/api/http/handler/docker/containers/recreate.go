@@ -53,6 +53,7 @@ func (handler *Handler) recreate(w http.ResponseWriter, r *http.Request) *httper
 	agentTargetHeader := r.Header.Get(portainer.PortainerAgentTargetHeader)
 
 	run := handler.beginRecreateHistory(r, endpoint, containerID, agentTargetHeader, payload.PullImage)
+	defer run.Release(r.Context())
 	newContainer, err := handler.containerService.Recreate(context.TODO(), endpoint, containerID, payload.PullImage, "", agentTargetHeader)
 	run.Finish(r.Context(), err)
 	if err != nil {

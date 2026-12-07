@@ -22,11 +22,21 @@ func (r *Recorder) Observe(stack *portainer.Stack, workloads []Workload, checked
 		return nil, nil
 	}
 
-	state := r.state(stack.ID)
-	if !state.lock.TryLock() {
+	state := r.acquire(stack.ID)
+	defer r.release(stack.ID, state)
+
+	if !state.mu.TryLock() {
 		return nil, nil
 	}
-	defer state.lock.Unlock()
+	defer state.mu.Unlock()
+
+	r.mu.Lock()
+	running := state.active > 0
+	r.mu.Unlock()
+	if running {
+		// A deployment of the stack is in progress: what runs now may be its doing
+		return nil, nil
+	}
 
 	newest := map[string]portainer.ImageUpdateHistoryEntry{}
 	if err := r.store.ViewTx(func(tx dataservices.DataStoreTx) error {

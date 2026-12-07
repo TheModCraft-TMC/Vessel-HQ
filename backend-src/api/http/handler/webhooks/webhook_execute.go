@@ -132,6 +132,7 @@ func (handler *Handler) executeServiceWebhook(
 	// Record it as an update of the stack the service belongs to, if Vessel manages it
 	run := handler.UpdateHistory.BeginWorkload(ctx, endpoint, portainer.DockerSwarmStack, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name,
 		updatehistory.Options{Trigger: portainer.ImageUpdateTriggerWebhook, Actor: updatehistory.System, Repull: true})
+	defer run.Release(ctx)
 	_, err = dockerClient.ServiceUpdate(ctx, resourceID, serviceUpdateOptions)
 	run.Finish(ctx, err)
 	if err != nil {

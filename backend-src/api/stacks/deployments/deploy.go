@@ -319,6 +319,7 @@ func redeployWhenChangedSecondStage(
 
 	// GitOps and webhook deployments always pull images
 	run := updatehistory.FromContext(ctx).Begin(ctx, endpoint, stack, updatehistory.Options{Trigger: trigger, Actor: updatehistory.System, Repull: true})
+	defer run.Release(ctx)
 
 	deployErr := redeployStack(stack)
 	run.Finish(ctx, deployErr)

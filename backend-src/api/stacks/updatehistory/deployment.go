@@ -37,6 +37,8 @@ func (d *recordedDeployment) Undeploy(ctx context.Context) error {
 // Deploy records a pending entry per workload, deploys, then records the outcome.
 func (d *recordedDeployment) Deploy(ctx context.Context) error {
 	run := d.recorder.begin(ctx, d.endpoint, d.stack, d.opts, d.before)
+	defer run.Release(ctx)
+
 	err := d.Deployment.Deploy(ctx)
 	run.Finish(ctx, err)
 
