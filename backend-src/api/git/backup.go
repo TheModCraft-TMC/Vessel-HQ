@@ -84,7 +84,8 @@ func cloneWithBackup(fileService portainer.FileService, options CloneOptions, cl
 	commit, err := clone()
 	if err != nil {
 		cleanUp = false
-		if err := filesystem.MoveDirectory(backupProjectPath, options.ProjectPath, false); err != nil {
+		// Replace whatever the failed clone wrote with the previous checkout
+		if err := filesystem.MoveDirectory(backupProjectPath, options.ProjectPath, true); err != nil {
 			log.Warn().Err(err).Msg("failed restoring backup folder")
 		}
 
