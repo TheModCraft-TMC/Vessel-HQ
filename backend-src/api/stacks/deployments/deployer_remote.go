@@ -4,10 +4,12 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -42,8 +44,8 @@ const (
 
 	// The input is copied into the unpacker container, outside any bind mount, before it
 	// starts; the unpacker deletes it after reading and the container is removed afterwards
-	unpackerInputDir  = "vessel-unpacker"
-	unpackerInputPath = "/" + unpackerInputDir + "/input.json"
+	unpackerInputDirPrefix = "/vessel-unpacker-input-"
+	unpackerInputFileName  = "input.json"
 )
 
 type RemoteStackDeployer interface {
@@ -317,6 +319,10 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 
 	opts.composeDestination = composeDestination
 
+	if opts.inputFile, err = newUnpackerInputPath([]string{composeDestination, targetSocketBindContainer}); err != nil {
+		return err
+	}
+
 	cmd, input, err := d.buildUnpackerCmdForStack(stack, operation, opts)
 	if err != nil {
 		return errors.Wrap(err, "unable to build command for unpacker")
@@ -343,7 +349,7 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 	defer removeUnpackerContainer(ctx, cli, unpackerContainer.ID)
 
 	if input != nil {
-		if err := copyUnpackerInput(ctx, cli, unpackerContainer.ID, input); err != nil {
+		if err := copyUnpackerInput(ctx, cli, unpackerContainer.ID, opts.inputFile, input); err != nil {
 			return err
 		}
 	}
@@ -565,10 +571,33 @@ func removeUnpackerContainer(ctx context.Context, cli *dockerclient.Client, cont
 	}
 }
 
-// copyUnpackerInput writes the input to unpackerInputPath in the created, not yet started,
-// container. Unlike the command line, the container's filesystem is not shown by docker inspect.
-func copyUnpackerInput(ctx context.Context, cli *dockerclient.Client, containerID string, input []byte) error {
-	archive, err := unpackerInputArchive(input)
+// newUnpackerInputPath returns a path for the input file in a new, randomly named top-level
+// directory. Copying into a bind mount would write the secrets to the host, so the directory must
+// not be a mount target or inside one.
+func newUnpackerInputPath(mountTargets []string) (string, error) {
+	dir := unpackerInputDirPrefix + strings.ToLower(rand.Text())
+	if err := checkUnpackerInputDir(dir, mountTargets); err != nil {
+		return "", err
+	}
+
+	return path.Join(dir, unpackerInputFileName), nil
+}
+
+func checkUnpackerInputDir(dir string, mountTargets []string) error {
+	for _, target := range mountTargets {
+		target = path.Clean(strings.TrimSpace(target))
+		if target == "/" || dir == target || strings.HasPrefix(dir, target+"/") {
+			return fmt.Errorf("the bind mount %s would expose the unpacker input on the host", target)
+		}
+	}
+
+	return nil
+}
+
+// copyUnpackerInput writes the input to inputPath in the created, not yet started, container.
+// Unlike the command line, the container's filesystem is not shown by docker inspect.
+func copyUnpackerInput(ctx context.Context, cli *dockerclient.Client, containerID string, inputPath string, input []byte) error {
+	archive, err := unpackerInputArchive(inputPath, input)
 	if err != nil {
 		return errors.Wrap(err, "unable to prepare the unpacker input")
 	}
@@ -583,13 +612,14 @@ func copyUnpackerInput(ctx context.Context, cli *dockerclient.Client, containerI
 	return nil
 }
 
-func unpackerInputArchive(input []byte) (io.Reader, error) {
+// unpackerInputArchive returns a tar archive, extracted at "/", that creates inputPath
+func unpackerInputArchive(inputPath string, input []byte) (io.Reader, error) {
 	buf := &bytes.Buffer{}
 	tw := tar.NewWriter(buf)
 
 	if err := tw.WriteHeader(&tar.Header{
 		Typeflag: tar.TypeDir,
-		Name:     unpackerInputDir + "/",
+		Name:     strings.TrimPrefix(path.Dir(inputPath), "/") + "/",
 		Mode:     0o700,
 	}); err != nil {
 		return nil, err
@@ -597,7 +627,7 @@ func unpackerInputArchive(input []byte) (io.Reader, error) {
 
 	if err := tw.WriteHeader(&tar.Header{
 		Typeflag: tar.TypeReg,
-		Name:     strings.TrimPrefix(unpackerInputPath, "/"),
+		Name:     strings.TrimPrefix(inputPath, "/"),
 		Mode:     0o600,
 		Size:     int64(len(input)),
 	}); err != nil {

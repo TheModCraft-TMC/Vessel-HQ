@@ -1,6 +1,7 @@
 package deployments
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -69,7 +70,7 @@ var funcmap = map[StackRemoteOperation]buildCmdFunc{
 
 // build the unpacker cmd for stack based on stackOperation. The returned input holds the
 // stack environment, which can contain resolved secrets: it must reach the unpacker at
-// unpackerInputPath, never on the command line that docker inspect shows.
+// opts.inputFile, never on the command line that docker inspect shows.
 func (d *stackDeployer) buildUnpackerCmdForStack(stack *portainer.Stack, operation StackRemoteOperation, opts unpackerCmdBuilderOptions) (cmd []string, input []byte, err error) {
 	fn := funcmap[operation]
 	if fn == nil {
@@ -82,9 +83,10 @@ func (d *stackDeployer) buildUnpackerCmdForStack(stack *portainer.Stack, operati
 		}
 	}
 
-	opts.inputFile = ""
-	if input != nil {
-		opts.inputFile = unpackerInputPath
+	if input == nil {
+		opts.inputFile = ""
+	} else if opts.inputFile == "" {
+		return nil, nil, errors.New("no path for the unpacker input")
 	}
 
 	registriesStrings := generateRegistriesStrings(opts.registries, d.dataStore)
