@@ -80,7 +80,6 @@
     "axios-cache-interceptor": "^1.13.0",
     "axios-progress-bar": "github:portainer/progress-bar-4-axios",
     "buffer": "^6.0.3",
-    "c8": "^9.1.0",
     "chardet": "^1.6.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^1.2.1",
@@ -179,7 +178,6 @@
     "autoprefixer": "^10.6.1",
     "babel-loader": "^9.2.1",
     "babel-plugin-i18next-extract": "1.1.0",
-    "babel-plugin-lodash": "^3.3.4",
     "babel-plugin-react-compiler": "^1.0.0",
     "css-loader": "^6.11.0",
     "cssnano": "^8.0.10",
@@ -236,7 +234,7 @@
       "i18next": "26.3.4",
       "glob@>=9 <14.0.7": "14.0.7",
       "minimatch@<11.0.10": "11.0.10",
-      "cross-spawn@>=7.0.0 <7.1.0": "7.1.0",
+      "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
       "ws@>=8.0.0 <8.23.1": "8.23.1",
       "terser@>=5.0.0 <5.51.4": "5.51.4"
     },
@@ -252,7 +250,6 @@
     ],
     "patchedDependencies": {
       "@tippyjs/react@4.2.6": "patches/@tippyjs__react@4.2.6.patch",
-      "babel-plugin-lodash@3.3.4": "patches/babel-plugin-lodash@3.3.4.patch",
       "@hey-api/openapi-ts@0.99.0": "patches/@hey-api__openapi-ts@0.99.0.patch",
       "deepmerge@4.3.1": "patches/deepmerge@4.3.1.patch",
       "minimatch@11.0.10": "patches/minimatch@11.0.10.patch"
