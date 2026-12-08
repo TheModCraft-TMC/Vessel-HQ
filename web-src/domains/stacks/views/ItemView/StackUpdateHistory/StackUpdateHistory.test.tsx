@@ -6,13 +6,19 @@ import { vi } from 'vitest';
 import { server } from '@/core/test-support/setup/server';
 import { withTestQueryProvider } from '@/core/query/test-support/withTestQuery';
 import type { ImageUpdateHistoryEntry } from '@/domains/stacks/queries/common/useStackImageUpdateHistory';
-import { StackType } from '@/domains/stacks/models/types';
+import { StackStatus, StackType } from '@/domains/stacks/models/types';
 import { openConfirm } from '@/ui/components/dialog/confirm';
 
 import {
   StackUpdateHistory,
   type StackUpdateHistoryStack,
 } from './StackUpdateHistory';
+
+const authorization = vi.hoisted(() => ({ authorized: true }));
+
+vi.mock('@/core/session/useUser', () => ({
+  useAuthorizations: () => ({ authorized: authorization.authorized }),
+}));
 
 vi.mock('@/ui/components/dialog/confirm', () => ({
   openConfirm: vi.fn().mockResolvedValue(true),
@@ -99,7 +105,8 @@ const composeStack: StackUpdateHistoryStack = {
 
 function renderComponent(
   response: ImageUpdateHistoryEntry[] = entries,
-  stack: StackUpdateHistoryStack = composeStack
+  stack: StackUpdateHistoryStack = composeStack,
+  stackFile = 'services:\n  nginx:\n    image: nginx:1.27\n  api:\n    image: nginx:1.29\n'
 ) {
   let requestedPath = '';
   const rollbackBodies: unknown[] = [];
@@ -117,6 +124,9 @@ function renderComponent(
       unpinned.push(new URL(request.url).searchParams.get('service') ?? '');
       return HttpResponse.json({ imagePins: {} });
     }),
+    http.get('/api/stacks/:id/file', () =>
+      HttpResponse.json({ StackFileContent: stackFile })
+    ),
     http.get('/api/stacks/:id', () => HttpResponse.json(stack))
   );
 
@@ -198,7 +208,7 @@ describe('StackUpdateHistory', () => {
   });
 
   it('rolls a service back to the previous digest of its last update after confirmation', async () => {
-    const { rollbackBodies } = renderComponent(entries.slice(1));
+    const { rollbackBodies } = renderComponent(entries.slice(1, 4));
 
     const button = await screen.findByRole('button', { name: /Roll back/ });
     // Only the newest completed update of nginx offers a rollback
@@ -211,7 +221,14 @@ describe('StackUpdateHistory', () => {
 
     expect(openConfirm).toHaveBeenCalled();
     await waitFor(() =>
-      expect(rollbackBodies).toEqual([{ services: ['nginx'] }])
+      expect(rollbackBodies).toEqual([
+        {
+          services: ['nginx'],
+          expected: [
+            { service: 'nginx', fromDigest: digestB, toDigest: digestA },
+          ],
+        },
+      ])
     );
   });
 
@@ -239,7 +256,15 @@ describe('StackUpdateHistory', () => {
     );
 
     await waitFor(() =>
-      expect(rollbackBodies).toEqual([{ services: ['nginx', 'api'] }])
+      expect(rollbackBodies).toEqual([
+        {
+          services: ['nginx', 'api'],
+          expected: [
+            { service: 'nginx', fromDigest: digestB, toDigest: digestA },
+            { service: 'api', fromDigest: digestB, toDigest: digestA },
+          ],
+        },
+      ])
     );
   });
 
@@ -297,7 +322,7 @@ describe('StackUpdateHistory', () => {
   });
 
   it('offers no rollback when the service changed outside Vessel since its last update', async () => {
-    renderComponent();
+    renderComponent(entries.slice(0, 4));
 
     expect(await screen.findByText('Outside Vessel')).toBeVisible();
     expect(
@@ -311,6 +336,130 @@ describe('StackUpdateHistory', () => {
     expect(await screen.findByText('Rollback')).toBeVisible();
     expect(
       screen.queryByRole('button', { name: /Roll back/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers a rollback from an update whose result is unknown', async () => {
+    const { rollbackBodies } = renderComponent([entries[4]], {
+      ...composeStack,
+      Name: 'web',
+      Type: StackType.DockerSwarm,
+    });
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Roll back/ })
+    );
+    await waitFor(() =>
+      expect(rollbackBodies).toEqual([
+        {
+          services: ['edge'],
+          expected: [{ service: 'edge', toDigest: digestA }],
+        },
+      ])
+    );
+  });
+
+  it.each([
+    ['users without stack update rights', { authorized: false }, {}],
+    [
+      'stacks deployed from a relative path',
+      { authorized: true },
+      { SupportRelativePath: true },
+    ],
+    ['stopped stacks', { authorized: true }, { Status: StackStatus.Inactive }],
+    ['stacks in error', { authorized: true }, { Status: StackStatus.Error }],
+  ])('offers no rollback for %s', async (_, auth, stackProps) => {
+    authorization.authorized = auth.authorized;
+    try {
+      renderComponent(entries.slice(1, 4), { ...composeStack, ...stackProps });
+
+      expect(await screen.findByText('Success')).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: /Roll back/ })
+      ).not.toBeInTheDocument();
+    } finally {
+      authorization.authorized = true;
+    }
+  });
+
+  it('disables the rollback while the stack deploys', async () => {
+    renderComponent(entries.slice(1, 4), {
+      ...composeStack,
+      Status: StackStatus.Deploying,
+    });
+
+    expect(
+      await screen.findByRole('button', { name: /Roll back/ })
+    ).toBeDisabled();
+  });
+
+  it('marks only the newest entry that deployed the pinned digest', async () => {
+    renderComponent(
+      [
+        {
+          ...entries[1],
+          id: 20,
+          trigger: 'rollback',
+          previousDigest: digestB,
+          deployedDigest: digestA,
+          startedAt: 1765100400,
+        },
+        {
+          ...entries[1],
+          id: 21,
+          trigger: 'manual',
+          previousDigest: digestB,
+          deployedDigest: digestA,
+          startedAt: 1765100100,
+        },
+      ],
+      {
+        ...composeStack,
+        ImagePins: {
+          nginx: {
+            image: `nginx@${digestA}`,
+            digest: digestA,
+            pinnedAt: 1,
+            pinnedBy: 'admin',
+          },
+        },
+      }
+    );
+
+    const rollbackRow = (await screen.findByText('Rollback')).closest('tr')!;
+    expect(within(rollbackRow).getByText('Pinned')).toBeVisible();
+    expect(screen.getAllByText('Pinned')).toHaveLength(1);
+  });
+
+  it('flags pins of services the stack file no longer has', async () => {
+    renderComponent(entries, {
+      ...composeStack,
+      ImagePins: {
+        gone: {
+          image: `nginx@${digestA}`,
+          digest: digestA,
+          pinnedAt: 1,
+          pinnedBy: 'admin',
+        },
+        nginx: {
+          image: `nginx@${digestA}`,
+          digest: digestA,
+          pinnedAt: 1,
+          pinnedBy: 'admin',
+        },
+      },
+    });
+
+    const gone = await screen.findByText(/gone pinned to/);
+    await waitFor(() =>
+      expect(
+        within(gone.closest('li')!).getByText('service not in stack')
+      ).toBeVisible()
+    );
+    expect(
+      within(screen.getByText(/nginx pinned to/).closest('li')!).queryByText(
+        'service not in stack'
+      )
     ).not.toBeInTheDocument();
   });
 });

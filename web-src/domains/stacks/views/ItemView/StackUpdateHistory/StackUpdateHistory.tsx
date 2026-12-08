@@ -11,10 +11,14 @@ import {
   useStackImageRollbackMutation,
 } from '@/domains/stacks/queries/common/useStackImageRollback';
 import {
+  StackStatus,
   StackType,
   type Stack,
   type StackImagePin,
 } from '@/domains/stacks/models/types';
+import { useStackFile } from '@/domains/stacks/queries/common/useStackFile';
+import { stackFileServiceImages } from '@/domains/stacks/components/common/imagePins';
+import { useAuthorizations } from '@/core/session/useUser';
 import { isoDateFromTimestamp } from '@/shared/formatters';
 import { Button } from '@/ui/components/buttons';
 import { Datatable } from '@/ui/components/data-table';
@@ -51,13 +55,16 @@ const SHORT_DIGEST_LENGTH = 12;
 export type StackUpdateHistoryStack = Pick<
   Stack,
   'Id' | 'Name' | 'Type' | 'ImagePins' | 'ReadOnly'
->;
+> &
+  Partial<Pick<Stack, 'Status' | 'SupportRelativePath' | 'AdditionalFiles'>>;
 
 /** A service that can return to the digest it ran before its last update */
 interface RollbackCandidate {
   service: string;
   entryId: number;
   toDigest: string;
+  /** The digest the update deployed, unknown when its result is */
+  fromDigest?: string;
 }
 
 export function StackUpdateHistory({
@@ -70,19 +77,47 @@ export function StackUpdateHistory({
   const rollbackMutation = useStackImageRollbackMutation(stack.Id);
   const unpinMutation = useStackImagePinClearMutation(stack.Id);
 
+  const { authorized: canUpdate } = useAuthorizations('PortainerStackUpdate');
   const pins = useMemo(() => stack.ImagePins ?? {}, [stack.ImagePins]);
-  const canManage = !stack.ReadOnly;
-  const isBusy = rollbackMutation.isLoading || unpinMutation.isLoading;
+  const hasPins = Object.keys(pins).length > 0;
+  // Services defined in additional files are not read: do not flag their pins
+  const fileQuery = useStackFile(
+    stack.Id,
+    {},
+    { enabled: hasPins && !stack.AdditionalFiles?.length }
+  );
+  const stackServices = useMemo(() => {
+    const images = fileQuery.data
+      ? stackFileServiceImages(fileQuery.data.StackFileContent)
+      : undefined;
+    return images ? Object.keys(images) : undefined;
+  }, [fileQuery.data]);
 
+  const canManage = canUpdate && !stack.ReadOnly;
+  // A rollback needs a running stack deployed by Vessel itself
+  const canRollBack =
+    canManage &&
+    !stack.SupportRelativePath &&
+    (stack.Status === undefined ||
+      stack.Status === StackStatus.Active ||
+      stack.Status === StackStatus.Deploying);
+  const isDeploying = stack.Status === StackStatus.Deploying;
+  const isBusy =
+    rollbackMutation.isLoading || unpinMutation.isLoading || isDeploying;
+
+  const entries = useMemo(() => historyQuery.data ?? [], [historyQuery.data]);
   const candidates = useMemo(
-    () => rollbackCandidates(stack, historyQuery.data ?? [], pins),
-    [stack, historyQuery.data, pins]
+    () => rollbackCandidates(stack, entries, pins),
+    [stack, entries, pins]
+  );
+  const pinnedEntryIds = useMemo(
+    () => newestPinnedEntries(stack, entries, pins),
+    [stack, entries, pins]
   );
 
   const columns = getColumns({
-    stack,
-    pins,
-    candidates: canManage ? candidates : [],
+    pinnedEntryIds,
+    candidates: canRollBack ? candidates : [],
     isBusy,
     onRollback: (candidate) => rollBack([candidate]),
   });
@@ -100,6 +135,7 @@ export function StackUpdateHistory({
           </p>
           <PinnedServices
             pins={pins}
+            stackServices={stackServices}
             canManage={canManage}
             isBusy={isBusy}
             onUnpin={unpin}
@@ -107,7 +143,7 @@ export function StackUpdateHistory({
         </div>
       }
       renderTableActions={() =>
-        canManage &&
+        canRollBack &&
         candidates.length > 1 && (
           <Button
             color="dangerlight"
@@ -144,14 +180,25 @@ export function StackUpdateHistory({
     }
 
     const services = selected.map((candidate) => candidate.service);
-    rollbackMutation.mutate(services, {
-      onSuccess() {
-        notifySuccess(
-          'Rollback started',
-          `Pinned ${services.join(', ')} to the previous digest`
-        );
+    rollbackMutation.mutate(
+      {
+        services,
+        // Refused when the digests changed while the confirmation was open
+        expected: selected.map(({ service, fromDigest, toDigest }) => ({
+          service,
+          fromDigest,
+          toDigest,
+        })),
       },
-    });
+      {
+        onSuccess() {
+          notifySuccess(
+            'Rollback started',
+            `Pinned ${services.join(', ')} to the previous digest`
+          );
+        },
+      }
+    );
   }
 
   async function unpin(service: string) {
@@ -204,11 +251,14 @@ function RollbackMessage({ candidates }: { candidates: RollbackCandidate[] }) {
 
 function PinnedServices({
   pins,
+  stackServices,
   canManage,
   isBusy,
   onUnpin,
 }: {
   pins: Record<string, StackImagePin>;
+  /** The services of the stack file, when known */
+  stackServices?: string[];
   canManage: boolean;
   isBusy: boolean;
   onUnpin(service: string): void;
@@ -232,6 +282,9 @@ function PinnedServices({
               {service} pinned to <Digest value={pins[service].digest} />
             </span>
           </Badge>
+          {stackServices && !stackServices.includes(service) && (
+            <Badge type="danger">service not in stack</Badge>
+          )}
           <span className="text-muted small">
             Automatic updates are paused for this service
             {pins[service].pinnedBy && (
@@ -256,8 +309,8 @@ function PinnedServices({
 }
 
 /**
- * Finds, per service, the newest completed update to return from: the backend
- * checks again that the service still runs the digest it deployed.
+ * Finds, per service, the newest update to return from, as the backend does: it
+ * checks again that the service still runs the digest that update deployed.
  */
 function rollbackCandidates(
   stack: StackUpdateHistoryStack,
@@ -265,15 +318,12 @@ function rollbackCandidates(
   pins: Record<string, StackImagePin>
 ): RollbackCandidate[] {
   const seen = new Set<string>();
-  // The newest digest recorded per service, observed changes included
+  // The newest digest recorded per service, observed changes and rollbacks included
   const latestDigests = new Map<string, string>();
   const candidates: RollbackCandidate[] = [];
 
-  const newestFirst = [...entries].sort(
-    (a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0)
-  );
-  newestFirst.forEach((entry) => {
-    if (!entry.workload || !entry.workloadKey || seen.has(entry.workloadKey)) {
+  newestFirst(entries).forEach((entry) => {
+    if (!entry.workload || !entry.workloadKey) {
       return;
     }
 
@@ -281,24 +331,31 @@ function rollbackCandidates(
       latestDigests.set(entry.workloadKey, entry.deployedDigest);
     }
 
-    const completed = entry.outcome === 'success' || entry.outcome === 'failed';
+    if (seen.has(entry.workloadKey) || entry.trigger === 'rollback') {
+      return;
+    }
+
+    const completed =
+      (entry.outcome === 'success' || entry.outcome === 'failed') &&
+      !!entry.deployedDigest;
+    // Its result is unknown, e.g. Swarm was still replacing tasks, but the
+    // digest the service ran before is known
+    const undetermined = entry.outcome === 'unknown' && !!entry.previousDigest;
     if (
-      !completed ||
-      !entry.deployedDigest ||
-      entry.previousDigest === entry.deployedDigest
+      (!completed && !undetermined) ||
+      (entry.deployedDigest && entry.previousDigest === entry.deployedDigest)
     ) {
       return;
     }
 
-    // The newest completed update decides: after a rollback there is nothing to return to
     seen.add(entry.workloadKey);
     const service = serviceName(stack, entry.workload);
     if (
-      entry.trigger === 'rollback' ||
       !entry.previousDigest ||
       pins[service] ||
       // The service changed since, e.g. outside Vessel
-      latestDigests.get(entry.workloadKey) !== entry.deployedDigest
+      (entry.deployedDigest &&
+        latestDigests.get(entry.workloadKey) !== entry.deployedDigest)
     ) {
       return;
     }
@@ -307,10 +364,39 @@ function rollbackCandidates(
       service,
       entryId: entry.id ?? 0,
       toDigest: entry.previousDigest,
+      fromDigest: entry.deployedDigest || undefined,
     });
   });
 
   return candidates;
+}
+
+/** The newest entry of each pinned service that deployed its pinned digest */
+function newestPinnedEntries(
+  stack: StackUpdateHistoryStack,
+  entries: ImageUpdateHistoryEntry[],
+  pins: Record<string, StackImagePin>
+) {
+  const ids = new Set<number>();
+  const seen = new Set<string>();
+
+  newestFirst(entries).forEach((entry) => {
+    if (!entry.workload || !entry.workloadKey || seen.has(entry.workloadKey)) {
+      return;
+    }
+
+    const pin = pins[serviceName(stack, entry.workload)];
+    if (pin && entry.deployedDigest === pin.digest && entry.id) {
+      seen.add(entry.workloadKey);
+      ids.add(entry.id);
+    }
+  });
+
+  return ids;
+}
+
+function newestFirst(entries: ImageUpdateHistoryEntry[]) {
+  return [...entries].sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
 }
 
 /** The stack file name of a service: Swarm prefixes it with the stack name */
@@ -322,14 +408,12 @@ function serviceName(stack: StackUpdateHistoryStack, workload: string) {
 }
 
 function getColumns({
-  stack,
-  pins,
+  pinnedEntryIds,
   candidates,
   isBusy,
   onRollback,
 }: {
-  stack: StackUpdateHistoryStack;
-  pins: Record<string, StackImagePin>;
+  pinnedEntryIds: Set<number>;
   candidates: RollbackCandidate[];
   isBusy: boolean;
   onRollback(candidate: RollbackCandidate): void;
@@ -386,8 +470,7 @@ function getColumns({
           );
         }
 
-        const pin = entry.workload && pins[serviceName(stack, entry.workload)];
-        if (pin && entry.deployedDigest === pin.digest) {
+        if (entry.id && pinnedEntryIds.has(entry.id)) {
           return <span className="text-muted small">Pinned</span>;
         }
 
