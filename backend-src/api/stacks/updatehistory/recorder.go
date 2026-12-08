@@ -220,6 +220,7 @@ func (r *Recorder) begin(ctx context.Context, endpoint *portainer.Endpoint, stac
 
 		entry := run.newEntry(w)
 		entry.PreviousDigest = w.Digest
+		entry.PreviousImage = w.Image
 		entry.Outcome = portainer.ImageUpdateOutcomePending
 		if run.create(entry) {
 			run.entries[entry.WorkloadKey] = entry

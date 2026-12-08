@@ -147,6 +147,7 @@ func TestManualRepullRecordsPreviousAndDeployedDigests(t *testing.T) {
 	require.Equal(t, KindComposeService, entry.WorkloadKind)
 	require.Equal(t, "nginx:latest", entry.Image)
 	require.Equal(t, digestA, entry.PreviousDigest)
+	require.Equal(t, "nginx:latest", entry.PreviousImage)
 	require.Equal(t, digestB, entry.DeployedDigest)
 	require.Equal(t, portainer.ImageUpdateTriggerManual, entry.Trigger)
 	require.Equal(t, portainer.UserID(1), entry.ActorUserID)

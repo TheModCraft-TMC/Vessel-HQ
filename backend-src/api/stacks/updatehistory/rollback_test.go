@@ -66,6 +66,7 @@ func TestPlanRollbackKeysSwarmPinsByTheStackFileName(t *testing.T) {
 	}
 	api := swarmService("edge_api", digestB, true)
 	api.Image = "registry.example.com/team/api:2"
+	entries[0].PreviousImage = "registry.example.com/team/api:2"
 
 	for _, name := range []string{"api", "edge_api"} {
 		targets, refusals := PlanRollback(swarmStack, entries, []Workload{api}, []string{name})
@@ -144,4 +145,45 @@ func TestPlanRollbackOfAllServicesSkipsServicesWithoutPreviousDigest(t *testing.
 	// Named explicitly, a service without previous digest refuses the rollback
 	_, refusals = PlanRollback(composeStack, entries, current, []string{"nginx", "db"})
 	require.Equal(t, []RollbackRefusal{{Workload: "db", Reason: ReasonNoPrevious}}, refusals)
+}
+
+// After an update that changed the image, the rollback pins the image the service
+// ran before, not the current one with the old digest.
+func TestPlanRollbackPinsThePreviousImage(t *testing.T) {
+	t.Parallel()
+
+	update := updateEntry(composeStack, "nginx", digestA, digestB, portainer.ImageUpdateTriggerManual, portainer.ImageUpdateOutcomeSuccess)
+	update.PreviousImage = "alpine:3.20"
+	update.Image = "registry.example.com/web/nginx:1.29"
+	running := composeWorkload("nginx", digestB)
+	running.Image = "registry.example.com/web/nginx:1.29"
+
+	targets, refusals := PlanRollback(composeStack, []portainer.ImageUpdateHistoryEntry{update}, []Workload{running}, nil)
+	require.Empty(t, refusals)
+	require.Equal(t, "alpine:3.20@"+digestA, targets[0].PinnedImage)
+	require.Equal(t, "alpine:3.20", targets[0].Image)
+}
+
+func TestPlanRollbackOfEntriesWithoutPreviousImage(t *testing.T) {
+	t.Parallel()
+
+	// Recorded before previous images were kept
+	update := updateEntry(composeStack, "nginx", digestA, digestB, portainer.ImageUpdateTriggerManual, portainer.ImageUpdateOutcomeSuccess)
+	update.Image = "nginx:1.29"
+	running := composeWorkload("nginx", digestB)
+	running.Image = "nginx:1.29"
+
+	targets, refusals := PlanRollback(composeStack, []portainer.ImageUpdateHistoryEntry{update}, []Workload{running}, nil)
+	require.Empty(t, refusals)
+	require.Equal(t, "nginx:1.29@"+digestA, targets[0].PinnedImage, "same repository: the running image is used")
+
+	// The repository changed: the image to return to is unknown
+	running.Image = "registry.example.com/web/nginx:1.29"
+	update.Image = "registry.example.com/web/nginx:1.29"
+	update.PreviousImage = ""
+	_, refusals = PlanRollback(composeStack, []portainer.ImageUpdateHistoryEntry{{
+		WorkloadKey: update.WorkloadKey, EnvironmentID: 1, StackID: update.StackID, Workload: "nginx", Image: "alpine:3.20",
+		PreviousDigest: digestA, DeployedDigest: digestB, Trigger: portainer.ImageUpdateTriggerManual, Outcome: portainer.ImageUpdateOutcomeSuccess,
+	}}, []Workload{running}, nil)
+	require.Equal(t, []RollbackRefusal{{Workload: "nginx", Reason: ReasonImageChanged}}, refusals)
 }

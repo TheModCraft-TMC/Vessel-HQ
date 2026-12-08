@@ -845,7 +845,9 @@ type (
 		// Image is the image reference without digest, e.g. nginx:1.27
 		Image string `json:"image" example:"nginx:1.27"`
 		// AttemptedImage is the reference a failed update tried to deploy, when it differs from Image
-		AttemptedImage string             `json:"attemptedImage,omitempty" example:"nginx:1.28"`
+		AttemptedImage string `json:"attemptedImage,omitempty" example:"nginx:1.28"`
+		// PreviousImage is the reference without digest the workload ran before the update, when known
+		PreviousImage  string             `json:"previousImage,omitempty" example:"nginx:1.27"`
 		PreviousDigest string             `json:"previousDigest,omitempty" example:"sha256:4f2c..."`
 		DeployedDigest string             `json:"deployedDigest,omitempty" example:"sha256:9a1b..."`
 		Trigger        ImageUpdateTrigger `json:"trigger" example:"manual" enums:"manual,schedule,gitops,webhook,extension,rollback,observed"`

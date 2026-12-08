@@ -18,7 +18,7 @@ type RollbackTarget struct {
 	// Workload is the service name in the update history: Swarm prefixes it with the stack name
 	Workload    string `json:"workload" example:"web"`
 	WorkloadKey string `json:"workloadKey" example:"1/demo/web"`
-	// Image is the reference the service runs, without digest
+	// Image is the reference the service returns to, without digest
 	Image string `json:"image" example:"nginx:1.27"`
 	// FromDigest is the digest the service runs now
 	FromDigest string `json:"fromDigest" example:"sha256:9a1b..."`
@@ -46,6 +46,7 @@ const (
 	ReasonNoImage         = "The image the service runs could not be read"
 	ReasonInvalidDigest   = "The recorded previous digest is not valid"
 	ReasonNothingToReturn = "No service has a previous digest to return to"
+	ReasonImageChanged    = "The service's image repository changed since its last update and the image it ran before is not recorded"
 )
 
 // ServiceName returns the name a stack file gives a workload: Swarm service
@@ -161,7 +162,17 @@ func planService(stack *portainer.Stack, entries []portainer.ImageUpdateHistoryE
 		return RollbackTarget{}, ReasonSamePrevious
 	}
 
-	pinned, reason := pinnedReference(w.Image, last.PreviousDigest)
+	image := last.PreviousImage
+	if image == "" {
+		// Recorded before previous images were kept: the running image only
+		// tells the repository when the update did not change it
+		if !sameRepository(last.Image, w.Image) {
+			return RollbackTarget{}, ReasonImageChanged
+		}
+		image = w.Image
+	}
+
+	pinned, reason := pinnedReference(image, last.PreviousDigest)
 	if reason != "" {
 		return RollbackTarget{}, reason
 	}
@@ -170,11 +181,19 @@ func planService(stack *portainer.Stack, entries []portainer.ImageUpdateHistoryE
 		Service:     ServiceName(stack, w.Name),
 		Workload:    w.Name,
 		WorkloadKey: w.Key,
-		Image:       w.Image,
+		Image:       DisplayReference(image),
 		FromDigest:  w.Digest,
 		ToDigest:    last.PreviousDigest,
 		PinnedImage: pinned,
 	}, ""
+}
+
+// sameRepository tells whether two references name the same repository.
+func sameRepository(a, b string) bool {
+	namedA, errA := reference.ParseNormalizedNamed(a)
+	namedB, errB := reference.ParseNormalizedNamed(b)
+
+	return errA == nil && errB == nil && namedA.Name() == namedB.Name()
 }
 
 // pinnedReference returns the image reference with the digest, e.g. nginx:1.27@sha256:...
