@@ -11,6 +11,8 @@ import {
 vi.mock('@/shared/http', () => ({
   default: { get: vi.fn(), post: vi.fn() },
   parseAxiosError: (error: unknown) => error,
+  isAxiosError: (error: unknown) =>
+    typeof error === 'object' && error !== null && 'isAxiosError' in error,
 }));
 beforeEach(() => vi.clearAllMocks());
 const binding = { revision: 2, packageDigest: `sha256:${'a'.repeat(64)}` };
@@ -69,6 +71,30 @@ it('sanitizes an authorization denial instead of returning cached or empty graph
   ).rejects.toThrow(
     'Extension operation failed. Refresh status and check the current grants before retrying.'
   );
+});
+
+it('keeps only the HTTP status of a rejected operation', async () => {
+  vi.mocked(axios.post).mockRejectedValue(
+    Object.assign(new Error('http://192.168.1.20/hook/T0KEN'), {
+      isAxiosError: true,
+      config: { data: '{"notifyWebhookUrl":"http://192.168.1.20/hook/T0KEN"}' },
+      response: {
+        status: 400,
+        data: {
+          message: 'Use an http or https webhook URL with a public host',
+        },
+      },
+    })
+  );
+  const error = await invokeStackExtension(
+    4,
+    'stacks.images.configure',
+    { environmentId: 2, stackId: 5 },
+    binding
+  ).catch((caught: unknown) => caught);
+  expect(error).toMatchObject({ status: 400 });
+  expect(JSON.stringify(error)).not.toContain('T0KEN');
+  expect(String(error)).not.toContain('T0KEN');
 });
 
 it('parses split live frames, binds the stream and cancels its reader on completion', async () => {

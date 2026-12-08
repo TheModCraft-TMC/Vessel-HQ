@@ -1,4 +1,4 @@
-import axios, { parseAxiosError } from '@/shared/http';
+import axios, { isAxiosError, parseAxiosError } from '@/shared/http';
 
 export interface ExtensionSlotRegistration {
   updatedAt?: number;
@@ -65,9 +65,12 @@ export async function invokeStackExtension<T>(
         packageDigest: binding.packageDigest,
       })
     ).data;
-  } catch {
-    // Transport errors can retain request data; return a fixed diagnostic.
-    throw operationError();
+  } catch (error) {
+    // Transport errors can retain request data; return a fixed diagnostic
+    // that carries only the HTTP status.
+    throw operationError(
+      isAxiosError(error) ? error.response?.status : undefined
+    );
   }
 }
 
@@ -157,8 +160,11 @@ export async function watchStackTraffic<T>(
   }
 }
 
-function operationError() {
-  return new Error(
-    'Extension operation failed. Refresh status and check the current grants before retrying.'
+function operationError(status?: number) {
+  return Object.assign(
+    new Error(
+      'Extension operation failed. Refresh status and check the current grants before retrying.'
+    ),
+    { status }
   );
 }

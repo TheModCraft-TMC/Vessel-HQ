@@ -222,3 +222,46 @@ test('removes a stored webhook target', async () => {
     )
   );
 });
+
+test('explains a rejected webhook URL', async () => {
+  // React Query reports failed mutations on the console.
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  invoke.mockReset();
+  const snapshot = {
+    environmentId: 1,
+    stackId: 2,
+    name: 'Storefront',
+    images: [],
+    version: 'stack-revision',
+  };
+  invoke
+    .mockResolvedValueOnce(snapshot)
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Extension operation failed.'), { status: 400 })
+    )
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Extension operation failed.'), { status: 400 })
+    );
+  const user = userEvent.setup();
+  const View = withTestQueryProvider(StackImageSchedules);
+  render(<View environmentId={1} />);
+
+  await user.selectOptions(screen.getByLabelText('Stack'), '2');
+  const webhook = await screen.findByLabelText('Notification webhook');
+  await user.type(webhook, 'http://192.168.1.20/hook');
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The webhook URL was not accepted.'
+  );
+  expect(screen.getByRole('alert')).not.toHaveTextContent('192.168');
+
+  await user.clear(webhook);
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+  await waitFor(() =>
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Schedule could not be saved.'
+    )
+  );
+  expect(consoleError).toHaveBeenCalled();
+  consoleError.mockRestore();
+});

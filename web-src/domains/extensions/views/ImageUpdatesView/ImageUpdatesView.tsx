@@ -335,6 +335,17 @@ type Schedule = Pick<
   'version' | 'enabled' | 'mode' | 'intervalMinutes'
 > & { notifyWebhookUrl?: string };
 
+/** The host answers 400 for a refused target; the error carries only the status. */
+function rejectedWebhook(error: unknown, schedule?: Schedule) {
+  return (
+    !!schedule?.notifyWebhookUrl &&
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    error.status === 400
+  );
+}
+
 function ScheduleForm({
   policy,
   canSchedule,
@@ -432,41 +443,43 @@ function ScheduleForm({
           onChange={(event) => setInterval(event.target.value)}
         />
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-2">
         <label htmlFor={webhookId}>Notification webhook</label>
-        <input
-          id={webhookId}
-          type="url"
-          className="w-96 max-w-full"
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={
-            policy?.notifyConfigured
-              ? 'Configured. Enter a new URL to replace it'
-              : 'https://hooks.example.com/…'
-          }
-          value={webhook}
-          disabled={save.isLoading || removeWebhook}
-          onChange={(event) => setWebhook(event.target.value)}
-        />
-        {policy?.notifyConfigured && (
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={removeWebhook}
-              disabled={save.isLoading}
-              onChange={(event) => setRemoveWebhook(event.target.checked)}
-            />
-            Remove webhook
-          </label>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            id={webhookId}
+            type="url"
+            className="w-full max-w-xl"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={
+              policy?.notifyConfigured
+                ? 'Configured. Enter a new URL to replace it'
+                : 'https://hooks.example.com/…'
+            }
+            value={webhook}
+            disabled={save.isLoading || removeWebhook}
+            onChange={(event) => setWebhook(event.target.value)}
+          />
+          {policy?.notifyConfigured && (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={removeWebhook}
+                disabled={save.isLoading}
+                onChange={(event) => setRemoveWebhook(event.target.checked)}
+              />
+              Remove webhook
+            </label>
+          )}
+        </div>
+        <p>
+          {policy?.notifyConfigured
+            ? 'Scheduled checks send one webhook notification per new image digest. The stored URL is not shown.'
+            : 'Optional. Scheduled checks send one notification per new image digest to a public http or https URL.'}
+        </p>
       </div>
-      <p>
-        {policy?.notifyConfigured
-          ? 'Scheduled checks send one webhook notification per new image digest. The stored URL is not shown.'
-          : 'Optional. Scheduled checks send one notification per new image digest to a public http or https URL.'}
-      </p>
       {enabled && mode === 'automatic' && (
         <p>Automatic redeployment can restart this stack’s workloads.</p>
       )}
@@ -490,8 +503,9 @@ function ScheduleForm({
       </Button>
       {save.isError && (
         <p role="alert">
-          Schedule could not be saved. Reload image indicators and verify the
-          current grants.
+          {rejectedWebhook(save.error, save.variables)
+            ? 'The webhook URL was not accepted. Use an http or https URL with a public host; local, private and link-local addresses are refused.'
+            : 'Schedule could not be saved. Reload image indicators and verify the current grants.'}
         </p>
       )}
     </form>
