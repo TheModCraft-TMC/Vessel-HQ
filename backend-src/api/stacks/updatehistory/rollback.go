@@ -36,17 +36,18 @@ type RollbackRefusal struct {
 
 // Refusal reasons.
 const (
-	ReasonUnknownService  = "The stack has no such service"
-	ReasonNoPrevious      = "No previous digest is recorded for this service"
-	ReasonSamePrevious    = "The previous digest is the one the service runs now"
-	ReasonRunningUnknown  = "The digest the service runs could not be read"
-	ReasonReplacing       = "Swarm is still replacing the service's tasks"
-	ReasonMismatch        = "The service no longer runs the digest its last update deployed"
-	ReasonAlreadyRolled   = "The service already runs the digest a rollback restored"
-	ReasonNoImage         = "The image the service runs could not be read"
-	ReasonInvalidDigest   = "The recorded previous digest is not valid"
-	ReasonNothingToReturn = "No service has a previous digest to return to"
-	ReasonImageChanged    = "The service's image repository changed since its last update and the image it ran before is not recorded"
+	ReasonUnknownService   = "The stack has no such service"
+	ReasonAmbiguousService = "The name matches two services; use the service name of the stack file"
+	ReasonNoPrevious       = "No previous digest is recorded for this service"
+	ReasonSamePrevious     = "The previous digest is the one the service runs now"
+	ReasonRunningUnknown   = "The digest the service runs could not be read"
+	ReasonReplacing        = "Swarm is still replacing the service's tasks"
+	ReasonMismatch         = "The service no longer runs the digest its last update deployed"
+	ReasonAlreadyRolled    = "The service already runs the digest a rollback restored"
+	ReasonNoImage          = "The image the service runs could not be read"
+	ReasonInvalidDigest    = "The recorded previous digest is not valid"
+	ReasonNothingToReturn  = "No service has a previous digest to return to"
+	ReasonImageChanged     = "The service's image repository changed since its last update and the image it ran before is not recorded"
 )
 
 // ServiceName returns the name a stack file gives a workload: Swarm service
@@ -68,10 +69,11 @@ func ServiceName(stack *portainer.Stack, workload string) string {
 func PlanRollback(stack *portainer.Stack, entries []portainer.ImageUpdateHistoryEntry, current []Workload, services []string) ([]RollbackTarget, []RollbackRefusal) {
 	selectAll := len(services) == 0
 
-	byName := map[string]Workload{}
+	byService := map[string]Workload{}
+	byFullName := map[string]Workload{}
 	for _, w := range current {
-		byName[w.Name] = w
-		byName[ServiceName(stack, w.Name)] = w
+		byService[ServiceName(stack, w.Name)] = w
+		byFullName[w.Name] = w
 	}
 
 	var selected []Workload
@@ -81,8 +83,16 @@ func PlanRollback(stack *portainer.Stack, entries []portainer.ImageUpdateHistory
 	} else {
 		seen := map[string]bool{}
 		for _, name := range services {
-			w, ok := byName[name]
-			if !ok {
+			// Stack file names first; Swarm service names only when they name no other service
+			w, isService := byService[name]
+			full, isFullName := byFullName[name]
+			switch {
+			case isService && isFullName && full.Key != w.Key:
+				refusals = append(refusals, RollbackRefusal{Workload: name, Reason: ReasonAmbiguousService})
+				continue
+			case !isService && isFullName:
+				w = full
+			case !isService:
 				refusals = append(refusals, RollbackRefusal{Workload: name, Reason: ReasonUnknownService})
 				continue
 			}

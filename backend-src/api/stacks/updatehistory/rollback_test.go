@@ -187,3 +187,26 @@ func TestPlanRollbackOfEntriesWithoutPreviousImage(t *testing.T) {
 	}}, []Workload{running}, nil)
 	require.Equal(t, []RollbackRefusal{{Workload: "nginx", Reason: ReasonImageChanged}}, refusals)
 }
+
+// With services api and edge_api in stack edge, the Swarm names are edge_api and
+// edge_edge_api: "edge_api" names two services and is refused.
+func TestPlanRollbackMatchesStackFileNamesFirst(t *testing.T) {
+	t.Parallel()
+
+	api := swarmService("edge_api", digestB, true)
+	edgeAPI := swarmService("edge_edge_api", digestB, true)
+	entries := []portainer.ImageUpdateHistoryEntry{
+		updateEntry(swarmStack, "edge_api", digestA, digestB, portainer.ImageUpdateTriggerManual, portainer.ImageUpdateOutcomeSuccess),
+		updateEntry(swarmStack, "edge_edge_api", digestA, digestB, portainer.ImageUpdateTriggerManual, portainer.ImageUpdateOutcomeSuccess),
+	}
+	current := []Workload{api, edgeAPI}
+
+	_, refusals := PlanRollback(swarmStack, entries, current, []string{"edge_api"})
+	require.Equal(t, []RollbackRefusal{{Workload: "edge_api", Reason: ReasonAmbiguousService}}, refusals)
+
+	for name, service := range map[string]string{"api": "api", "edge_edge_api": "edge_api"} {
+		targets, refusals := PlanRollback(swarmStack, entries, current, []string{name})
+		require.Empty(t, refusals, name)
+		require.Equal(t, service, targets[0].Service, name)
+	}
+}
