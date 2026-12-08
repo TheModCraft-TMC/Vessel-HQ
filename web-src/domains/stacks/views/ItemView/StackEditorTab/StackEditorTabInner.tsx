@@ -125,11 +125,7 @@ export function StackEditorTabInner({
           )}
           {imagePins &&
             editedPins.map((service) => (
-              <TextTip
-                key={service}
-                color="orange"
-                data-cy={`stack-editor-pin-notice-${service}`}
-              >
+              <TextTip key={service} color="orange">
                 {pinNotice(service, imagePins[service])}
               </TextTip>
             ))}
