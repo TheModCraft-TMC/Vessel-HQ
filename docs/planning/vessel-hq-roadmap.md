@@ -2,17 +2,26 @@
 
 Status: stable `1.3.2` is released; native extensions remain experimental. Future product and design items remain proposals unless explicitly scoped for implementation.
 
-Last updated: November 12, 2026.
+Last updated: December 8, 2026.
 
 December 2: the Portainer `release/2.45` sync up to `6b0f64bf2` is ported for
 #314; see the [sync record](issue-314-upstream-sync.md). The home stat card
 redesign (`ff5a29ef3`) is deferred for a design decision.
 
-Next product work, in order: safe image updates (#315 affected workloads, #316
-opt-in monitoring and notifications, #317 digest and outcome history, #318
-rollback), then workload backups with volumes (#319), GitOps diffs and deployment
-history (#320) and adoption of existing Compose projects (#321). Enterprise fleet
-features (#322) and managed extension activation (#323) are tracked separately.
+December 8: safe image updates are merged: #315 affected workloads (#358),
+#316 webhook alerts (#360), #317 digest and outcome history (#359) and #318
+rollback for managed stacks (#361, #364; standalone containers are #357). The
+stack-image-updates extension 0.2.0 follows them. Before the next release they
+still need live checks on a real Swarm, a Portainer Agent environment and a
+public webhook receiver.
+
+Next product work, in order (owner decisions of December 8 in the
+[handoff](../agent-handoff/progress-2026-12-08.md#owner-decisions-tmc-december-8)):
+#384 webhook URLs out of backups; GitOps deployment history and diffs (#320);
+adoption of existing Compose projects from Git or an uploaded ZIP (#321; host
+folders deferred); workload backups with volumes, local first, then S3 (#319).
+Managed extension activation (#323) stays pending, and enterprise fleet
+features (#322) are not scheduled.
 
 November 15 continuation: the [open-issue ledger](open-issue-continuation-2026-11-15.md)
 covers all 35 current issues. Compose project portability is now implemented in
