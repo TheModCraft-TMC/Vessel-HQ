@@ -21,8 +21,13 @@ func NewRegistryPacer(interval time.Duration) *RegistryPacer {
 	return &RegistryPacer{interval: interval, next: map[string]time.Time{}}
 }
 
-// Wait reserves the next lookup slot for registry and waits for it.
+// Wait reserves the next lookup slot for registry and waits for it. A context
+// that is done, or ends before the slot, reserves nothing.
 func (p *RegistryPacer) Wait(ctx context.Context, registry string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	p.mu.Lock()
 	now := time.Now()
 	if len(p.next) >= maxPacedRegistries {
@@ -35,6 +40,10 @@ func (p *RegistryPacer) Wait(ctx context.Context, registry string) error {
 	at := p.next[registry]
 	if at.Before(now) {
 		at = now
+	}
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(at) {
+		p.mu.Unlock()
+		return context.DeadlineExceeded
 	}
 	p.next[registry] = at.Add(p.interval)
 	p.mu.Unlock()

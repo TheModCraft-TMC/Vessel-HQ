@@ -35,3 +35,24 @@ func TestRegistryPacerIsOptionalAndHonoursCancellation(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, PaceRegistry(ctx, "registry.example.com"), context.Canceled)
 }
+
+func TestRegistryPacerReservesNothingForEndedContexts(t *testing.T) {
+	t.Parallel()
+
+	pacer := NewRegistryPacer(time.Hour)
+	ctx := WithRegistryPacer(t.Context(), pacer)
+	require.NoError(t, PaceRegistry(ctx, "registry.example.com"))
+	next := pacer.next["registry.example.com"]
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.ErrorIs(t, PaceRegistry(cancelled, "registry.example.com"), context.Canceled)
+
+	short, stop := context.WithTimeout(ctx, time.Minute)
+	defer stop()
+	require.ErrorIs(t, PaceRegistry(short, "registry.example.com"), context.DeadlineExceeded, "the slot is after the deadline")
+
+	pacer.mu.Lock()
+	defer pacer.mu.Unlock()
+	require.Equal(t, next, pacer.next["registry.example.com"], "no slot was consumed")
+}
