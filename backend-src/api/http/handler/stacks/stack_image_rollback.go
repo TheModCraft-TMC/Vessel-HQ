@@ -120,7 +120,7 @@ type stackImagePinsResponse struct {
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
 // @failure 404 "Stack not found"
-// @failure 409 "A deployment is in progress, or a service cannot be rolled back"
+// @failure 409 "The stack is not running, a deployment is in progress, a service cannot be rolled back, or the confirmed digests changed"
 // @failure 500 "Server error"
 // @failure 503 "Image update history unavailable"
 // @router /stacks/{id}/image_rollback [post]
@@ -415,6 +415,7 @@ func (handler *Handler) finishRollback(stack *portainer.Stack, username string, 
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
 // @failure 404 "Stack or pin not found"
+// @failure 409 "A deployment is in progress"
 // @failure 500 "Server error"
 // @router /stacks/{id}/image_pins [delete]
 func (handler *Handler) stackImagePinsClear(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {

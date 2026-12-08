@@ -61,6 +61,7 @@ type forceUpdateServiceResponse struct {
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
 // @failure 404 "endpoint not found, or service not found or not accessible"
+// @failure 409 "The service is pinned to a digest by a stack rollback and an image pull was asked"
 // @failure 500 "Server error"
 // @router /endpoints/{id}/forceupdateservice [put]
 func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {

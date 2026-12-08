@@ -3025,6 +3025,10 @@ export type PortainerImageUpdateHistoryEntry = {
   outcome?: 'pending' | 'success' | 'failed' | 'observed' | 'unknown';
   previousDigest?: string;
   /**
+   * PreviousImage is the reference without digest the workload ran before the update, when known
+   */
+  previousImage?: string;
+  /**
    * RunID groups the entries written by one stack deployment
    */
   runId?: string;
@@ -5381,6 +5385,21 @@ export type StacksCreateKubernetesStackResponse = {
   Output?: string;
 };
 
+export type StacksExpectedRollback = {
+  /**
+   * FromDigest is the digest the service runs now; not checked when empty
+   */
+  fromDigest?: string;
+  /**
+   * Service is the stack file service name
+   */
+  service?: string;
+  /**
+   * ToDigest is the digest the service returns to
+   */
+  toDigest?: string;
+};
+
 export type StacksKubernetesGitDeploymentPayload = {
   AdditionalFiles?: Array<string>;
   AutoUpdate?: PortainerAutoUpdateSettings;
@@ -5536,6 +5555,11 @@ export type StacksStackImagePinsResponse = {
 };
 
 export type StacksStackImageRollbackPayload = {
+  /**
+   * Expected is the rollback the user confirmed. When set, the rollback is refused
+   * unless it moves exactly these services between these digests.
+   */
+  expected?: Array<StacksExpectedRollback>;
   /**
    * Services to roll back, by stack file or Swarm service name. When empty, every
    * service with a recorded previous digest is rolled back.
@@ -5971,7 +5995,7 @@ export type UpdatehistoryRollbackTarget = {
    */
   fromDigest?: string;
   /**
-   * Image is the reference the service runs, without digest
+   * Image is the reference the service returns to, without digest
    */
   image?: string;
   /**
@@ -16910,6 +16934,10 @@ export type EndpointForceUpdateServiceErrors = {
    */
   404: unknown;
   /**
+   * The service is pinned to a digest by a stack rollback and an image pull was asked
+   */
+  409: unknown;
+  /**
    * Server error
    */
   500: unknown;
@@ -24669,6 +24697,10 @@ export type StackUpdateGitErrors = {
    */
   404: unknown;
   /**
+   * Relative path volumes cannot be enabled while services are pinned to a digest
+   */
+  409: unknown;
+  /**
    * Server error
    */
   500: unknown;
@@ -24768,6 +24800,10 @@ export type StackImagePinsClearErrors = {
    */
   404: unknown;
   /**
+   * A deployment is in progress
+   */
+  409: unknown;
+  /**
    * Server error
    */
   500: unknown;
@@ -24812,7 +24848,7 @@ export type StackImageRollbackErrors = {
    */
   404: unknown;
   /**
-   * A deployment is in progress, or a service cannot be rolled back
+   * The stack is not running, a deployment is in progress, a service cannot be rolled back, or the confirmed digests changed
    */
   409: unknown;
   /**
@@ -27094,6 +27130,10 @@ export type PostWebhooksByIdErrors = {
    * Bad Request
    */
   400: unknown;
+  /**
+   * The service is pinned to a digest by a stack rollback
+   */
+  409: unknown;
   /**
    * Internal Server Error
    */

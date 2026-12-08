@@ -28,6 +28,7 @@ import (
 // @param id path string true "Webhook token"
 // @success 202 "Webhook executed"
 // @failure 400
+// @failure 409 "The service is pinned to a digest by a stack rollback"
 // @failure 500
 // @router /webhooks/{id} [post]
 func (handler *Handler) webhookExecute(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {

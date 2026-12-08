@@ -1207,6 +1207,7 @@ export const zPortainerImageUpdateHistoryEntry = z.object({
     .enum(['pending', 'success', 'failed', 'observed', 'unknown'])
     .optional(),
   previousDigest: z.string().optional(),
+  previousImage: z.string().optional(),
   runId: z.string().optional(),
   stackId: z.int().optional(),
   stackName: z.string().optional(),
@@ -2494,6 +2495,12 @@ export const zStacksCreateKubernetesStackResponse = z.object({
   Output: z.string().optional(),
 });
 
+export const zStacksExpectedRollback = z.object({
+  fromDigest: z.string().optional(),
+  service: z.string().optional(),
+  toDigest: z.string().optional(),
+});
+
 export const zStacksKubernetesGitDeploymentPayload = z.object({
   AdditionalFiles: z.array(z.string()).optional(),
   AutoUpdate: zPortainerAutoUpdateSettings.optional(),
@@ -2573,6 +2580,7 @@ export const zStacksStackImagePinsResponse = z.object({
 });
 
 export const zStacksStackImageRollbackPayload = z.object({
+  expected: z.array(zStacksExpectedRollback).optional(),
   services: z.array(z.string()).optional(),
 });
 

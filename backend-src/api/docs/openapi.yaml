@@ -2547,6 +2547,9 @@ paths:
           description: Permission denied
         "404":
           description: endpoint not found, or service not found or not accessible
+        "409":
+          description: The service is pinned to a digest by a stack rollback and an image
+            pull was asked
         "500":
           description: Server error
       security:
@@ -10210,6 +10213,9 @@ paths:
           description: Permission denied
         "404":
           description: Not found
+        "409":
+          description: Relative path volumes cannot be enabled while services are pinned
+            to a digest
         "500":
           description: Server error
       security:
@@ -10307,6 +10313,8 @@ paths:
           description: Permission denied
         "404":
           description: Stack or pin not found
+        "409":
+          description: A deployment is in progress
         "500":
           description: Server error
       security:
@@ -10363,7 +10371,8 @@ paths:
         "404":
           description: Stack not found
         "409":
-          description: A deployment is in progress, or a service cannot be rolled back
+          description: The stack is not running, a deployment is in progress, a service
+            cannot be rolled back, or the confirmed digests changed
         "500":
           description: Server error
         "503":
@@ -12478,6 +12487,8 @@ paths:
           description: Webhook executed
         "400":
           description: Bad Request
+        "409":
+          description: The service is pinned to a digest by a stack rollback
         "500":
           description: Internal Server Error
       summary: Execute a webhook
@@ -17404,6 +17415,11 @@ components:
         previousDigest:
           example: sha256:4f2c...
           type: string
+        previousImage:
+          description: PreviousImage is the reference without digest the workload ran
+            before the update, when known
+          example: nginx:1.27
+          type: string
         runId:
           description: RunID groups the entries written by one stack deployment
           type: string
@@ -20297,6 +20313,21 @@ components:
         Output:
           type: string
       type: object
+    stacks.expectedRollback:
+      properties:
+        fromDigest:
+          description: FromDigest is the digest the service runs now; not checked when empty
+          example: sha256:9a1b...
+          type: string
+        service:
+          description: Service is the stack file service name
+          example: web
+          type: string
+        toDigest:
+          description: ToDigest is the digest the service returns to
+          example: sha256:4f2c...
+          type: string
+      type: object
     stacks.kubernetesGitDeploymentPayload:
       properties:
         AdditionalFiles:
@@ -20507,6 +20538,15 @@ components:
       type: object
     stacks.stackImageRollbackPayload:
       properties:
+        expected:
+          description: >-
+            Expected is the rollback the user confirmed. When set, the rollback
+            is refused
+
+            unless it moves exactly these services between these digests.
+          items:
+            $ref: "#/components/schemas/stacks.expectedRollback"
+          type: array
         services:
           description: >-
             Services to roll back, by stack file or Swarm service name. When
@@ -21084,7 +21124,7 @@ components:
           example: sha256:9a1b...
           type: string
         image:
-          description: Image is the reference the service runs, without digest
+          description: Image is the reference the service returns to, without digest
           example: nginx:1.27
           type: string
         pinnedImage:
