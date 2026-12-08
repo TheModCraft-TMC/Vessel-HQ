@@ -148,9 +148,17 @@ func redeployWhenChangedSecondStage(
 	var (
 		teamMemberships []portainer.TeamMembership
 		networkAccess   *stackutils.NetworkAccess
+		deploying       bool
 	)
 	if err := datastore.ViewTx(func(tx dataservices.DataStoreTx) error {
-		var err error
+		stored, err := tx.Stack().Read(stack.ID)
+		if err != nil {
+			return err
+		}
+		// Another deployment, such as a rollback, reads the stack's files: do not
+		// fetch new ones under it
+		deploying = stored.Status == portainer.StackStatusDeploying
+
 		teamMemberships, err = tx.TeamMembership().TeamMembershipsByUserID(user.ID)
 		if err != nil {
 			return err
@@ -165,6 +173,12 @@ func redeployWhenChangedSecondStage(
 		return err
 	}); err != nil {
 		return err
+	}
+
+	if deploying {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another deployment of the stack is in progress")
+
+		return nil
 	}
 
 	userContext := source.NewUserContext(user, teamMemberships)

@@ -247,3 +247,29 @@ func TestGitOpsSkipsWhileAnotherDeploymentRuns(t *testing.T) {
 	}))
 	require.Equal(t, portainer.StackStatusDeploying, stack.Status, "the other deployment's status is left alone")
 }
+
+// A Git sync of a stack another deployment is deploying does not even fetch: the
+// files that deployment reads must not change under it.
+func TestGitOpsDoesNotFetchWhileAnotherDeploymentRuns(t *testing.T) {
+	t.Parallel()
+
+	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 28)
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		stack.Status = portainer.StackStatusDeploying
+
+		return tx.Stack().Update(stackID, stack)
+	}))
+
+	fetched := false
+	git := pinningGitService{GitService: testhelpers.NewGitService(nil, "newHash"), pin: func() { fetched = true }}
+	deployer := pinCapturingDeployer{pins: &atomic.Pointer[map[string]portainer.StackImagePin]{}}
+
+	// The poll runs synchronously; webhooks share the same second stage
+	require.NoError(t, RedeployWhenChanged(t.Context(), stackID, deployer, store, git, nil))
+	require.False(t, fetched, "the repository was not fetched")
+	require.Nil(t, deployer.pins.Load(), "nothing was deployed")
+}
