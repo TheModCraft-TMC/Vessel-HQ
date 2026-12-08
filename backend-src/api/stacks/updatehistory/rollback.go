@@ -132,15 +132,22 @@ func planService(stack *portainer.Stack, entries []portainer.ImageUpdateHistoryE
 	var last, lastRollback *portainer.ImageUpdateHistoryEntry
 	for i := range entries {
 		entry := &entries[i]
-		if entry.WorkloadKey != w.Key || entry.EnvironmentID != stack.EndpointID || entry.DeployedDigest == "" ||
-			(entry.Outcome != portainer.ImageUpdateOutcomeSuccess && entry.Outcome != portainer.ImageUpdateOutcomeFailed) {
+		if entry.WorkloadKey != w.Key || entry.EnvironmentID != stack.EndpointID {
 			continue
 		}
 
 		if entry.Trigger == portainer.ImageUpdateTriggerRollback {
-			if lastRollback == nil {
+			if lastRollback == nil && entry.DeployedDigest != "" {
 				lastRollback = entry
 			}
+			continue
+		}
+
+		completed := (entry.Outcome == portainer.ImageUpdateOutcomeSuccess || entry.Outcome == portainer.ImageUpdateOutcomeFailed) && entry.DeployedDigest != ""
+		// An update whose result is unknown, e.g. Swarm was still replacing
+		// tasks: the digest it left running is unknown, the one before is not
+		undetermined := entry.Outcome == portainer.ImageUpdateOutcomeUnknown && entry.PreviousDigest != ""
+		if !completed && !undetermined {
 			continue
 		}
 
@@ -153,14 +160,18 @@ func planService(stack *portainer.Stack, entries []portainer.ImageUpdateHistoryE
 		break
 	}
 
+	pin, isPinned := stack.ImagePins[ServiceName(stack, w.Name)]
+
 	switch {
-	case last == nil:
-		return RollbackTarget{}, ReasonNoPrevious
 	case !w.Converged:
 		return RollbackTarget{}, ReasonReplacing
 	case w.Digest == "":
 		return RollbackTarget{}, ReasonRunningUnknown
-	case last.DeployedDigest != w.Digest:
+	case isPinned && pin.Digest == w.Digest:
+		return RollbackTarget{}, ReasonAlreadyRolled
+	case last == nil:
+		return RollbackTarget{}, ReasonNoPrevious
+	case last.DeployedDigest != "" && last.DeployedDigest != w.Digest:
 		if lastRollback != nil && lastRollback.DeployedDigest == w.Digest {
 			return RollbackTarget{}, ReasonAlreadyRolled
 		}

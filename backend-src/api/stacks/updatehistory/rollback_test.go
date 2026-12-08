@@ -210,3 +210,35 @@ func TestPlanRollbackMatchesStackFileNamesFirst(t *testing.T) {
 		require.Equal(t, service, targets[0].Service, name)
 	}
 }
+
+// A Swarm update that ended unknown still knows the digest the service ran before.
+func TestPlanRollbackFromAnUpdateWithUnknownResult(t *testing.T) {
+	t.Parallel()
+
+	unknown := updateEntry(swarmStack, "edge_api", digestA, "", portainer.ImageUpdateTriggerManual, portainer.ImageUpdateOutcomeUnknown)
+	unknown.PreviousImage = "nginx:latest"
+	entries := []portainer.ImageUpdateHistoryEntry{unknown}
+
+	targets, refusals := PlanRollback(swarmStack, entries, []Workload{swarmService("edge_api", digestB, true)}, nil)
+	require.Empty(t, refusals)
+	require.Equal(t, digestA, targets[0].ToDigest)
+
+	// It did not change the digest after all
+	_, refusals = PlanRollback(swarmStack, entries, []Workload{swarmService("edge_api", digestA, true)}, []string{"api"})
+	require.Equal(t, []RollbackRefusal{{Workload: "edge_api", Reason: ReasonSamePrevious}}, refusals)
+}
+
+func TestPlanRollbackOfAPinnedServiceIsRefused(t *testing.T) {
+	t.Parallel()
+
+	stack := *composeStack
+	stack.ImagePins = map[string]portainer.StackImagePin{"nginx": {Digest: digestA}}
+	entries := []portainer.ImageUpdateHistoryEntry{
+		// The rollback ended unknown, but the service runs the pinned digest
+		updateEntry(&stack, "nginx", digestB, "", portainer.ImageUpdateTriggerRollback, portainer.ImageUpdateOutcomeUnknown),
+		updateEntry(&stack, "nginx", digestA, digestB, portainer.ImageUpdateTriggerManual, portainer.ImageUpdateOutcomeSuccess),
+	}
+
+	_, refusals := PlanRollback(&stack, entries, []Workload{composeWorkload("nginx", digestA)}, []string{"nginx"})
+	require.Equal(t, []RollbackRefusal{{Workload: "nginx", Reason: ReasonAlreadyRolled}}, refusals)
+}
