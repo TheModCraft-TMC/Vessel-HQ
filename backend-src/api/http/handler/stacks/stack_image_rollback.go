@@ -3,9 +3,12 @@ package stacks
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
@@ -142,7 +145,7 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 		live             *portainer.Stack
 		previousPins     map[string]portainer.StackImagePin
 		deploymentConfig deployments.StackDeploymentConfiger
-		schedulePaused   bool
+		pausedSchedules  map[int]int
 		actor            updatehistory.Actor
 	)
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -182,7 +185,7 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 			return httperror.InternalServerError("Unable to persist the stack changes inside the database", err)
 		}
 
-		if schedulePaused, err = pauseAutomaticImageSchedulesTx(tx, live); err != nil {
+		if pausedSchedules, err = pauseAutomaticImageSchedulesTx(tx, live); err != nil {
 			return httperror.InternalServerError("Unable to switch the stack's image schedule to monitor-only", err)
 		}
 
@@ -197,7 +200,7 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 			return httperror.InternalServerError("Unable to prepare the stack deployment", err)
 		}
 
-		writeImagePinActivityTx(tx, actor.Name, "image.rollback.requested", live, targetServices(targets), schedulePaused)
+		writeImagePinActivityTx(tx, actor.Name, "image.rollback.requested", imagePinActivity{Services: targetServices(targets)}, live)
 
 		return nil
 	}); err != nil {
@@ -216,21 +219,126 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 		deploymentConfig = selectedServicesDeployment{StackDeploymentConfiger: deploymentConfig, services: services}
 	}
 
-	deployment := handler.UpdateHistory.Deployment(deploymentConfig, endpoint, live, updatehistory.Options{
+	deployment := &rollbackDeployment{targets: targets}
+	deployment.StackDeploymentConfiger = handler.UpdateHistory.Deployment(deploymentConfig, endpoint, live, updatehistory.Options{
 		Trigger:  portainer.ImageUpdateTriggerRollback,
 		Actor:    actor,
 		Expected: expected,
+		Settled:  deployment.settle,
 	})
 
 	postDeploy := func(ctx context.Context, deployErr error) {
-		if deployErr != nil {
-			handler.restoreImagePins(live.ID, services, previousPins)
-		}
+		handler.finishRollback(live, actor.Name, deployment.result(), previousPins, pausedSchedules)
 	}
 
 	go stackDeploy(handler.DataStore, live.ID, deployment, postDeploy)
 
-	return response.JSON(w, stackImageRollbackResponse{Targets: targets, ImagePins: pinsOrEmpty(live.ImagePins), SchedulePaused: schedulePaused})
+	return response.JSON(w, stackImageRollbackResponse{Targets: targets, ImagePins: pinsOrEmpty(live.ImagePins), SchedulePaused: len(pausedSchedules) > 0})
+}
+
+// rollbackDeployment verifies a rollback after its deployment: each service must
+// run the digest it returns to. A deployment that succeeded but left a service on
+// another digest fails, so the stack shows the error.
+type rollbackDeployment struct {
+	deployments.StackDeploymentConfiger
+	targets []updatehistory.RollbackTarget
+
+	mu      sync.Mutex
+	settled bool
+	entries map[string]portainer.ImageUpdateHistoryEntry
+	reached []string
+	failed  []string
+}
+
+// settle receives the outcome the update history recorded for each service.
+func (d *rollbackDeployment) settle(entries []portainer.ImageUpdateHistoryEntry) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.settled = true
+	d.entries = make(map[string]portainer.ImageUpdateHistoryEntry, len(entries))
+	for _, entry := range entries {
+		d.entries[entry.WorkloadKey] = entry
+	}
+}
+
+func (d *rollbackDeployment) Deploy(ctx context.Context) error {
+	deployErr := d.StackDeploymentConfiger.Deploy(ctx)
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	for _, target := range d.targets {
+		entry, recorded := d.entries[target.WorkloadKey]
+		switch {
+		case recorded && entry.DeployedDigest == target.ToDigest:
+			// Reached, even when the deployment failed for another service
+			d.reached = append(d.reached, target.Service)
+		case deployErr == nil && (!d.settled || (recorded && entry.Outcome == portainer.ImageUpdateOutcomeUnknown)):
+			// Swarm still replacing tasks, or nothing could be checked: the
+			// pinned image was deployed, keep the pin
+			d.reached = append(d.reached, target.Service)
+		default:
+			d.failed = append(d.failed, target.Service)
+		}
+	}
+
+	if deployErr == nil && len(d.failed) > 0 {
+		return fmt.Errorf("the rollback did not bring %s to the previous digest", strings.Join(d.failed, ", "))
+	}
+
+	return deployErr
+}
+
+// result returns the services that reached their digest and those that did not.
+func (d *rollbackDeployment) result() rollbackResult {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return rollbackResult{reached: slices.Clone(d.reached), failed: slices.Clone(d.failed)}
+}
+
+type rollbackResult struct {
+	reached, failed []string
+}
+
+// finishRollback keeps the pins of the services that reached their digest and puts
+// back the previous pins of the others: a pin to a digest that could not be
+// deployed would break every later deployment. When no service stays pinned, the
+// schedules the rollback paused resume, unless they changed since.
+func (handler *Handler) finishRollback(stack *portainer.Stack, username string, result rollbackResult, previousPins map[string]portainer.StackImagePin, pausedSchedules map[int]int) {
+	schedulePaused := len(pausedSchedules) > 0
+
+	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		live, err := tx.Stack().Read(stack.ID)
+		if err != nil {
+			return err
+		}
+
+		if len(result.failed) > 0 {
+			restorePins(live, result.failed, previousPins)
+			if err := tx.Stack().Update(live.ID, live); err != nil {
+				return err
+			}
+		}
+
+		if len(result.reached) == 0 && schedulePaused {
+			if err := resumeAutomaticImageSchedulesTx(tx, live, pausedSchedules); err != nil {
+				return err
+			}
+			schedulePaused = false
+		}
+
+		writeImagePinActivityTx(tx, username, "image.rollback.finished", imagePinActivity{
+			Services:       result.reached,
+			Restored:       result.failed,
+			SchedulePaused: schedulePaused,
+		}, live)
+
+		return nil
+	}); err != nil {
+		log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to settle the image pins after a rollback")
+	}
 }
 
 // @id StackImagePinsClear
@@ -300,7 +408,7 @@ func (handler *Handler) stackImagePinsClear(w http.ResponseWriter, r *http.Reque
 		if user, err := tx.User().Read(securityContext.UserID); err == nil {
 			username = user.Username
 		}
-		writeImagePinActivityTx(tx, username, "image.pin.cleared", stack, cleared, false)
+		writeImagePinActivityTx(tx, username, "image.pin.cleared", imagePinActivity{Services: cleared}, stack)
 
 		return nil
 	}); err != nil {
@@ -365,75 +473,87 @@ func (handler *Handler) authorizeImagePinChangeTx(tx dataservices.DataStoreTx, r
 	return stack, endpoint, nil
 }
 
-// restoreImagePins puts back the pins a failed rollback replaced: nothing was rolled
-// back, and a pin to a digest that cannot be deployed would break every later deployment.
-func (handler *Handler) restoreImagePins(stackID portainer.StackID, services []string, previous map[string]portainer.StackImagePin) {
-	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		stack, err := tx.Stack().Read(stackID)
-		if err != nil {
-			return err
-		}
-
-		for _, service := range services {
-			if pin, ok := previous[service]; ok {
-				if stack.ImagePins == nil {
-					stack.ImagePins = map[string]portainer.StackImagePin{}
-				}
-				stack.ImagePins[service] = pin
-			} else {
-				delete(stack.ImagePins, service)
+// restorePins puts back the pins services had before a rollback.
+func restorePins(stack *portainer.Stack, services []string, previous map[string]portainer.StackImagePin) {
+	for _, service := range services {
+		if pin, ok := previous[service]; ok {
+			if stack.ImagePins == nil {
+				stack.ImagePins = map[string]portainer.StackImagePin{}
 			}
+			stack.ImagePins[service] = pin
+		} else {
+			delete(stack.ImagePins, service)
 		}
-		if len(stack.ImagePins) == 0 {
-			stack.ImagePins = nil
-		}
+	}
 
-		return tx.Stack().Update(stack.ID, stack)
-	}); err != nil {
-		log.Warn().Err(err).Int("stack_id", int(stackID)).Msg("unable to restore the image pins after a failed rollback")
+	if len(stack.ImagePins) == 0 {
+		stack.ImagePins = nil
 	}
 }
 
 // pauseAutomaticImageSchedulesTx switches the automatic extension image schedules of the
-// stack to monitor-only, so they do not move pinned services.
-func pauseAutomaticImageSchedulesTx(tx dataservices.DataStoreTx, stack *portainer.Stack) (bool, error) {
+// stack to monitor-only, so they do not move pinned services. It returns the version
+// it set, by extension registration.
+func pauseAutomaticImageSchedulesTx(tx dataservices.DataStoreTx, stack *portainer.Stack) (map[int]int, error) {
 	records, err := tx.NativeExtension().ReadAll()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 
-	paused := false
+	paused := map[int]int{}
 	for _, record := range records {
 		if !record.PauseAutomaticImageSchedule(int(stack.EndpointID), int(stack.ID)) {
 			continue
 		}
 
 		if err := tx.NativeExtension().Update(record.ID, &record); err != nil {
-			return false, err
+			return nil, err
 		}
-		paused = true
+		paused[record.ID] = record.ImageSchedule(int(stack.EndpointID), int(stack.ID)).Version
 	}
 
 	return paused, nil
 }
 
+// resumeAutomaticImageSchedulesTx switches back the schedules a rollback paused,
+// unless they changed since.
+func resumeAutomaticImageSchedulesTx(tx dataservices.DataStoreTx, stack *portainer.Stack, paused map[int]int) error {
+	for id, version := range paused {
+		record, err := tx.NativeExtension().Read(id)
+		if tx.IsErrObjectNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+
+		if record.ResumeAutomaticImageSchedule(int(stack.EndpointID), int(stack.ID), version) {
+			if err := tx.NativeExtension().Update(record.ID, record); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
 type imagePinActivity struct {
-	EnvironmentID  int      `json:"environmentId"`
-	StackID        int      `json:"stackId"`
-	Stack          string   `json:"stack"`
-	Services       []string `json:"services"`
+	EnvironmentID int    `json:"environmentId"`
+	StackID       int    `json:"stackId"`
+	Stack         string `json:"stack"`
+	// Services are the services pinned, or unpinned
+	Services []string `json:"services"`
+	// Restored are the services whose rollback failed: their previous pin is back
+	Restored       []string `json:"restored,omitempty"`
 	SchedulePaused bool     `json:"schedulePaused,omitempty"`
 }
 
 // writeImagePinActivityTx writes an Activity log entry for a pin change. It holds no secrets.
-func writeImagePinActivityTx(tx dataservices.DataStoreTx, username, action string, stack *portainer.Stack, services []string, schedulePaused bool) {
-	payload, err := json.Marshal(imagePinActivity{
-		EnvironmentID:  int(stack.EndpointID),
-		StackID:        int(stack.ID),
-		Stack:          stack.Name,
-		Services:       services,
-		SchedulePaused: schedulePaused,
-	})
+func writeImagePinActivityTx(tx dataservices.DataStoreTx, username, action string, activity imagePinActivity, stack *portainer.Stack) {
+	activity.EnvironmentID = int(stack.EndpointID)
+	activity.StackID = int(stack.ID)
+	activity.Stack = stack.Name
+
+	payload, err := json.Marshal(activity)
 	if err != nil {
 		return
 	}

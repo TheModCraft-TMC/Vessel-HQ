@@ -41,3 +41,32 @@ func TestPauseAutomaticImageScheduleSwitchesOnlyThatStackToMonitorOnly(t *testin
 	require.False(t, record.PauseAutomaticImageSchedule(1, 2), "already monitor-only")
 	require.False(t, record.PauseAutomaticImageSchedule(1, 9), "no schedule")
 }
+
+func TestPauseAutomaticImageScheduleIgnoresDisabledSchedules(t *testing.T) {
+	record := Record{}
+	record.SetImageSchedule(ImageAutomation{EnvironmentID: 1, StackID: 2, Version: 3, Enabled: false, IntervalMinutes: 60, Mode: "automatic"})
+
+	require.False(t, record.PauseAutomaticImageSchedule(1, 2))
+	require.Equal(t, 3, record.ImageSchedule(1, 2).Version)
+	require.Equal(t, "automatic", record.ImageSchedule(1, 2).Mode)
+}
+
+func TestResumeAutomaticImageScheduleOnlyResumesTheScheduleItPaused(t *testing.T) {
+	record := Record{}
+	record.SetImageSchedule(ImageAutomation{EnvironmentID: 1, StackID: 2, Version: 3, Enabled: true, IntervalMinutes: 60, Mode: "automatic"})
+	require.True(t, record.PauseAutomaticImageSchedule(1, 2))
+
+	// Changed by an administrator meanwhile
+	changed := record
+	changed.ImageAutomations = append([]ImageAutomation{}, record.ImageAutomations...)
+	policy := *changed.ImageSchedule(1, 2)
+	policy.Version++
+	changed.SetImageSchedule(policy)
+	require.False(t, changed.ResumeAutomaticImageSchedule(1, 2, 4))
+	require.Equal(t, "monitor-only", changed.ImageSchedule(1, 2).Mode)
+
+	require.True(t, record.ResumeAutomaticImageSchedule(1, 2, 4))
+	require.Equal(t, "automatic", record.ImageSchedule(1, 2).Mode)
+	require.Equal(t, 5, record.ImageSchedule(1, 2).Version)
+	require.False(t, record.ResumeAutomaticImageSchedule(1, 2, 4), "already resumed")
+}

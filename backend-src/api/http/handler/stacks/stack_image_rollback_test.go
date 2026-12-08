@@ -3,9 +3,12 @@ package stacks
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -382,10 +385,49 @@ func TestStackImageRollbackRequiresStackUpdateAccess(t *testing.T) {
 	require.Zero(t, s.deployer.calls)
 }
 
+func (s *rollbackTestSetup) withAutomaticSchedule(t *testing.T) {
+	t.Helper()
+
+	require.NoError(t, s.store.NativeExtension().Create(&domain.Record{ID: 1, ImageAutomations: []domain.ImageAutomation{
+		{Version: 2, Enabled: true, Mode: "automatic", IntervalMinutes: 60, EnvironmentID: int(s.stack.EndpointID), StackID: int(s.stack.ID)},
+	}}))
+}
+
+func (s *rollbackTestSetup) scheduleMode(t *testing.T) string {
+	t.Helper()
+
+	record, err := s.store.NativeExtension().Read(1)
+	require.NoError(t, err)
+
+	return record.ImageSchedule(int(s.stack.EndpointID), int(s.stack.ID)).Mode
+}
+
+func (s *rollbackTestSetup) finishedActivity(t *testing.T) imagePinActivity {
+	t.Helper()
+
+	logs, err := s.store.ActivityLog().ReadAll()
+	require.NoError(t, err)
+	for _, entry := range logs {
+		if entry.Action == "image.rollback.finished" {
+			payload, err := base64.StdEncoding.DecodeString(entry.Payload)
+			require.NoError(t, err)
+			var activity imagePinActivity
+			require.NoError(t, json.Unmarshal(payload, &activity))
+			return activity
+		}
+	}
+	require.Fail(t, "no image.rollback.finished activity entry")
+
+	return imagePinActivity{}
+}
+
+// A failed rollback deployment puts the previous pins back and resumes the
+// schedule it paused: nothing was rolled back.
 func TestFailedStackImageRollbackRestoresThePins(t *testing.T) {
 	t.Parallel()
 
 	s := setupRollback(t, portainer.DockerComposeStack, rollbackDigestB)
+	s.withAutomaticSchedule(t)
 	s.deployer.fail = true
 
 	rec := s.rollback(t, rollbackRequest(s.stack.ID, `{"services":["web"]}`))
@@ -394,10 +436,85 @@ func TestFailedStackImageRollbackRestoresThePins(t *testing.T) {
 	stack := s.waitForDeployment(t)
 	require.Equal(t, portainer.StackStatusError, stack.Status)
 	require.Empty(t, stack.ImagePins, "nothing was rolled back, so nothing stays pinned")
+	require.Equal(t, "automatic", s.scheduleMode(t))
+
+	activity := s.finishedActivity(t)
+	require.Equal(t, []string{"web"}, activity.Restored)
+	require.False(t, activity.SchedulePaused)
 
 	require.Eventually(t, func() bool {
 		entries, err := s.store.ImageUpdateHistory().ReadByStack(s.stack.ID)
 		return err == nil && len(entries) == 2 && entries[0].Outcome == portainer.ImageUpdateOutcomeFailed
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+// A deployment that succeeded but left the service on another digest is a failed
+// rollback: the stack shows the error and the pin goes.
+func TestStackImageRollbackThatMissesTheDigestFails(t *testing.T) {
+	t.Parallel()
+
+	s := setupRollback(t, portainer.DockerComposeStack, rollbackDigestB)
+	s.withAutomaticSchedule(t)
+	s.inspector.runningAfter[0].Digest = rollbackDigestC
+
+	rec := s.rollback(t, rollbackRequest(s.stack.ID, `{"services":["web"]}`))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	stack := s.waitForDeployment(t)
+	require.Equal(t, portainer.StackStatusError, stack.Status)
+	require.Contains(t, stack.DeploymentStatus[len(stack.DeploymentStatus)-1].Message, "did not bring web to the previous digest")
+	require.Empty(t, stack.ImagePins)
+	require.Equal(t, "automatic", s.scheduleMode(t))
+}
+
+// Services that reached their digest stay pinned when others did not; the
+// schedule stays monitor-only for them.
+func TestPartialStackImageRollbackKeepsThePinsOfServicesThatReachedTheirDigest(t *testing.T) {
+	t.Parallel()
+
+	s := setupRollback(t, portainer.DockerComposeStack, rollbackDigestB)
+	s.withAutomaticSchedule(t)
+	require.NoError(t, s.store.ImageUpdateHistory().Create(&portainer.ImageUpdateHistoryEntry{
+		WorkloadKey: updatehistory.StackWorkloadKey(s.stack.EndpointID, s.stack.Name, "db"), EnvironmentID: s.stack.EndpointID, StackID: s.stack.ID,
+		Workload: "db", Image: "nginx:1.27", PreviousDigest: rollbackDigestB, DeployedDigest: rollbackDigestC,
+		Trigger: portainer.ImageUpdateTriggerManual, Outcome: portainer.ImageUpdateOutcomeSuccess, StartedAt: 100,
+	}))
+	// db stays on C after the deployment
+	s.inspector.runningAfter[1].Digest = rollbackDigestC
+
+	rec := s.rollback(t, rollbackRequest(s.stack.ID, `{"services":["web","db"]}`))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	stack := s.waitForDeployment(t)
+	require.Equal(t, portainer.StackStatusError, stack.Status)
+	require.Equal(t, []string{"web"}, slices.Collect(maps.Keys(stack.ImagePins)))
+	require.Equal(t, "monitor-only", s.scheduleMode(t))
+
+	activity := s.finishedActivity(t)
+	require.Equal(t, []string{"web"}, activity.Services)
+	require.Equal(t, []string{"db"}, activity.Restored)
+	require.True(t, activity.SchedulePaused)
+}
+
+// Swarm still replacing tasks: the outcome is unknown, the pinned image was
+// deployed, so the pin stays and the stack is not in error.
+func TestSwarmStackImageRollbackStillConvergingKeepsThePin(t *testing.T) {
+	t.Parallel()
+
+	s := setupRollback(t, portainer.DockerSwarmStack, rollbackDigestB)
+	s.inspector.runningAfter[0].Converged = false
+	s.inspector.runningAfter[0].Digest = ""
+
+	rec := s.rollback(t, rollbackRequest(s.stack.ID, `{"services":["web"]}`))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	stack := s.waitForDeployment(t)
+	require.Equal(t, portainer.StackStatusActive, stack.Status)
+	require.Contains(t, stack.ImagePins, "web")
+
+	require.Eventually(t, func() bool {
+		entries, err := s.store.ImageUpdateHistory().ReadByStack(s.stack.ID)
+		return err == nil && len(entries) == 2 && entries[0].Outcome == portainer.ImageUpdateOutcomeUnknown
 	}, 5*time.Second, 10*time.Millisecond)
 }
 

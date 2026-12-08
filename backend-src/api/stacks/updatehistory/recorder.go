@@ -53,6 +53,8 @@ type Options struct {
 	// for example after a rollback. A workload that settles on another digest
 	// failed. The run then records only these workloads.
 	Expected map[string]string
+	// Settled, when set, receives the run's entries once their outcome is recorded
+	Settled func(entries []portainer.ImageUpdateHistoryEntry)
 }
 
 // Recorder writes image update history entries for stack deployments. One
@@ -325,6 +327,14 @@ func (run *Run) Finish(ctx context.Context, deployErr error) {
 	}
 
 	run.audit()
+
+	if run.opts.Settled != nil {
+		entries := make([]portainer.ImageUpdateHistoryEntry, 0, len(run.entries))
+		for _, entry := range run.entries {
+			entries = append(entries, *entry)
+		}
+		run.opts.Settled(entries)
+	}
 }
 
 // end gives up the run's workloads and its use of the stack's state.

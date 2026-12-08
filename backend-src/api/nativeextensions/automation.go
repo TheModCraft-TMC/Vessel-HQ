@@ -64,11 +64,27 @@ func (r *Record) DisableImageSchedules() {
 // changed anything.
 func (r *Record) PauseAutomaticImageSchedule(environmentID, stackID int) bool {
 	policy := r.ImageSchedule(environmentID, stackID)
-	if policy == nil || policy.Mode != "automatic" {
+	if policy == nil || !policy.Enabled || policy.Mode != "automatic" {
 		return false
 	}
 
 	policy.Mode = "monitor-only"
+	policy.Version++
+	r.SetImageSchedule(*policy)
+
+	return true
+}
+
+// ResumeAutomaticImageSchedule switches a schedule PauseAutomaticImageSchedule
+// paused back to automatic, unless it changed since: pausedVersion is the
+// version the pause set. It reports whether it changed anything.
+func (r *Record) ResumeAutomaticImageSchedule(environmentID, stackID, pausedVersion int) bool {
+	policy := r.ImageSchedule(environmentID, stackID)
+	if policy == nil || policy.Version != pausedVersion || policy.Mode != "monitor-only" {
+		return false
+	}
+
+	policy.Mode = "automatic"
 	policy.Version++
 	r.SetImageSchedule(*policy)
 
