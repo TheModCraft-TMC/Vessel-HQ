@@ -483,6 +483,16 @@ hash of persisted stack/workflow/source inputs, and recheck that review inside
 normal deployment transactions. Deployment responses contain only acceptance and
 scope; the normal stack response is never forwarded to extension code.
 
+Image reads report each workload's `policy`: `manual`, `monitor-only`,
+`excluded` or `pinned`. A `pinned` workload was rolled back on the stack page
+and stays on that digest until it is unpinned there; its status is `skipped`.
+`stacks.images.update` skips pinned workloads and deploys the others. When no
+unpinned workload has a newer digest, nothing is deployed and the call answers
+`200` with `{"outcome": "nothing-to-update", "reason": "pinned", "environmentId",
+"stackId"}` instead of `{"accepted": true, …}`, so it does not count as a failed
+call. Every refusal (another deployment running, a changed approval, an
+excluded or monitor-only workload, stale input) stays a `409`.
+
 Image policy configuration includes `{version, enabled, mode, intervalMinutes}`
 in `automation`, with optimistic configuration versions. Enabling background
 checks also requires `stacks.images.auto-update`; automatic mode requires

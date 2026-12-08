@@ -6,7 +6,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useIsPureAdmin } from '@/core/session/useUser';
 import { statusIcon } from '@/core/docker/components/ImageStatus/helpers';
-import type { StackDeliverySnapshot } from '@/core/native-extensions/sdk';
+import type {
+  StackDeliverySnapshot,
+  StackImageUpdateResult,
+} from '@/core/native-extensions/sdk';
 import { StackStatus, StackType, useStacks } from '@/domains/stacks';
 import { Button } from '@/ui/components/buttons';
 import { Icon } from '@/ui/components/icons/Icon';
@@ -162,7 +165,7 @@ function SelectedStack({
   );
   const update = useMutation(
     (version: string) =>
-      invokeStackExtension(
+      invokeStackExtension<StackImageUpdateResult>(
         extension.id,
         'stacks.images.update',
         { ...context, version },
@@ -287,7 +290,9 @@ function SelectedStack({
         )}
         {update.isSuccess && (
           <p role="status">
-            Redeployment accepted. Reload indicators to check the result.
+            {'outcome' in update.data
+              ? 'No update is available for the services that are not pinned. Nothing was redeployed.'
+              : 'Redeployment accepted. Reload indicators to check the result.'}
           </p>
         )}
         {update.isError && (

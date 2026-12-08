@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// imageUpdateNothingToUpdate is the stacks.images.update outcome when only pinned
+// services have a newer digest: nothing is deployed.
+const imageUpdateNothingToUpdate = "nothing-to-update"
+
 // These host operations are deliberately separate from the read-only SDK gRPC
 // service. They cannot be delegated to unattended extension identities.
 func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invokePayload) *httperror.HandlerError {
@@ -105,7 +109,9 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 			return httperror.Conflict("Images changed; no current update available", nil)
 		}
 		if pinned && !freshOutdated {
-			return httperror.Conflict("No update available for the services that are not pinned", nil)
+			// Not a refusal: there is nothing to deploy. A 200 keeps it apart from
+			// lock, approval and policy conflicts and out of the runtime error budget.
+			return response.JSON(w, map[string]any{"outcome": imageUpdateNothingToUpdate, "reason": "pinned", "stackId": p.StackID, "environmentId": p.EnvironmentID})
 		}
 	}
 
