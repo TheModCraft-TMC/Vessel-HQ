@@ -739,6 +739,12 @@ import type {
   StackGitRedeployData,
   StackGitRedeployErrors,
   StackGitRedeployResponses,
+  StackImagePinsClearData,
+  StackImagePinsClearErrors,
+  StackImagePinsClearResponses,
+  StackImageRollbackData,
+  StackImageRollbackErrors,
+  StackImageRollbackResponses,
   StackImageUpdateHistoryData,
   StackImageUpdateHistoryErrors,
   StackImageUpdateHistoryResponses,
@@ -1472,6 +1478,12 @@ import {
   zStackGitRedeployPath,
   zStackGitRedeployQuery,
   zStackGitRedeployResponse,
+  zStackImagePinsClearPath,
+  zStackImagePinsClearQuery,
+  zStackImagePinsClearResponse,
+  zStackImageRollbackBody,
+  zStackImageRollbackPath,
+  zStackImageRollbackResponse,
   zStackImageUpdateHistoryPath,
   zStackImageUpdateHistoryQuery,
   zStackImageUpdateHistoryResponse,
@@ -10444,6 +10456,92 @@ export const stackGitRedeploy = <ThrowOnError extends boolean = true>(
       { name: 'Authorization', type: 'apiKey' },
     ],
     url: '/stacks/{id}/git/redeploy',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Clear the image digest pins of a stack
+ *
+ * Clear the digest pin of one service, or of every service, so that later deployments and
+ * image updates use the image of the stack file again. Nothing is redeployed. An extension
+ * image schedule a rollback switched to monitor-only stays so until it is changed.
+ * **Access policy**: restricted, same as updating the stack
+ */
+export const stackImagePinsClear = <ThrowOnError extends boolean = true>(
+  options: Options<StackImagePinsClearData, ThrowOnError>
+): RequestResult<
+  StackImagePinsClearResponses,
+  StackImagePinsClearErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).delete<
+    StackImagePinsClearResponses,
+    StackImagePinsClearErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackImagePinsClearPath,
+          query: zStackImagePinsClearQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackImagePinsClearResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/image_pins',
+    ...options,
+  });
+
+/**
+ * Roll services of a stack back to their previous image digest
+ *
+ * Roll back Compose or Swarm services to the digest they ran before their last recorded image
+ * update, and pin them to it: every later deployment, Git sync, webhook or image update keeps
+ * them on that digest until the pin is cleared. An automatic extension image schedule of the
+ * stack is switched to monitor-only. The stored stack files are deployed as they are, without a
+ * Git fetch; only the pinned images are pulled. A service is refused when it no longer runs the
+ * digest its last update deployed, or when no previous digest is recorded.
+ * The deployment is asynchronous: its outcome is written to the update history.
+ * **Access policy**: restricted, same as updating the stack
+ */
+export const stackImageRollback = <ThrowOnError extends boolean = true>(
+  options: Options<StackImageRollbackData, ThrowOnError>
+): RequestResult<
+  StackImageRollbackResponses,
+  StackImageRollbackErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    StackImageRollbackResponses,
+    StackImageRollbackErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackImageRollbackBody,
+          path: zStackImageRollbackPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackImageRollbackResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/image_rollback',
     ...options,
     headers: {
       'Content-Type': 'application/json',

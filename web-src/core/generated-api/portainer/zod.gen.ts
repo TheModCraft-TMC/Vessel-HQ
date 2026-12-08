@@ -1212,7 +1212,15 @@ export const zPortainerImageUpdateHistoryEntry = z.object({
   stackName: z.string().optional(),
   startedAt: z.int().optional(),
   trigger: z
-    .enum(['manual', 'schedule', 'gitops', 'webhook', 'extension', 'observed'])
+    .enum([
+      'manual',
+      'schedule',
+      'gitops',
+      'webhook',
+      'extension',
+      'rollback',
+      'observed',
+    ])
     .optional(),
   workload: z.string().optional(),
   workloadKey: z.string().optional(),
@@ -1235,6 +1243,7 @@ export const zPortainerImageUpdateTrigger = z.enum([
   'gitops',
   'webhook',
   'extension',
+  'rollback',
   'observed',
 ]);
 
@@ -1535,6 +1544,13 @@ export const zPortainerEdgeStack = z.object({
   Status: z.record(z.string(), zPortainerEdgeStackStatus).optional(),
   UseManifestNamespaces: z.boolean().optional(),
   Version: z.int().optional(),
+});
+
+export const zPortainerStackImagePin = z.object({
+  digest: z.string().optional(),
+  image: z.string().optional(),
+  pinnedAt: z.int().optional(),
+  pinnedBy: z.string().optional(),
 });
 
 export const zPortainerStackOption = z.object({
@@ -1945,6 +1961,7 @@ export const zPortainerStack = z.object({
   GitCheckoutCommit: z.string().optional(),
   GitConfig: zGittypesRepoConfig.optional(),
   Id: z.int().optional(),
+  ImagePins: z.record(z.string(), zPortainerStackImagePin).optional(),
   Name: z.string().optional(),
   Namespace: z.string().optional(),
   Option: zPortainerStackOption.optional(),
@@ -2551,6 +2568,14 @@ export const zStacksStackGitUpdatePayload = z.object({
   TLSSkipVerify: z.boolean().optional(),
 });
 
+export const zStacksStackImagePinsResponse = z.object({
+  imagePins: z.record(z.string(), zPortainerStackImagePin).optional(),
+});
+
+export const zStacksStackImageRollbackPayload = z.object({
+  services: z.array(z.string()).optional(),
+});
+
 export const zStacksStackMigratePayload = z.object({
   EndpointID: z.int(),
   Name: z.string().optional(),
@@ -2574,6 +2599,7 @@ export const zStacksStackResponse = z.object({
   GitConfig: zGittypesRepoConfig.optional(),
   GitSourceId: z.int().optional(),
   Id: z.int().optional(),
+  ImagePins: z.record(z.string(), zPortainerStackImagePin).optional(),
   Name: z.string().optional(),
   Namespace: z.string().optional(),
   Option: zPortainerStackOption.optional(),
@@ -2737,6 +2763,22 @@ export const zReleaseRelease = z.object({
   stackID: z.int().optional(),
   values: zReleaseValues.optional(),
   version: z.int().optional(),
+});
+
+export const zUpdatehistoryRollbackTarget = z.object({
+  fromDigest: z.string().optional(),
+  image: z.string().optional(),
+  pinnedImage: z.string().optional(),
+  service: z.string().optional(),
+  toDigest: z.string().optional(),
+  workload: z.string().optional(),
+  workloadKey: z.string().optional(),
+});
+
+export const zStacksStackImageRollbackResponse = z.object({
+  imagePins: z.record(z.string(), zPortainerStackImagePin).optional(),
+  schedulePaused: z.boolean().optional(),
+  targets: z.array(zUpdatehistoryRollbackTarget).optional(),
 });
 
 export const zUseractivityListResponse = z.object({
@@ -7770,6 +7812,33 @@ export const zStackGitRedeployQuery = z.object({
  * Success
  */
 export const zStackGitRedeployResponse = zPortainerStack;
+
+export const zStackImagePinsClearPath = z.object({
+  id: z.int(),
+});
+
+export const zStackImagePinsClearQuery = z.object({
+  service: z.string().optional(),
+});
+
+/**
+ * Success
+ */
+export const zStackImagePinsClearResponse = zStacksStackImagePinsResponse;
+
+/**
+ * Services to roll back
+ */
+export const zStackImageRollbackBody = zStacksStackImageRollbackPayload;
+
+export const zStackImageRollbackPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Rollback accepted
+ */
+export const zStackImageRollbackResponse = zStacksStackImageRollbackResponse;
 
 export const zStackImageUpdateHistoryPath = z.object({
   id: z.int(),
