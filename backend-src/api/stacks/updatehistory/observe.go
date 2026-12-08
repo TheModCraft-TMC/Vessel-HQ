@@ -80,6 +80,7 @@ func (r *Recorder) Observe(stack *portainer.Stack, workloads []Workload, checked
 			Workload:       w.Name,
 			WorkloadKind:   w.Kind,
 			Image:          w.Image,
+			PreviousImage:  last.Image,
 			PreviousDigest: last.DeployedDigest,
 			DeployedDigest: w.Digest,
 			Trigger:        portainer.ImageUpdateTriggerObserved,

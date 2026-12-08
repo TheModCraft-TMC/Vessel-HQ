@@ -163,6 +163,9 @@ func (h *Handler) runImageSchedule(ctx context.Context, now time.Time, record do
 		outdated := false
 		blocked := len(snapshot.Images) == 0
 		for _, image := range snapshot.Images {
+			if image.Policy == delivery.PolicyPinned {
+				continue
+			}
 			if image.Status == "outdated" {
 				outdated = true
 			}

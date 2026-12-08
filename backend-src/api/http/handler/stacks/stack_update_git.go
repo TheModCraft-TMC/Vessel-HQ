@@ -69,6 +69,7 @@ func (payload *stackGitUpdatePayload) Validate(r *http.Request) error {
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
 // @failure 404 "Not found"
+// @failure 409 "Relative path volumes cannot be enabled while services are pinned to a digest"
 // @failure 500 "Server error"
 // @router /stacks/{id}/git [post]
 func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -269,6 +270,17 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 
 	var resp *stackResponse
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		// Pins set or cleared while the repository was checked stay as they are
+		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+			return err
+		}
+
+		// The relative path deployment runs on the environment and cannot apply pins
+		if stackutils.IsRelativePathStack(stack) && len(stack.ImagePins) > 0 {
+			msg := "Relative path volumes cannot be enabled while services are pinned to a digest; unpin them first"
+			return httperror.Conflict(msg, errors.New(msg))
+		}
+
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
 			return err
 		}
@@ -284,6 +296,11 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 
 		return err
 	}); err != nil {
+		var handlerErr *httperror.HandlerError
+		if errors.As(err, &handlerErr) {
+			return handlerErr
+		}
+
 		return httperror.InternalServerError("Unable to persist the stack changes inside the database", err)
 	}
 

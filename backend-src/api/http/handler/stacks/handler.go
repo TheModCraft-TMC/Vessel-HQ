@@ -78,6 +78,10 @@ func NewHandler(bouncer security.BouncerService, teardownService teardown.Servic
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImagesStatus))).Methods(http.MethodGet)
 	h.Handle("/stacks/{id}/image_update_history",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImageUpdateHistory))).Methods(http.MethodGet)
+	h.Handle("/stacks/{id}/image_rollback",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImageRollback))).Methods(http.MethodPost)
+	h.Handle("/stacks/{id}/image_pins",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImagePinsClear))).Methods(http.MethodDelete)
 	h.Handle("/stacks/{id}",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackDelete))).Methods(http.MethodDelete)
 	h.Handle("/stacks/{id}/associate",

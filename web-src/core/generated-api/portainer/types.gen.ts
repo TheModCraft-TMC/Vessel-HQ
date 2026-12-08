@@ -3025,6 +3025,10 @@ export type PortainerImageUpdateHistoryEntry = {
   outcome?: 'pending' | 'success' | 'failed' | 'observed' | 'unknown';
   previousDigest?: string;
   /**
+   * PreviousImage is the reference without digest the workload ran before the update, when known
+   */
+  previousImage?: string;
+  /**
    * RunID groups the entries written by one stack deployment
    */
   runId?: string;
@@ -3037,6 +3041,7 @@ export type PortainerImageUpdateHistoryEntry = {
     | 'gitops'
     | 'webhook'
     | 'extension'
+    | 'rollback'
     | 'observed';
   /**
    * Workload is the Compose or Swarm service name, or the container name
@@ -3097,6 +3102,10 @@ export const PortainerImageUpdateTrigger = {
    * ImageUpdateTriggerExtension
    */
   IMAGE_UPDATE_TRIGGER_EXTENSION: 'extension',
+  /**
+   * ImageUpdateTriggerRollback
+   */
+  IMAGE_UPDATE_TRIGGER_ROLLBACK: 'rollback',
   /**
    * ImageUpdateTriggerObserved
    */
@@ -3805,6 +3814,13 @@ export type PortainerStack = {
    */
   Id?: number;
   /**
+   * ImagePins keeps services on an image digest, by Compose service name. Every
+   * deployment of the stack runs these images until the pins are cleared.
+   */
+  ImagePins?: {
+    [key: string]: PortainerStackImagePin;
+  };
+  /**
    * Stack name
    */
   Name?: string;
@@ -3903,6 +3919,25 @@ export type PortainerStackDeploymentStatus = {
   Message?: string;
   Status?: PortainerStackStatus;
   Time?: number;
+};
+
+export type PortainerStackImagePin = {
+  /**
+   * Digest is the pinned repository digest
+   */
+  digest?: string;
+  /**
+   * Image is the reference deployed instead of the stack file's, digest included
+   */
+  image?: string;
+  /**
+   * PinnedAt is when the pin was set, in Unix seconds
+   */
+  pinnedAt?: number;
+  /**
+   * PinnedBy is the user who set the pin
+   */
+  pinnedBy?: string;
 };
 
 export type PortainerStackOption = {
@@ -5350,6 +5385,21 @@ export type StacksCreateKubernetesStackResponse = {
   Output?: string;
 };
 
+export type StacksExpectedRollback = {
+  /**
+   * FromDigest is the digest the service runs now; not checked when empty
+   */
+  fromDigest?: string;
+  /**
+   * Service is the stack file service name
+   */
+  service?: string;
+  /**
+   * ToDigest is the digest the service returns to
+   */
+  toDigest?: string;
+};
+
 export type StacksKubernetesGitDeploymentPayload = {
   AdditionalFiles?: Array<string>;
   AutoUpdate?: PortainerAutoUpdateSettings;
@@ -5495,6 +5545,45 @@ export type StacksStackGitUpdatePayload = {
   TLSSkipVerify?: boolean;
 };
 
+export type StacksStackImagePinsResponse = {
+  /**
+   * ImagePins are the stack's remaining digest pins, by stack file service name
+   */
+  imagePins?: {
+    [key: string]: PortainerStackImagePin;
+  };
+};
+
+export type StacksStackImageRollbackPayload = {
+  /**
+   * Expected is the rollback the user confirmed. When set, the rollback is refused
+   * unless it moves exactly these services between these digests.
+   */
+  expected?: Array<StacksExpectedRollback>;
+  /**
+   * Services to roll back, by stack file or Swarm service name. When empty, every
+   * service with a recorded previous digest is rolled back.
+   */
+  services?: Array<string>;
+};
+
+export type StacksStackImageRollbackResponse = {
+  /**
+   * ImagePins are the stack's digest pins, by stack file service name
+   */
+  imagePins?: {
+    [key: string]: PortainerStackImagePin;
+  };
+  /**
+   * SchedulePaused tells that an automatic extension image schedule of the stack was switched to monitor-only
+   */
+  schedulePaused?: boolean;
+  /**
+   * Targets are the services being rolled back and the digests they return to
+   */
+  targets?: Array<UpdatehistoryRollbackTarget>;
+};
+
 export type StacksStackMigratePayload = {
   /**
    * Environment(Endpoint) identifier of the target environment(endpoint) where the stack will be relocated
@@ -5583,6 +5672,13 @@ export type StacksStackResponse = {
    * Stack Identifier
    */
   Id?: number;
+  /**
+   * ImagePins keeps services on an image digest, by Compose service name. Every
+   * deployment of the stack runs these images until the pins are cleared.
+   */
+  ImagePins?: {
+    [key: string]: PortainerStackImagePin;
+  };
   /**
    * Stack name
    */
@@ -5891,6 +5987,34 @@ export type UnstructuredUnstructured = {
   Object?: {
     [key: string]: unknown;
   };
+};
+
+export type UpdatehistoryRollbackTarget = {
+  /**
+   * FromDigest is the digest the service runs now
+   */
+  fromDigest?: string;
+  /**
+   * Image is the reference the service returns to, without digest
+   */
+  image?: string;
+  /**
+   * PinnedImage is the reference the service is pinned to
+   */
+  pinnedImage?: string;
+  /**
+   * Service is the service name in the stack files, which pins are keyed by
+   */
+  service?: string;
+  /**
+   * ToDigest is the digest the service ran before its last update
+   */
+  toDigest?: string;
+  /**
+   * Workload is the service name in the update history: Swarm prefixes it with the stack name
+   */
+  workload?: string;
+  workloadKey?: string;
 };
 
 export type UseractivityListResponse = {
@@ -16810,6 +16934,10 @@ export type EndpointForceUpdateServiceErrors = {
    */
   404: unknown;
   /**
+   * The service is pinned to a digest by a stack rollback and an image pull was asked
+   */
+  409: unknown;
+  /**
    * Server error
    */
   500: unknown;
@@ -24569,6 +24697,10 @@ export type StackUpdateGitErrors = {
    */
   404: unknown;
   /**
+   * Relative path volumes cannot be enabled while services are pinned to a digest
+   */
+  409: unknown;
+  /**
    * Server error
    */
   500: unknown;
@@ -24636,6 +24768,108 @@ export type StackGitRedeployResponses = {
 
 export type StackGitRedeployResponse =
   StackGitRedeployResponses[keyof StackGitRedeployResponses];
+
+export type StackImagePinsClearData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: {
+    /**
+     * Stack file service name to unpin; every service when omitted
+     */
+    service?: string;
+  };
+  url: '/stacks/{id}/image_pins';
+};
+
+export type StackImagePinsClearErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack or pin not found
+   */
+  404: unknown;
+  /**
+   * A deployment is in progress
+   */
+  409: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackImagePinsClearResponses = {
+  /**
+   * Success
+   */
+  200: StacksStackImagePinsResponse;
+};
+
+export type StackImagePinsClearResponse =
+  StackImagePinsClearResponses[keyof StackImagePinsClearResponses];
+
+export type StackImageRollbackData = {
+  /**
+   * Services to roll back
+   */
+  body: StacksStackImageRollbackPayload;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/stacks/{id}/image_rollback';
+};
+
+export type StackImageRollbackErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack not found
+   */
+  404: unknown;
+  /**
+   * The stack is not running, a deployment is in progress, a service cannot be rolled back, or the confirmed digests changed
+   */
+  409: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+  /**
+   * Image update history unavailable
+   */
+  503: unknown;
+};
+
+export type StackImageRollbackResponses = {
+  /**
+   * Rollback accepted
+   */
+  200: StacksStackImageRollbackResponse;
+};
+
+export type StackImageRollbackResponse =
+  StackImageRollbackResponses[keyof StackImageRollbackResponses];
 
 export type StackImageUpdateHistoryData = {
   body?: never;
@@ -26896,6 +27130,10 @@ export type PostWebhooksByIdErrors = {
    * Bad Request
    */
   400: unknown;
+  /**
+   * The service is pinned to a digest by a stack rollback
+   */
+  409: unknown;
   /**
    * Internal Server Error
    */

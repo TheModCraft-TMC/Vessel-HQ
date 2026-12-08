@@ -60,3 +60,36 @@ func (r *Record) DisableImageSchedules() {
 		r.ImageAutomations[i].Version++
 	}
 }
+
+// PauseAutomaticImageSchedule switches the stack's automatic image schedule to
+// monitor-only, for example after a rollback pinned a service. The new version
+// revokes automatic runs already bound to the old one. It reports whether it
+// changed anything.
+func (r *Record) PauseAutomaticImageSchedule(environmentID, stackID int) bool {
+	policy := r.ImageSchedule(environmentID, stackID)
+	if policy == nil || !policy.Enabled || policy.Mode != "automatic" {
+		return false
+	}
+
+	policy.Mode = "monitor-only"
+	policy.Version++
+	r.SetImageSchedule(*policy)
+
+	return true
+}
+
+// ResumeAutomaticImageSchedule switches a schedule PauseAutomaticImageSchedule
+// paused back to automatic, unless it changed since: pausedVersion is the
+// version the pause set. It reports whether it changed anything.
+func (r *Record) ResumeAutomaticImageSchedule(environmentID, stackID, pausedVersion int) bool {
+	policy := r.ImageSchedule(environmentID, stackID)
+	if policy == nil || policy.Version != pausedVersion || policy.Mode != "monitor-only" {
+		return false
+	}
+
+	policy.Mode = "automatic"
+	policy.Version++
+	r.SetImageSchedule(*policy)
+
+	return true
+}

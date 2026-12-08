@@ -173,6 +173,7 @@ export function StackEditorTab({
           isSaved={mutation.isSuccess}
           webhookId={webhookId}
           isReadOnly={!!stack.ReadOnly}
+          imagePins={stack.ImagePins}
         />
       </>
     </Formik>

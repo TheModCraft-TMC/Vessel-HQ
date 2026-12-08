@@ -883,7 +883,7 @@ func Test_redeployWhenChanged_BlockedComposeURLIsNotDeployed(t *testing.T) {
 	err = store.Source().Create(adminUserContext, src)
 	require.NoError(t, err)
 
-	wf := &portainer.Workflow{Artifacts: []portainer.Artifact{{StackID: 10, Files: []portainer.ArtifactFile{{SourceID: src.ID}}}}}
+	wf := &portainer.Workflow{Artifacts: []portainer.Artifact{{StackID: 19, Files: []portainer.ArtifactFile{{SourceID: src.ID}}}}}
 	err = store.Workflow().Create(wf)
 	require.NoError(t, err)
 
@@ -892,7 +892,7 @@ func Test_redeployWhenChanged_BlockedComposeURLIsNotDeployed(t *testing.T) {
 	require.NoError(t, err)
 
 	err = store.Stack().Create(&portainer.Stack{
-		ID:          10,
+		ID:          19,
 		EndpointID:  1,
 		ProjectPath: projectPath,
 		EntryPoint:  "docker-compose.yml",
@@ -904,11 +904,11 @@ func Test_redeployWhenChanged_BlockedComposeURLIsNotDeployed(t *testing.T) {
 
 	deployer := &recordingDeployer{}
 
-	err = RedeployWhenChanged(t.Context(), 10, deployer, store, testhelpers.NewGitService(nil, "newHash"), fileService)
+	err = RedeployWhenChanged(t.Context(), 19, deployer, store, testhelpers.NewGitService(nil, "newHash"), fileService)
 	require.NoError(t, err)
 	require.False(t, deployer.composeDeployed.Load(), "a blocked compose URL must not reach the deployer")
 
-	updated, err := store.Stack().Read(10)
+	updated, err := store.Stack().Read(19)
 	require.NoError(t, err)
 	require.Equal(t, portainer.StackStatusError, updated.Status)
 	require.NotEmpty(t, updated.DeploymentStatus)

@@ -147,6 +147,7 @@ func TestManualRepullRecordsPreviousAndDeployedDigests(t *testing.T) {
 	require.Equal(t, KindComposeService, entry.WorkloadKind)
 	require.Equal(t, "nginx:latest", entry.Image)
 	require.Equal(t, digestA, entry.PreviousDigest)
+	require.Equal(t, "nginx:latest", entry.PreviousImage)
 	require.Equal(t, digestB, entry.DeployedDigest)
 	require.Equal(t, portainer.ImageUpdateTriggerManual, entry.Trigger)
 	require.Equal(t, portainer.UserID(1), entry.ActorUserID)
@@ -842,4 +843,74 @@ func (d deadlineReader) Deploy(ctx context.Context) error {
 	*d.left = time.Until(deadline)
 
 	return nil
+}
+
+func TestRollbackVerifiesTheRunningDigest(t *testing.T) {
+	t.Parallel()
+
+	expected := map[string]string{
+		StackWorkloadKey(1, "web", "nginx"): digestA,
+		StackWorkloadKey(1, "web", "db"):    digestA,
+	}
+	rollback := Options{Trigger: portainer.ImageUpdateTriggerRollback, Actor: admin, Expected: expected}
+
+	inspector := &sequenceInspector{results: [][]Workload{
+		{composeWorkload("nginx", digestB), composeWorkload("db", digestB)},
+		{composeWorkload("nginx", digestA), composeWorkload("db", digestC)},
+	}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	require.NoError(t, recorder.Deployment(deployFunc(func() error { return nil }), testEndpoint, composeStack, rollback).Deploy(t.Context()))
+
+	byWorkload := map[string]portainer.ImageUpdateHistoryEntry{}
+	for _, entry := range history(t, store, composeStack.ID) {
+		byWorkload[entry.Workload] = entry
+	}
+	require.Equal(t, portainer.ImageUpdateTriggerRollback, byWorkload["nginx"].Trigger)
+	require.Equal(t, portainer.ImageUpdateOutcomeSuccess, byWorkload["nginx"].Outcome)
+	require.Equal(t, digestB, byWorkload["nginx"].PreviousDigest)
+	require.Equal(t, digestA, byWorkload["nginx"].DeployedDigest)
+	require.Equal(t, portainer.ImageUpdateOutcomeFailed, byWorkload["db"].Outcome)
+	require.Equal(t, unexpectedMessage, byWorkload["db"].Message)
+
+	logs := activity(t, store)
+	require.Len(t, logs, 1)
+	require.Equal(t, "image.update.failed", logs[0].Action)
+}
+
+func TestSwarmRollbackStillReplacingTasksEndsUnknown(t *testing.T) {
+	t.Parallel()
+
+	rollback := Options{Trigger: portainer.ImageUpdateTriggerRollback, Actor: admin, Expected: map[string]string{StackWorkloadKey(1, "edge", "api"): digestA}}
+	inspector := &sequenceInspector{results: [][]Workload{
+		{swarmService("api", digestB, true)},
+		{swarmService("api", digestA, false)},
+	}}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, swarmStack, rollback)
+	run.Finish(t.Context(), nil)
+
+	entries := history(t, store, swarmStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, portainer.ImageUpdateOutcomeUnknown, entries[0].Outcome)
+	require.Equal(t, replacingMessage, entries[0].Message)
+}
+
+func TestRollbackWhoseWorkloadsCannotBeReadEndsUnknown(t *testing.T) {
+	t.Parallel()
+
+	rollback := Options{Trigger: portainer.ImageUpdateTriggerRollback, Actor: admin, Expected: map[string]string{StackWorkloadKey(1, "web", "nginx"): digestA}}
+	inspector := &sequenceInspector{
+		results: [][]Workload{{composeWorkload("nginx", digestB)}, nil},
+		errs:    []error{nil, errors.New("engine unavailable")},
+	}
+	recorder, store := newTestRecorder(t, inspector)
+
+	run := recorder.Begin(t.Context(), testEndpoint, composeStack, rollback)
+	run.Finish(t.Context(), nil)
+
+	entries := history(t, store, composeStack.ID)
+	require.Len(t, entries, 1)
+	require.Equal(t, portainer.ImageUpdateOutcomeUnknown, entries[0].Outcome)
 }

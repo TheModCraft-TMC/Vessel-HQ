@@ -1178,7 +1178,7 @@ func Test_deployServices_forceRecreate(t *testing.T) {
 			}
 
 			namespace := convert.NewNamespace("mystack")
-			err := deployServices(context.Background(), mock, nil, services, namespace, false, tt.forceRecreate)
+			err := deployServices(context.Background(), mock, nil, services, namespace, false, tt.forceRecreate, nil)
 			require.NoError(t, err)
 			require.Equal(t, tt.expectedForceUpdate, capturedForceUpdate)
 		})

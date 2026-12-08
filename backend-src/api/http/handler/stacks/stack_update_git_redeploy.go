@@ -196,6 +196,15 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		TLSSkipVerify: gitConfig.TLSSkipVerify,
 	}
 
+	// Another deployment, such as a rollback, may have started meanwhile: its files
+	// must not change under it
+	if busy, httpErr := handler.stackDeploying(stack.ID); httpErr != nil {
+		return httpErr
+	} else if busy {
+		return errRedeployInProgress()
+	}
+
+	previousCheckout := stack.GitCheckoutCommit
 	// Record the commit of this checkout: validation reads it and the remote unpacker deploys it
 	newHash, clean, err := git.CloneWithBackupAndCommit(r.Context(), handler.GitService, handler.FileService, cloneOptions)
 	if err != nil {
@@ -210,12 +219,43 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 
 	defer clean()
 
+	// abandonCheckout puts the previous checkout back when another deployment
+	// started while the repository was cloned
+	abandonCheckout := func() {
+		if err := git.RestoreBackup(stack.ProjectPath); err != nil {
+			log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to restore the previous checkout")
+			return
+		}
+
+		if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			return stackutils.RecordGitCheckoutCommit(tx, stack.ID, previousCheckout)
+		}); err != nil {
+			log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to record the restored checkout")
+		}
+	}
+
 	// ProjectPath now holds newHash: record it before anything else can fail
 	stack.GitCheckoutCommit = newHash
+	busy := false
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		live, err := tx.Stack().Read(stack.ID)
+		if err != nil {
+			return err
+		}
+		if busy = live.Status == portainer.StackStatusDeploying; busy {
+			return nil
+		}
+
 		return stackutils.RecordGitCheckoutCommit(tx, stack.ID, newHash)
 	}); err != nil {
 		return httperror.InternalServerError("Unable to persist the cloned commit", err)
+	}
+	if busy {
+		if err := git.RestoreBackup(stack.ProjectPath); err != nil {
+			log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to restore the previous checkout")
+		}
+
+		return errRedeployInProgress()
 	}
 
 	oldConfigHash := gitConfig.ConfigHash
@@ -290,6 +330,13 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		if reviewErr := checkExtensionReview(tx, r, live); reviewErr != nil {
 			return reviewErr
 		}
+		// Another deployment, such as a rollback, started while the repository was cloned
+		if live.Status == portainer.StackStatusDeploying {
+			busy = true
+			return errRedeployInProgress()
+		}
+		// Pins set or cleared while the repository was cloned stay as they are
+		stack.ImagePins = live.ImagePins
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
 			return err
 		}
@@ -304,6 +351,15 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 
 		return fillStackGitConfig(tx, userContext, stack)
 	}); err != nil {
+		if busy {
+			abandonCheckout()
+		}
+
+		var handlerErr *httperror.HandlerError
+		if errors.As(err, &handlerErr) {
+			return handlerErr
+		}
+
 		return httperror.InternalServerError("Unable to persist the stack changes inside the database", errors.Wrap(err, "failed to update the stack"))
 	}
 
@@ -428,4 +484,26 @@ func resolveGitAuthFromRedeployPayload(gitConfig *gittypes.RepoConfig, payload s
 		auth.Password = payload.RepositoryPassword
 	}
 	return auth
+}
+
+func errRedeployInProgress() *httperror.HandlerError {
+	return httperror.Conflict("Unable to redeploy the stack", errors.New("Stack deployment is already in progress"))
+}
+
+// stackDeploying tells whether a deployment of the stack is in progress.
+func (handler *Handler) stackDeploying(stackID portainer.StackID) (bool, *httperror.HandlerError) {
+	var deploying bool
+	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		deploying = stack.Status == portainer.StackStatusDeploying
+
+		return nil
+	}); err != nil {
+		return false, httperror.InternalServerError("Unable to read the stack", err)
+	}
+
+	return deploying, nil
 }
