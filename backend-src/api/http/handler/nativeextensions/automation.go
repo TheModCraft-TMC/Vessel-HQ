@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -83,7 +84,7 @@ func (h *Handler) configureImageAutomation(w http.ResponseWriter, r *http.Reques
 		}
 		notification := current.ImageNotification(p.EnvironmentID, p.StackID)
 		if target != nil {
-			notification.WebhookURL = *target
+			notification.SetTarget(*target)
 			current.SetImageNotification(notification)
 		}
 		config.NotifyConfigured = notification.WebhookURL != ""
@@ -100,7 +101,7 @@ func (h *Handler) configureImageAutomation(w http.ResponseWriter, r *http.Reques
 // The server context owns shutdown. No extension binaries or credentials are used.
 func (h *Handler) StartImageAutomation(ctx context.Context) {
 	if h.notifier == nil {
-		h.notifier = imagenotify.New(h.recordImageNotification)
+		h.notifier = imagenotify.New(h.resolveImageNotification, h.recordImageNotification)
 		h.notifier.Start(ctx)
 	}
 	go func() {
@@ -193,11 +194,16 @@ func (h *Handler) runImageSchedule(ctx context.Context, now time.Time, record do
 		}
 	}
 	cancel()
+	// Events are built before the transaction; sends are queued only after it
+	// commits, never inside it. Failed deliveries are retried whatever the
+	// check found, so they are claimed even when it failed.
+	var candidates []domain.NotifyCandidate
+	if checked {
+		candidates = h.notifyCandidates(record, policy, snapshot, now)
+	}
 	var claims []domain.NotifyClaim
-	var target string
-	candidates, seen := notifyCandidates(snapshot.Images)
-	_ = h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		claims, target = nil, ""
+	commitErr := h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		claims = nil
 		current, err := tx.NativeExtension().Read(record.ID)
 		if err != nil {
 			return err
@@ -209,56 +215,56 @@ func (h *Handler) runImageSchedule(ctx context.Context, now time.Time, record do
 		saved.LastCheck = now.Unix()
 		saved.LastOutcome = outcome
 		current.SetImageSchedule(*saved)
-		if notification := current.ImageNotification(policy.EnvironmentID, policy.StackID); checked && h.notifier != nil && notification.WebhookURL != "" {
-			claims = notification.Claim(candidates, seen, now)
-			target = notification.WebhookURL
+		if notification := current.ImageNotification(policy.EnvironmentID, policy.StackID); h.notifier != nil && notification.WebhookURL != "" {
+			// Claim no more than the queue takes: unclaimed deliveries wait for the next run.
+			claims = notification.Claim(candidates, h.notifier.Free(), now)
 			current.SetImageNotification(notification)
 		}
 		return tx.NativeExtension().Update(current.ID, current)
 	})
-	// Sends are queued only after the claims are committed, never inside the transaction.
-	if len(claims) > 0 {
-		h.queueImageNotifications(record, policy, user.Username, snapshot, imagenotify.NewTarget(target), claims, now)
+	if commitErr != nil {
+		return
+	}
+	for _, claim := range claims {
+		job := imagenotify.Job{RegistrationID: record.ID, EnvironmentID: policy.EnvironmentID, StackID: policy.StackID, Repository: claim.Repository, Digest: claim.Digest, Attempt: claim.Attempt, EventID: imagenotify.EventID(record.ID, policy.EnvironmentID, policy.StackID, claim.Repository, claim.Digest), Body: claim.Event}
+		if !h.notifier.Enqueue(job) {
+			h.releaseImageNotification(job)
+		}
 	}
 }
 
-// notifyCandidates returns, per image reference, the newer registry digest that
-// checked workloads do not run, and every image reference that was seen.
-func notifyCandidates(workloads []delivery.Image) ([]domain.NotifyCandidate, map[string]bool) {
-	var candidates []domain.NotifyCandidate
-	seen := map[string]bool{}
-	for _, workload := range workloads {
-		image := notifyImage(workload.Reference)
-		if image == "" {
-			continue
-		}
-		seen[image] = true
+// notifyCandidates groups checked workloads by repository and the newer
+// registry digest they do not run, with the event to send for each group.
+func (h *Handler) notifyCandidates(record domain.Record, policy domain.ImageAutomation, snapshot delivery.Snapshot, now time.Time) []domain.NotifyCandidate {
+	events := map[string]*imagenotify.Event{}
+	var order []string
+	for _, workload := range snapshot.Images {
 		if workload.Status != "outdated" || workload.Policy == "excluded" || workload.RegistryDigest == "" || workload.RegistryDigest == workload.RunningDigest {
 			continue
 		}
-		known := false
-		for _, candidate := range candidates {
-			known = known || candidate.Image == image
+		image, repository := notifyImage(workload.Reference)
+		if repository == "" {
+			continue
 		}
-		if !known {
-			candidates = append(candidates, domain.NotifyCandidate{Image: image, Digest: workload.RegistryDigest})
+		key := repository + "@" + workload.RegistryDigest
+		event, ok := events[key]
+		if !ok {
+			event = &imagenotify.Event{Event: imagenotify.EventImageUpdateAvailable, ID: imagenotify.EventID(record.ID, policy.EnvironmentID, policy.StackID, repository, workload.RegistryDigest), EnvironmentID: policy.EnvironmentID, StackID: policy.StackID, Stack: snapshot.Name, Repository: repository, Images: []string{}, NewDigest: workload.RegistryDigest, Workloads: []imagenotify.Workload{}, Mode: policy.Mode, DetectedAt: now.UTC()}
+			events[key] = event
+			order = append(order, key)
+		}
+		if !slices.Contains(event.Images, image) {
+			event.Images = append(event.Images, image)
+		}
+		event.WorkloadCount++
+		if len(event.Workloads) < imagenotify.MaxEventWorkloads {
+			event.Workloads = append(event.Workloads, imagenotify.Workload{WorkloadKey: workload.WorkloadKey, Name: workload.Name, Image: image, RunningDigest: workload.RunningDigest})
 		}
 	}
-	return candidates, seen
-}
-
-func notifyImage(ref string) string {
-	parsed, err := images.ParseImage(images.ParseImageOptions{Name: ref})
-	if err != nil {
-		return ""
+	if len(order) == 0 {
+		return nil
 	}
-	if err := parsed.TrimDigest(); err != nil {
-		return ""
-	}
-	return parsed.FullName()
-}
 
-func (h *Handler) queueImageNotifications(record domain.Record, policy domain.ImageAutomation, username string, snapshot delivery.Snapshot, target imagenotify.Target, claims []domain.NotifyClaim, now time.Time) {
 	environmentName := ""
 	_ = h.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
 		endpoint, err := tx.Endpoint().Endpoint(portainer.EndpointID(policy.EnvironmentID))
@@ -267,33 +273,99 @@ func (h *Handler) queueImageNotifications(record domain.Record, policy domain.Im
 		}
 		return err
 	})
-	for _, claim := range claims {
-		event := imagenotify.Event{Event: imagenotify.EventImageUpdateAvailable, ID: imagenotify.EventID(record.ID, policy.EnvironmentID, policy.StackID, claim.Image, claim.Digest), EnvironmentID: policy.EnvironmentID, EnvironmentName: environmentName, StackID: policy.StackID, Stack: snapshot.Name, Image: claim.Image, NewDigest: claim.Digest, Workloads: []imagenotify.Workload{}, Mode: policy.Mode, DetectedAt: now.UTC()}
-		if parsed, err := images.ParseImage(images.ParseImageOptions{Name: claim.Image}); err == nil {
-			event.Repository = parsed.Name()
+
+	candidates := make([]domain.NotifyCandidate, 0, len(order))
+	for _, key := range order {
+		event := events[key]
+		event.EnvironmentName = environmentName
+		event.Image = event.Images[0]
+		event.WorkloadKey = event.Workloads[0].WorkloadKey
+		event.Service = event.Workloads[0].Name
+		event.RunningDigest = event.Workloads[0].RunningDigest
+		body, err := json.Marshal(event)
+		if err != nil {
+			continue
 		}
-		for _, workload := range snapshot.Images {
-			if notifyImage(workload.Reference) == claim.Image && workload.RegistryDigest == claim.Digest && workload.RunningDigest != claim.Digest {
-				event.Workloads = append(event.Workloads, imagenotify.Workload{WorkloadKey: workload.WorkloadKey, Name: workload.Name, RunningDigest: workload.RunningDigest})
-			}
-		}
-		if len(event.Workloads) > 0 {
-			event.WorkloadKey = event.Workloads[0].WorkloadKey
-			event.Service = event.Workloads[0].Name
-			event.RunningDigest = event.Workloads[0].RunningDigest
-		}
-		job := imagenotify.Job{Target: target, Event: event, Attempt: claim.Attempt, RegistrationID: record.ID, Username: username}
-		if !h.notifier.Enqueue(job) {
-			h.recordImageNotification(imagenotify.Result{Job: job, Reason: imagenotify.ReasonQueueFull})
-		}
+		candidates = append(candidates, domain.NotifyCandidate{Repository: event.Repository, Digest: event.NewDigest, Event: body})
 	}
+	return candidates
+}
+
+// notifyImage returns the normalized reference (repository:tag) and repository of ref.
+func notifyImage(ref string) (string, string) {
+	parsed, err := images.ParseImage(images.ParseImageOptions{Name: ref})
+	if err != nil {
+		return "", ""
+	}
+	if err := parsed.TrimDigest(); err != nil {
+		return "", ""
+	}
+	return parsed.FullName(), parsed.Name()
+}
+
+func jobClaim(job imagenotify.Job) domain.NotifyClaim {
+	return domain.NotifyClaim{Repository: job.Repository, Digest: job.Digest, Attempt: job.Attempt}
+}
+
+// resolveImageNotification runs in the worker right before a send. It returns
+// the current target only while the schedule is enabled, the approval, grants
+// and owner still allow it and the claim is still outstanding.
+func (h *Handler) resolveImageNotification(ctx context.Context, job imagenotify.Job) (imagenotify.Target, bool) {
+	var target string
+	var owner int
+	err := h.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		record, err := tx.NativeExtension().Read(job.RegistrationID)
+		if err != nil {
+			return err
+		}
+		policy := record.ImageSchedule(job.EnvironmentID, job.StackID)
+		if policy == nil || !policy.Enabled || !policy.Valid() || domain.Authorize(*record, "ui.native", 0) != nil || domain.AuthorizeStackCapability(*record, "stacks.images.read", job.EnvironmentID, job.StackID) != nil || domain.AuthorizeStackCapability(*record, "stacks.images.auto-update", job.EnvironmentID, job.StackID) != nil {
+			return domain.ErrDenied
+		}
+		user, err := tx.User().Read(portainer.UserID(policy.ConfiguredBy))
+		if err != nil || user.Role != portainer.AdministratorRole {
+			return domain.ErrDenied
+		}
+		notification := record.ImageNotification(job.EnvironmentID, job.StackID)
+		if notification.WebhookURL == "" || !notification.Pending(jobClaim(job)) {
+			return domain.ErrDenied
+		}
+		target, owner = notification.WebhookURL, policy.ConfiguredBy
+		return nil
+	})
+	if err != nil || h.AuthorizeUser == nil || h.AuthorizeUser(ctx, owner, job.EnvironmentID, job.StackID) != nil {
+		return imagenotify.Target{}, false
+	}
+	return imagenotify.NewTarget(target), true
+}
+
+// releaseImageNotification returns a claim that was not attempted, without
+// using up an attempt or adding an Activity log entry.
+func (h *Handler) releaseImageNotification(job imagenotify.Job) {
+	err := h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		current, err := tx.NativeExtension().Read(job.RegistrationID)
+		if err != nil {
+			return err
+		}
+		notification := current.ImageNotification(job.EnvironmentID, job.StackID)
+		if !notification.Release(jobClaim(job)) {
+			return nil
+		}
+		current.SetImageNotification(notification)
+		return tx.NativeExtension().Update(current.ID, current)
+	})
+	log.Debug().Int("environment_id", job.EnvironmentID).Int("stack_id", job.StackID).Str("repository", job.Repository).Int("attempt", job.Attempt).AnErr("record_error", err).Msg("image update notification not sent")
 }
 
 // recordImageNotification settles a delivery attempt and audits it. Neither
 // the activity entry nor the log line contains the target URL.
 func (h *Handler) recordImageNotification(result imagenotify.Result) {
 	job := result.Job
-	claim := domain.NotifyClaim{Image: job.Event.Image, Digest: job.Event.NewDigest, Attempt: job.Attempt}
+	if result.Reason == imagenotify.ReasonCancelled {
+		h.releaseImageNotification(job)
+		return
+	}
+	claim := jobClaim(job)
 	now := time.Now()
 	state := ""
 	err := h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -301,31 +373,33 @@ func (h *Handler) recordImageNotification(result imagenotify.Result) {
 		if err != nil {
 			return err
 		}
-		notification := current.ImageNotification(job.Event.EnvironmentID, job.Event.StackID)
+		notification := current.ImageNotification(job.EnvironmentID, job.StackID)
 		if notification.Settle(claim, result.Sent, now) {
 			current.SetImageNotification(notification)
 			if err := tx.NativeExtension().Update(current.ID, current); err != nil {
 				return err
 			}
 		}
-		for _, image := range notification.Images {
-			if image.Image == claim.Image && image.Digest == claim.Digest {
-				state = image.State
+		state = notification.DeliveryState(claim.Repository, claim.Digest)
+		username := ""
+		if policy := current.ImageSchedule(job.EnvironmentID, job.StackID); policy != nil {
+			if user, err := tx.User().Read(portainer.UserID(policy.ConfiguredBy)); err == nil {
+				username = user.Username
 			}
 		}
 		action := "extension.images.notification.failed"
 		if result.Sent {
 			action = "extension.images.notification.sent"
 		}
-		payload, err := json.Marshal(map[string]any{"extensionId": current.Manifest.ID, "revision": current.Revision, "environmentId": job.Event.EnvironmentID, "stackId": job.Event.StackID, "image": claim.Image, "newDigest": claim.Digest, "eventId": job.Event.ID, "attempt": claim.Attempt, "maxAttempts": domain.NotifyMaxAttempts, "reason": result.Reason, "statusCode": result.StatusCode, "state": state})
+		payload, err := json.Marshal(map[string]any{"extensionId": current.Manifest.ID, "revision": current.Revision, "environmentId": job.EnvironmentID, "stackId": job.StackID, "repository": claim.Repository, "newDigest": claim.Digest, "eventId": job.EventID, "attempt": claim.Attempt, "maxAttempts": domain.NotifyMaxAttempts, "reason": result.Reason, "statusCode": result.StatusCode, "state": state})
 		if err != nil {
 			return err
 		}
-		return tx.ActivityLog().Create(&portainer.ActivityLog{Timestamp: now.Unix(), Username: job.Username, Action: action, Context: "native-extensions", Payload: base64.StdEncoding.EncodeToString(payload)})
+		return tx.ActivityLog().Create(&portainer.ActivityLog{Timestamp: now.Unix(), Username: username, Action: action, Context: "native-extensions", Payload: base64.StdEncoding.EncodeToString(payload)})
 	})
 	level := zerolog.DebugLevel
 	if !result.Sent {
 		level = zerolog.WarnLevel
 	}
-	log.WithLevel(level).Str("target_host", job.Target.Host()).Int("environment_id", job.Event.EnvironmentID).Int("stack_id", job.Event.StackID).Str("image", claim.Image).Int("attempt", claim.Attempt).Str("reason", result.Reason).Int("status_code", result.StatusCode).Str("state", state).AnErr("record_error", err).Msg("image update notification")
+	log.WithLevel(level).Str("target_host", result.TargetHost).Int("environment_id", job.EnvironmentID).Int("stack_id", job.StackID).Str("repository", claim.Repository).Int("attempt", claim.Attempt).Str("reason", result.Reason).Int("status_code", result.StatusCode).Str("state", state).AnErr("record_error", err).Msg("image update notification")
 }

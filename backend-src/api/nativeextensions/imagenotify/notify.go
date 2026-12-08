@@ -36,15 +36,16 @@ const (
 
 // Reasons a send did or did not deliver. They never contain caller data.
 const (
-	ReasonSent        = "sent"
-	ReasonRefused     = "destination-refused"
-	ReasonTimeout     = "timeout"
-	ReasonConnection  = "connection-failed"
-	ReasonHTTPStatus  = "http-status"
-	ReasonRedirect    = "redirect-refused"
-	ReasonQueueFull   = "queue-full"
-	ReasonInvalidURL  = "invalid-target"
-	ReasonUnavailable = "notifier-stopped"
+	ReasonSent       = "sent"
+	ReasonRefused    = "destination-refused"
+	ReasonTimeout    = "timeout"
+	ReasonConnection = "connection-failed"
+	ReasonHTTPStatus = "http-status"
+	ReasonRedirect   = "redirect-refused"
+	ReasonInvalidURL = "invalid-target"
+	// ReasonCancelled means the job was not sent: its schedule, approval,
+	// target or claim changed after it was queued. It uses up no attempt.
+	ReasonCancelled = "cancelled"
 )
 
 var errInvalidTarget = errors.New("use an http or https URL with a public host")
@@ -80,11 +81,42 @@ func targetHost(raw string) (string, error) {
 	}
 
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	if host == "" {
+	if host == "" || strings.Contains(host, "%") || numericHost(host) {
 		return "", errInvalidTarget
 	}
 
+	if port := u.Port(); port != "" {
+		if number, err := strconv.Atoi(port); err != nil || number < 1 || number > 65535 {
+			return "", errInvalidTarget
+		}
+	}
+
 	return host, nil
+}
+
+// numericHost reports a host made only of numeric labels (decimal, octal or
+// hex) that is not a canonical IPv4 address, such as 2130706433, 0x7f000001,
+// 127.1 or 0177.0.0.1. Resolvers may read them as IPv4 addresses.
+func numericHost(host string) bool {
+	if addr, err := netip.ParseAddr(host); err == nil && addr.Is4() {
+		return false
+	}
+
+	for label := range strings.SplitSeq(host, ".") {
+		digits := label
+		if lower := strings.ToLower(label); strings.HasPrefix(lower, "0x") {
+			digits = lower[2:]
+			if strings.Trim(digits, "0123456789abcdef") != "" {
+				return false
+			}
+			continue
+		}
+		if digits == "" || strings.Trim(digits, "0123456789") != "" {
+			return false
+		}
+	}
+
+	return true
 }
 
 // Target is a webhook URL. It formats and marshals as its host only.
@@ -107,10 +139,14 @@ func (t Target) MarshalJSON() ([]byte, error) { return json.Marshal(t.Host()) }
 func (t Target) MarshalText() ([]byte, error) { return []byte(t.Host()), nil }
 func (t Target) Empty() bool                  { return t.url == "" }
 
+// MaxEventWorkloads bounds the workloads listed in one event; WorkloadCount has the total.
+const MaxEventWorkloads = 20
+
 // Workload is one stack workload running an image with a newer registry digest.
 type Workload struct {
 	WorkloadKey   string `json:"workloadKey"`
 	Name          string `json:"name"`
+	Image         string `json:"image"`
 	RunningDigest string `json:"runningDigest,omitempty"`
 }
 
@@ -122,32 +158,38 @@ type Event struct {
 	EnvironmentName string     `json:"environmentName,omitempty"`
 	StackID         int        `json:"stackId"`
 	Stack           string     `json:"stack"`
-	Image           string     `json:"image"`
 	Repository      string     `json:"repository"`
+	Image           string     `json:"image"`
+	Images          []string   `json:"images"`
 	NewDigest       string     `json:"newDigest"`
 	WorkloadKey     string     `json:"workloadKey"`
 	Service         string     `json:"service"`
 	RunningDigest   string     `json:"runningDigest,omitempty"`
 	Workloads       []Workload `json:"workloads"`
+	WorkloadCount   int        `json:"workloadCount"`
 	Mode            string     `json:"mode"`
 	DetectedAt      time.Time  `json:"detectedAt"`
 }
 
-// EventID is stable for one schedule, image and digest, so receivers can
+// EventID is stable for one schedule, repository and digest, so receivers can
 // recognise a retried delivery.
-func EventID(registrationID, environmentID, stackID int, image, digest string) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{"vessel-image-update", strconv.Itoa(registrationID), strconv.Itoa(environmentID), strconv.Itoa(stackID), image, digest}, "\x00")))
+func EventID(registrationID, environmentID, stackID int, repository, digest string) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{"vessel-image-update", strconv.Itoa(registrationID), strconv.Itoa(environmentID), strconv.Itoa(stackID), repository, digest}, "\x00")))
 
 	return hex.EncodeToString(sum[:16])
 }
 
-// Job is one queued delivery. Owner fields let the result be recorded.
+// Job is one queued delivery. It holds the stored event, never the target:
+// the worker resolves the current target right before sending.
 type Job struct {
-	Target         Target
-	Event          Event
-	Attempt        int
 	RegistrationID int
-	Username       string
+	EnvironmentID  int
+	StackID        int
+	Repository     string
+	Digest         string
+	Attempt        int
+	EventID        string
+	Body           []byte
 }
 
 // Result is the outcome of one delivery attempt.
@@ -156,7 +198,12 @@ type Result struct {
 	Sent       bool
 	Reason     string
 	StatusCode int
+	TargetHost string
 }
+
+// Resolver returns the current target of job, or false when the job must not
+// be sent anymore.
+type Resolver func(context.Context, Job) (Target, bool)
 
 // Notifier delivers jobs from a small bounded queue on one worker, so a slow
 // target never stalls the caller.
@@ -164,13 +211,14 @@ type Notifier struct {
 	client   *http.Client
 	validate func(string) error
 	queue    chan Job
+	resolve  Resolver
 	record   func(Result)
 }
 
 // New creates a notifier that only connects to public addresses, follows no
 // redirects and gives up after five seconds.
-func New(record func(Result)) *Notifier {
-	notifier := NewWithClient(&http.Client{Transport: ssrf.NewPublicTransport()}, record)
+func New(resolve Resolver, record func(Result)) *Notifier {
+	notifier := NewWithClient(&http.Client{Transport: ssrf.NewPublicTransport()}, resolve, record)
 	notifier.validate = ValidateTarget
 
 	return notifier
@@ -179,7 +227,7 @@ func New(record func(Result)) *Notifier {
 // NewWithClient uses client's transport instead of the public-only transport
 // and only checks the form of target URLs, so it can reach local receivers.
 // It exists for tests; production code uses New.
-func NewWithClient(client *http.Client, record func(Result)) *Notifier {
+func NewWithClient(client *http.Client, resolve Resolver, record func(Result)) *Notifier {
 	bounded := *client
 	bounded.Timeout = sendTimeout
 	bounded.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -189,7 +237,7 @@ func NewWithClient(client *http.Client, record func(Result)) *Notifier {
 		return err
 	}
 
-	return &Notifier{client: &bounded, validate: validate, queue: make(chan Job, queueSize), record: record}
+	return &Notifier{client: &bounded, validate: validate, queue: make(chan Job, queueSize), resolve: resolve, record: record}
 }
 
 // Start runs the worker until ctx ends. Jobs still queued then are dropped;
@@ -201,11 +249,20 @@ func (n *Notifier) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case job := <-n.queue:
-				n.record(n.Send(ctx, job))
+				target, ok := n.resolve(ctx, job)
+				if !ok {
+					n.record(Result{Job: job, Reason: ReasonCancelled})
+					continue
+				}
+				n.record(n.Send(ctx, target, job))
 			}
 		}
 	}()
 }
+
+// Free reports how many jobs can be queued without blocking. Only the worker
+// removes jobs, so a single producer can rely on it.
+func (n *Notifier) Free() int { return cap(n.queue) - len(n.queue) }
 
 // Enqueue adds job without blocking. It reports false when the queue is full.
 func (n *Notifier) Enqueue(job Job) bool {
@@ -217,32 +274,26 @@ func (n *Notifier) Enqueue(job Job) bool {
 	}
 }
 
-// Send delivers one job synchronously.
-func (n *Notifier) Send(ctx context.Context, job Job) Result {
-	result := Result{Job: job}
-	if n.validate(job.Target.url) != nil {
+// Send delivers one job to target synchronously.
+func (n *Notifier) Send(ctx context.Context, target Target, job Job) Result {
+	result := Result{Job: job, TargetHost: target.Host()}
+	if n.validate(target.url) != nil {
 		result.Reason = ReasonInvalidURL
-		return result
-	}
-
-	body, err := json.Marshal(job.Event)
-	if err != nil {
-		result.Reason = ReasonConnection
 		return result
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, job.Target.url, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target.url, bytes.NewReader(job.Body))
 	if err != nil {
 		result.Reason = ReasonInvalidURL
 		return result
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", "Vessel-HQ-Image-Notifier/1")
-	request.Header.Set("X-Vessel-Event", job.Event.Event)
-	request.Header.Set("X-Vessel-Event-Id", job.Event.ID)
+	request.Header.Set("X-Vessel-Event", EventImageUpdateAvailable)
+	request.Header.Set("X-Vessel-Event-Id", job.EventID)
 
 	response, err := n.client.Do(request)
 	if err != nil {
@@ -270,7 +321,7 @@ func (n *Notifier) Send(ctx context.Context, job Job) Result {
 func classify(err error) string {
 	var netErr net.Error
 	switch {
-	case errors.Is(err, ssrf.ErrDestinationRefused), strings.Contains(err.Error(), "ssrf:"):
+	case errors.Is(err, ssrf.ErrDestinationRefused), errors.Is(err, ssrf.ErrNotAllowed):
 		return ReasonRefused
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
 		return ReasonTimeout
