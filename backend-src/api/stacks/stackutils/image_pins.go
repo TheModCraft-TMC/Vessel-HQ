@@ -2,6 +2,7 @@ package stackutils
 
 import (
 	"context"
+	"strings"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -54,4 +55,28 @@ func KeepStoredImagePinsTx(tx dataservices.DataStoreTx, stack *portainer.Stack) 
 	stack.ImagePins = stored.ImagePins
 
 	return nil
+}
+
+// SwarmServicePinTx returns the pin of a Swarm service, by its full service name,
+// when it belongs to a Swarm stack Vessel manages in the environment.
+func SwarmServicePinTx(tx dataservices.DataStoreTx, endpointID portainer.EndpointID, stackName, serviceName string) (portainer.StackImagePin, bool, error) {
+	if stackName == "" || !strings.HasPrefix(serviceName, stackName+"_") {
+		return portainer.StackImagePin{}, false, nil
+	}
+
+	stacks, err := tx.Stack().ReadAll(func(s portainer.Stack) bool {
+		return s.EndpointID == endpointID && s.Type == portainer.DockerSwarmStack && s.Name == stackName
+	})
+	if err != nil || len(stacks) == 0 {
+		return portainer.StackImagePin{}, false, err
+	}
+
+	pin, ok := stacks[0].ImagePins[strings.TrimPrefix(serviceName, stackName+"_")]
+
+	return pin, ok, nil
+}
+
+// PinnedServiceMessage explains why a pinned service cannot be updated directly.
+func PinnedServiceMessage(service string, pin portainer.StackImagePin) string {
+	return "The service " + service + " is pinned to " + pin.Digest + " by a rollback; unpin it on the stack page first"
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"github.com/portainer/portainer/api/uac"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -107,6 +108,22 @@ func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *htt
 
 	if httpErr := handler.authorizeServiceForceUpdate(r, endpoint, service); httpErr != nil {
 		return httpErr
+	}
+
+	if payload.PullImage {
+		// Pulling resolves the tag again: it would move a pinned service off its digest
+		var pin portaineree.StackImagePin
+		var pinned bool
+		if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+			var err error
+			pin, pinned, err = stackutils.SwarmServicePinTx(tx, endpoint.ID, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name)
+			return err
+		}); err != nil {
+			return httperror.InternalServerError("Unable to read the stack's image pins", err)
+		} else if pinned {
+			msg := stackutils.PinnedServiceMessage(service.Spec.Name, pin)
+			return httperror.Conflict(msg, errors.New(msg))
+		}
 	}
 
 	service.Spec.TaskTemplate.ForceUpdate++

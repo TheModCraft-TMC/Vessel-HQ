@@ -9,9 +9,11 @@ import (
 	"github.com/moby/moby/client"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/docker/consts"
 	"github.com/portainer/portainer/api/internal/registryutils"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/api/stacks/updatehistory"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -81,6 +83,20 @@ func (handler *Handler) executeServiceWebhook(
 	service := serviceResult.Service
 	if err != nil {
 		return httperror.InternalServerError("Error looking up service", err)
+	}
+
+	// The webhook resolves the tag again: it would move a pinned service off its digest
+	var pin portainer.StackImagePin
+	var pinned bool
+	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		pin, pinned, err = stackutils.SwarmServicePinTx(tx, endpoint.ID, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name)
+		return err
+	}); err != nil {
+		return httperror.InternalServerError("Unable to read the stack's image pins", err)
+	} else if pinned {
+		msg := stackutils.PinnedServiceMessage(service.Spec.Name, pin)
+		return httperror.Conflict(msg, errors.New(msg))
 	}
 
 	service.Spec.TaskTemplate.ForceUpdate++
