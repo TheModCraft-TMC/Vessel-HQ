@@ -33,14 +33,50 @@ type stackImageRollbackPayload struct {
 	// Services to roll back, by stack file or Swarm service name. When empty, every
 	// service with a recorded previous digest is rolled back.
 	Services []string `json:"services" example:"web"`
+	// Expected is the rollback the user confirmed. When set, the rollback is refused
+	// unless it moves exactly these services between these digests.
+	Expected []expectedRollback `json:"expected,omitempty"`
+}
+
+type expectedRollback struct {
+	// Service is the stack file service name
+	Service string `json:"service" example:"web"`
+	// FromDigest is the digest the service runs now; not checked when empty
+	FromDigest string `json:"fromDigest,omitempty" example:"sha256:9a1b..."`
+	// ToDigest is the digest the service returns to
+	ToDigest string `json:"toDigest" example:"sha256:4f2c..."`
 }
 
 func (payload *stackImageRollbackPayload) Validate(r *http.Request) error {
-	if len(payload.Services) > maxRollbackServices {
+	if len(payload.Services) > maxRollbackServices || len(payload.Expected) > maxRollbackServices {
 		return errors.New("Too many services")
 	}
 
 	return nil
+}
+
+// matchesExpected tells whether the plan is the rollback the user confirmed.
+func matchesExpected(targets []updatehistory.RollbackTarget, expected []expectedRollback) bool {
+	if len(expected) == 0 {
+		return true
+	}
+	if len(targets) != len(expected) {
+		return false
+	}
+
+	byService := make(map[string]expectedRollback, len(expected))
+	for _, e := range expected {
+		byService[e.Service] = e
+	}
+
+	for _, target := range targets {
+		e, ok := byService[target.Service]
+		if !ok || e.ToDigest != target.ToDigest || (e.FromDigest != "" && e.FromDigest != target.FromDigest) {
+			return false
+		}
+	}
+
+	return true
 }
 
 type stackImageRollbackResponse struct {
@@ -133,6 +169,11 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 	targets, refusals := updatehistory.PlanRollback(stack, entries, current, payload.Services)
 	if len(refusals) > 0 {
 		msg := "Unable to roll back: " + updatehistory.RefusedServices(refusals)
+		return httperror.Conflict(msg, errors.New(msg))
+	}
+
+	if !matchesExpected(targets, payload.Expected) {
+		msg := "The digests to roll back changed since the rollback was confirmed; refresh and try again"
 		return httperror.Conflict(msg, errors.New(msg))
 	}
 

@@ -647,3 +647,25 @@ func TestStackImagePinsClearIsRefusedWhileDeploying(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, stack.ImagePins, 1)
 }
+
+// The confirmed digests must still be the ones the rollback moves between.
+func TestStackImageRollbackChecksTheConfirmedDigests(t *testing.T) {
+	t.Parallel()
+
+	s := setupRollback(t, portainer.DockerComposeStack, rollbackDigestB)
+
+	for _, body := range []string{
+		fmt.Sprintf(`{"services":["web"],"expected":[{"service":"web","fromDigest":%q,"toDigest":%q}]}`, rollbackDigestC, rollbackDigestA),
+		fmt.Sprintf(`{"services":["web"],"expected":[{"service":"web","toDigest":%q}]}`, rollbackDigestC),
+		fmt.Sprintf(`{"services":["web"],"expected":[{"service":"db","toDigest":%q}]}`, rollbackDigestA),
+	} {
+		rec := s.rollback(t, rollbackRequest(s.stack.ID, body))
+		require.Equal(t, http.StatusConflict, rec.Code, body)
+		require.Contains(t, rec.Body.String(), "changed since the rollback was confirmed")
+	}
+	require.Zero(t, s.deployer.calls)
+
+	rec := s.rollback(t, rollbackRequest(s.stack.ID, fmt.Sprintf(`{"services":["web"],"expected":[{"service":"web","fromDigest":%q,"toDigest":%q}]}`, rollbackDigestB, rollbackDigestA)))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	s.waitForDeployment(t)
+}
