@@ -102,6 +102,17 @@ export interface Stack {
   StackFileVersion: number;
   PreviousDeploymentInfo?: StackDeploymentInfo;
   CurrentDeploymentInfo?: StackDeploymentInfo;
+  /** Digest pins set by rollbacks, by stack file service name */
+  ImagePins?: Record<string, StackImagePin>;
+}
+
+/** Keeps a service on an image digest until it is unpinned */
+export interface StackImagePin {
+  /** Reference deployed instead of the stack file's, digest included */
+  image: string;
+  digest: string;
+  pinnedAt: number;
+  pinnedBy: string;
 }
 
 export type StackFile = {

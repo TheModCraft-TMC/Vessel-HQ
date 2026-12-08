@@ -107,7 +107,7 @@ export default function Page() {
             !isOrphaned &&
             (stack.Type === StackType.DockerCompose ||
               stack.Type === StackType.DockerSwarm) && (
-              <StackUpdateHistory stackId={stack.Id} />
+              <StackUpdateHistory stack={stack} />
             )}
           {stack && !isOrphaned && (
             <AccessControlPanel

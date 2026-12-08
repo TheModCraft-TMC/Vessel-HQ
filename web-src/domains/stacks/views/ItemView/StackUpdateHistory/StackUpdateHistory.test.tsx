@@ -1,11 +1,22 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import { vi } from 'vitest';
 
 import { server } from '@/core/test-support/setup/server';
 import { withTestQueryProvider } from '@/core/query/test-support/withTestQuery';
 import type { ImageUpdateHistoryEntry } from '@/domains/stacks/queries/common/useStackImageUpdateHistory';
+import { StackType } from '@/domains/stacks/models/types';
+import { openConfirm } from '@/ui/components/dialog/confirm';
 
-import { StackUpdateHistory } from './StackUpdateHistory';
+import {
+  StackUpdateHistory,
+  type StackUpdateHistoryStack,
+} from './StackUpdateHistory';
+
+vi.mock('@/ui/components/dialog/confirm', () => ({
+  openConfirm: vi.fn().mockResolvedValue(true),
+}));
 
 const digestA = `sha256:${'a'.repeat(64)}`;
 const digestB = `sha256:${'b'.repeat(64)}`;
@@ -80,19 +91,39 @@ const entries: ImageUpdateHistoryEntry[] = [
   },
 ];
 
-function renderComponent(response: ImageUpdateHistoryEntry[] = entries) {
+const composeStack: StackUpdateHistoryStack = {
+  Id: 7,
+  Name: 'web',
+  Type: StackType.DockerCompose,
+};
+
+function renderComponent(
+  response: ImageUpdateHistoryEntry[] = entries,
+  stack: StackUpdateHistoryStack = composeStack
+) {
   let requestedPath = '';
+  const rollbackBodies: unknown[] = [];
+  const unpinned: string[] = [];
   server.use(
     http.get('/api/stacks/:id/image_update_history', ({ request }) => {
       requestedPath = new URL(request.url).pathname;
       return HttpResponse.json(response);
-    })
+    }),
+    http.post('/api/stacks/:id/image_rollback', async ({ request }) => {
+      rollbackBodies.push(await request.json());
+      return HttpResponse.json({ targets: [], imagePins: {} });
+    }),
+    http.delete('/api/stacks/:id/image_pins', ({ request }) => {
+      unpinned.push(new URL(request.url).searchParams.get('service') ?? '');
+      return HttpResponse.json({ imagePins: {} });
+    }),
+    http.get('/api/stacks/:id', () => HttpResponse.json(stack))
   );
 
   const Wrapped = withTestQueryProvider(StackUpdateHistory);
-  render(<Wrapped stackId={7} />);
+  render(<Wrapped stack={stack} />);
 
-  return { requestedPath: () => requestedPath };
+  return { requestedPath: () => requestedPath, rollbackBodies, unpinned };
 }
 
 describe('StackUpdateHistory', () => {
@@ -164,5 +195,122 @@ describe('StackUpdateHistory', () => {
     expect(
       await screen.findByText('No image updates recorded yet')
     ).toBeVisible();
+  });
+
+  it('rolls a service back to the previous digest of its last update after confirmation', async () => {
+    const { rollbackBodies } = renderComponent(entries.slice(1));
+
+    const button = await screen.findByRole('button', { name: /Roll back/ });
+    // Only the newest completed update of nginx offers a rollback
+    expect(button.closest('tr')).toHaveTextContent('Manual');
+    expect(
+      screen.queryByRole('button', { name: /Roll back all/ })
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(button);
+
+    expect(openConfirm).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(rollbackBodies).toEqual([{ services: ['nginx'] }])
+    );
+  });
+
+  it('offers rolling back every service and uses stack file names for Swarm', async () => {
+    const { rollbackBodies } = renderComponent(
+      [
+        {
+          ...entries[1],
+          id: 10,
+          workloadKey: '1/web/web_nginx',
+          workload: 'web_nginx',
+        },
+        {
+          ...entries[1],
+          id: 11,
+          workloadKey: '1/web/web_api',
+          workload: 'web_api',
+        },
+      ],
+      { ...composeStack, Type: StackType.DockerSwarm }
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Roll back all/ })
+    );
+
+    await waitFor(() =>
+      expect(rollbackBodies).toEqual([{ services: ['nginx', 'api'] }])
+    );
+  });
+
+  it('shows pinned services with an unpin action instead of a rollback', async () => {
+    const { unpinned } = renderComponent(entries, {
+      ...composeStack,
+      ImagePins: {
+        nginx: {
+          image: `nginx:1.27@${digestA}`,
+          digest: digestA,
+          pinnedAt: 1765100400,
+          pinnedBy: 'admin',
+        },
+      },
+    });
+
+    const pin = await screen.findByText(/nginx pinned to/);
+    expect(within(pin).getByText('aaaaaaaaaaaa')).toHaveAttribute(
+      'title',
+      digestA
+    );
+    expect(
+      screen.getByText(/Automatic updates are paused for this service/)
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /Roll back/ })
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Unpin' }));
+    await waitFor(() => expect(unpinned).toEqual(['nginx']));
+  });
+
+  it('offers no rollback or unpin to users who can only read the stack', async () => {
+    renderComponent(entries, {
+      ...composeStack,
+      ReadOnly: true,
+      ImagePins: {
+        api: {
+          image: `nginx@${digestA}`,
+          digest: digestA,
+          pinnedAt: 1,
+          pinnedBy: 'admin',
+        },
+      },
+    });
+
+    expect(await screen.findByText(/api pinned to/)).toBeVisible();
+    expect(await screen.findByText('Success')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /Roll back/ })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Unpin' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers no rollback when the service changed outside Vessel since its last update', async () => {
+    renderComponent();
+
+    expect(await screen.findByText('Outside Vessel')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /Roll back/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it('labels rollbacks in the history', async () => {
+    renderComponent([{ ...entries[1], trigger: 'rollback' }]);
+
+    expect(await screen.findByText('Rollback')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: /Roll back/ })
+    ).not.toBeInTheDocument();
   });
 });
