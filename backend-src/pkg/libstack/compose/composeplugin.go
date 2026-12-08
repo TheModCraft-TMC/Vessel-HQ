@@ -94,6 +94,7 @@ func (c *ComposeDeployer) Deploy(ctx context.Context, filePaths []string, option
 		}
 		if options.ForceRecreate {
 			opts.Create.Recreate = api.RecreateForce
+			forceRecreateUnpinned(project, options.ImageOverrides, &opts.Create)
 		}
 
 		opts.Create.RemoveOrphans = options.RemoveOrphans
@@ -256,6 +257,30 @@ func (c *ComposeDeployer) GetExistingEdgeStacks(ctx context.Context) ([]libstack
 	}
 
 	return slices.Collect(maps.Values(m)), nil
+}
+
+// forceRecreateUnpinned limits a forced recreation to the services whose image is
+// not overridden: a pinned service runs an image a repull cannot change, so it is
+// recreated only when its configuration changed.
+func forceRecreateUnpinned(project *types.Project, overrides map[string]string, create *api.CreateOptions) {
+	if len(overrides) == 0 {
+		return
+	}
+
+	var unpinned []string
+	for _, name := range project.ServiceNames() {
+		if _, pinned := overrides[name]; !pinned {
+			unpinned = append(unpinned, name)
+		}
+	}
+
+	if len(unpinned) == 0 {
+		create.Recreate = api.RecreateDiverged
+		return
+	}
+
+	create.Services = unpinned
+	create.RecreateDependencies = api.RecreateDiverged
 }
 
 func addServiceLabels(project *types.Project, oneOff bool, edgeStackID portainer.EdgeStackID) {

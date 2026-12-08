@@ -174,6 +174,12 @@ func TestPinnedWorkloadsAreSkippedByImageUpdates(t *testing.T) {
 	require.Equal(t, 200, result.Code, result.Body.String())
 	require.Equal(t, 1, writes)
 
+	// Nothing but pinned services could change: no deployment
+	images[1].Status = "updated"
+	require.Equal(t, 409, call(update).Code)
+	require.Equal(t, 1, writes)
+	images[1].Status = "outdated"
+
 	configure := update
 	configure.Operation = "stacks.images.configure"
 	configure.Automation = &domain.ImageAutomation{Enabled: true, Mode: "automatic", IntervalMinutes: 5}

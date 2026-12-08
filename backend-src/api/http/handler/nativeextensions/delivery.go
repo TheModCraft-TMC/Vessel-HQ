@@ -84,9 +84,11 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 		}
 		_, automaticRun := r.Context().Value(automationContextKey{}).(automationBinding)
 		freshOutdated := false
+		pinned := false
 		for _, image := range snapshot.Images {
 			if image.Policy == delivery.PolicyPinned {
 				// The deployment keeps pinned services on their digest
+				pinned = true
 				continue
 			}
 			if image.Status == "outdated" {
@@ -101,6 +103,9 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 		}
 		if automaticRun && !freshOutdated {
 			return httperror.Conflict("Images changed; no current update available", nil)
+		}
+		if pinned && !freshOutdated {
+			return httperror.Conflict("No update available for the services that are not pinned", nil)
 		}
 	}
 

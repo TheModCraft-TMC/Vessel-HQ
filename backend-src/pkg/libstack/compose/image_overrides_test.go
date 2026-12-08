@@ -17,6 +17,7 @@ const pinnedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 type projectCapturingCompose struct {
 	api.Compose
 	built, upped *types.Project
+	upOptions    api.UpOptions
 }
 
 func (s *projectCapturingCompose) Build(_ context.Context, project *types.Project, _ api.BuildOptions) error {
@@ -24,8 +25,9 @@ func (s *projectCapturingCompose) Build(_ context.Context, project *types.Projec
 	return nil
 }
 
-func (s *projectCapturingCompose) Up(_ context.Context, project *types.Project, _ api.UpOptions) error {
+func (s *projectCapturingCompose) Up(_ context.Context, project *types.Project, options api.UpOptions) error {
 	s.upped = project
+	s.upOptions = options
 	return nil
 }
 
@@ -82,4 +84,35 @@ func TestComposeDeployOfSelectedServicesLeavesTheOthersAlone(t *testing.T) {
 	require.Equal(t, []string{"web"}, service.upped.ServiceNames())
 	require.Contains(t, service.upped.DisabledServices, "db", "db stays part of the project, so it is no orphan")
 	require.Equal(t, []string{"web"}, service.built.ServiceNames())
+}
+
+// A repull recreates every service but the pinned ones: their image cannot change.
+func TestComposeForcedRecreationSkipsPinnedServices(t *testing.T) {
+	useCLIProtocolEngine(t, "1.39")
+
+	file := createFile(t, t.TempDir(), "compose.yaml", "services:\n  web:\n    image: nginx:1.27\n  db:\n    image: postgres:16\n")
+	deploy := func(overrides map[string]string) api.CreateOptions {
+		service := &projectCapturingCompose{}
+		d := &ComposeDeployer{createComposeServiceFn: func(command.Cli, ...compose.Option) (api.Compose, error) {
+			return service, nil
+		}}
+		require.NoError(t, d.Deploy(t.Context(), []string{file}, libstack.DeployOptions{
+			Options:       libstack.Options{ProjectName: "vessel-pin-recreate", ImageOverrides: overrides},
+			ForceRecreate: true,
+		}))
+		return service.upOptions.Create
+	}
+
+	create := deploy(map[string]string{"web": "nginx:1.27@" + pinnedDigest})
+	require.Equal(t, []string{"db"}, create.Services)
+	require.Equal(t, api.RecreateForce, create.Recreate)
+	require.Equal(t, api.RecreateDiverged, create.RecreateDependencies)
+
+	create = deploy(map[string]string{"web": "nginx:1.27@" + pinnedDigest, "db": "postgres:16@" + pinnedDigest})
+	require.Empty(t, create.Services)
+	require.Equal(t, api.RecreateDiverged, create.Recreate, "nothing to force when every service is pinned")
+
+	create = deploy(nil)
+	require.Empty(t, create.Services)
+	require.Equal(t, api.RecreateForce, create.Recreate)
 }

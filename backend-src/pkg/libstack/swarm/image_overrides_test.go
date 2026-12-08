@@ -59,10 +59,41 @@ func Test_deploy_appliesImageOverrides(t *testing.T) {
 
 	services, err := convert.Services(t.Context(), namespace, config, mock)
 	require.NoError(t, err)
-	require.NoError(t, deployServices(t.Context(), mock, nil, services, namespace, false, false))
+	require.NoError(t, deployServices(t.Context(), mock, nil, services, namespace, false, false, nil))
 
 	require.Equal(t, map[string]string{
 		"web": "nginx:1.27@" + pinnedDigest,
 		"db":  "postgres:16@" + dbDigest,
 	}, deployed)
+}
+
+// A repull re-schedules every service but the pinned ones.
+func Test_deployServices_forceRecreateSkipsPinnedServices(t *testing.T) {
+	t.Parallel()
+
+	namespace := convert.NewNamespace("mystack")
+	forceUpdates := map[string]uint64{}
+	mock := &mockAPIClient{
+		serviceListFn: func(context.Context, client.ServiceListOptions) ([]swarm.Service, error) {
+			var services []swarm.Service
+			for _, name := range []string{"web", "db"} {
+				services = append(services, swarm.Service{ID: name, Spec: swarm.ServiceSpec{
+					Annotations:  swarm.Annotations{Name: namespace.Scope(name)},
+					TaskTemplate: swarm.TaskSpec{ForceUpdate: 3, ContainerSpec: &swarm.ContainerSpec{Image: "nginx"}},
+				}})
+			}
+			return services, nil
+		},
+		serviceUpdateFn: func(_ context.Context, id string, _ swarm.Version, spec swarm.ServiceSpec, _ client.ServiceUpdateOptions) (swarm.ServiceUpdateResponse, error) {
+			forceUpdates[id] = spec.TaskTemplate.ForceUpdate
+			return swarm.ServiceUpdateResponse{}, nil
+		},
+	}
+	services := map[string]swarm.ServiceSpec{
+		"web": {TaskTemplate: swarm.TaskSpec{ContainerSpec: &swarm.ContainerSpec{Image: "nginx@" + pinnedDigest}}},
+		"db":  {TaskTemplate: swarm.TaskSpec{ContainerSpec: &swarm.ContainerSpec{Image: "postgres"}}},
+	}
+
+	require.NoError(t, deployServices(t.Context(), mock, nil, services, namespace, true, true, map[string]string{"web": "nginx@" + pinnedDigest}))
+	require.Equal(t, map[string]uint64{"web": 3, "db": 4}, forceUpdates)
 }

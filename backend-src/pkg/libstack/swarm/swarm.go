@@ -270,6 +270,7 @@ func deployStack(ctx context.Context, dockerCLI *command.DockerCli, filePaths []
 		namespace,
 		options.PullImage,
 		options.ForceRecreate,
+		options.ImageOverrides,
 	)
 }
 
@@ -549,6 +550,8 @@ func deployServices(
 	namespace convert.Namespace,
 	pullImage bool,
 	forceRecreate bool,
+	// pinned services run an image a repull cannot change: they are not force recreated
+	pinned map[string]string,
 ) error {
 	existingServices, err := getStackServices(ctx, apiClient, namespace.Name())
 	if err != nil {
@@ -585,7 +588,7 @@ func deployServices(
 				}
 			}
 
-			if forceRecreate {
+			if _, isPinned := pinned[internalName]; forceRecreate && !isPinned {
 				serviceSpec.TaskTemplate.ForceUpdate = existing.Spec.TaskTemplate.ForceUpdate + 1
 			} else {
 				// Preserve ForceUpdate so that tasks are not re-deployed if nothing changed.
