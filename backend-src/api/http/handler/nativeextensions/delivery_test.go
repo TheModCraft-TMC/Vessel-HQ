@@ -174,9 +174,32 @@ func TestPinnedWorkloadsAreSkippedByImageUpdates(t *testing.T) {
 	require.Equal(t, 200, result.Code, result.Body.String())
 	require.Equal(t, 1, writes)
 
-	// Nothing but pinned services could change: no deployment
+	// Nothing but pinned services could change: no deployment, and a 200 outcome
+	// rather than a refusal
 	images[1].Status = "updated"
-	require.Equal(t, 409, call(update).Code)
+	result = call(update)
+	require.Equal(t, 200, result.Code, result.Body.String())
+	var outcome map[string]any
+	require.NoError(t, json.Unmarshal(result.Body.Bytes(), &outcome))
+	require.Equal(t, map[string]any{"outcome": "nothing-to-update", "reason": "pinned", "environmentId": float64(1), "stackId": float64(2)}, outcome)
+	require.Equal(t, 1, writes)
+
+	// Every other refusal stays a 409, also when the stack has a pin
+	images[1].Policy = "monitor-only"
+	require.Equal(t, 409, call(update).Code, "monitor-only workloads still block")
+	images[1].Policy = "manual"
+	h.deploymentMutex.Lock()
+	require.Equal(t, 409, call(update).Code, "a running deployment is a conflict")
+	h.deploymentMutex.Unlock()
+	stale := update
+	stale.Revision = 2
+	require.Equal(t, 409, call(stale).Code, "a changed approval is a conflict")
+	onlyPinned := images
+	images = images[:1]
+	result = call(update)
+	require.Equal(t, 200, result.Code, result.Body.String())
+	require.Contains(t, result.Body.String(), `"nothing-to-update"`)
+	images = onlyPinned
 	require.Equal(t, 1, writes)
 	images[1].Status = "outdated"
 

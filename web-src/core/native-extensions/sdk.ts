@@ -106,6 +106,19 @@ export interface StackTrafficOverview extends StackNetworkOverview {
   };
 }
 
+/**
+ * Result of `stacks.images.update`. `nothing-to-update`: only pinned workloads
+ * have a newer digest, so nothing was deployed. Refusals are errors (409).
+ */
+export type StackImageUpdateResult =
+  | { accepted: true; environmentId: number; stackId: number }
+  | {
+      outcome: 'nothing-to-update';
+      reason: 'pinned';
+      environmentId: number;
+      stackId: number;
+    };
+
 /** Administrator-only host projection. No credentials, Compose text or environment values. */
 export interface StackDeliverySnapshot {
   automation?: {
@@ -145,7 +158,8 @@ export interface StackDeliverySnapshot {
     name: string;
     kind: string;
     reference: string;
-    policy: 'manual' | 'monitor-only' | 'excluded';
+    /** `pinned`: rolled back on the stack page; updates skip it until it is unpinned. */
+    policy: 'manual' | 'monitor-only' | 'excluded' | 'pinned';
     status: string;
   }[];
 }
