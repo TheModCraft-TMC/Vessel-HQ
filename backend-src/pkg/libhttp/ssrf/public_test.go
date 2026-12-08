@@ -14,7 +14,7 @@ import (
 func TestIsPublicAddr(t *testing.T) {
 	t.Parallel()
 
-	for _, value := range []string{"8.8.8.8", "1.1.1.1", "2001:4860:4860::8888"} {
+	for _, value := range []string{"8.8.8.8", "1.1.1.1", "2001:4860:4860::8888", "168.63.129.17", "2001:30::1"} {
 		require.True(t, IsPublicAddr(netip.MustParseAddr(value)), value)
 	}
 
@@ -27,6 +27,11 @@ func TestIsPublicAddr(t *testing.T) {
 		"::ffff:127.0.0.1", "::ffff:169.254.169.254", // IPv4-mapped
 		"64:ff9b::a9fe:a9fe", "2002:a9fe:a9fe::1", // NAT64 / 6to4 wrapping 169.254.169.254
 		"198.18.0.1", "240.0.0.1",
+		"::7f00:1", "::a9fe:a9fe", // IPv4-compatible loopback / metadata
+		"::ffff:0:7f00:1", // IPv4-translated
+		"192.88.99.1", "168.63.129.16",
+		"2001:2::1", "2001:10::1", "2001:20::1", "3fff::1",
+		"2001:4860:4860::8888%eth0", // zoned
 	} {
 		require.False(t, IsPublicAddr(netip.MustParseAddr(value)), value)
 	}
@@ -64,4 +69,14 @@ func TestPublicTransportRefusesNonPublicDestinationsInEveryMode(t *testing.T) {
 	}
 
 	require.Zero(t, received)
+}
+
+func TestNotAllowedErrorIsTyped(t *testing.T) {
+	t.Parallel()
+
+	d := &safeDialer{service: newStaticService(portainer.SSRFModeEnforce, []string{"8.8.8.8"})}
+	err := d.checkHost(t.Context(), "10.0.0.1")
+	require.ErrorIs(t, err, ErrNotAllowed)
+	require.Equal(t, "ssrf: destination 10.0.0.1 is not in the allowlist", err.Error())
+	require.NotErrorIs(t, ErrDestinationRefused, ErrNotAllowed)
 }
