@@ -263,7 +263,7 @@ function PinnedServices({
   isBusy: boolean;
   onUnpin(service: string): void;
 }) {
-  const services = Object.keys(pins).sort();
+  const services = Object.keys(pins).sort((a, b) => a.localeCompare(b));
   if (services.length === 0) {
     return null;
   }

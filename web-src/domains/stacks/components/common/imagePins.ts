@@ -62,5 +62,5 @@ export function editedPinnedServices(
       (service) =>
         service in imagesAfter && imagesAfter[service] !== imagesBefore[service]
     )
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
 }
