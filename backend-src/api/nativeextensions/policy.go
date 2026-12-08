@@ -48,21 +48,24 @@ type Note struct {
 }
 
 type Record struct {
-	SafetyReason       string            `json:"safetyReason,omitempty"`
-	ImageAutomation    *ImageAutomation  `json:"imageAutomation,omitempty"` // Legacy single-stack policy.
-	ImageAutomations   []ImageAutomation `json:"imageAutomations,omitempty"`
-	Settings           *Settings         `json:"settings,omitempty"`
-	Note               *Note             `json:"note,omitempty"`
-	ID                 int               `json:"id"`
-	Manifest           Manifest          `json:"manifest"`
-	Revision           int               `json:"revision"`
-	Status             string            `json:"status"`
-	Grants             []Permission      `json:"grants"`
-	TrustedNativeUI    bool              `json:"trustedNativeUI"`
-	ServiceReadEnabled bool              `json:"serviceReadEnabled"`
-	UpdatedAt          int64             `json:"updatedAt"`
-	PackageAvailable   bool              `json:"packageAvailable"`
-	ArchiveDigest      string            `json:"archiveDigest,omitempty"`
+	SafetyReason     string            `json:"safetyReason,omitempty"`
+	ImageAutomation  *ImageAutomation  `json:"imageAutomation,omitempty"` // Legacy single-stack policy.
+	ImageAutomations []ImageAutomation `json:"imageAutomations,omitempty"`
+	// ImageNotifications holds webhook targets (secrets) and delivery state.
+	// Host-only: strip it from every response and never audit or log it.
+	ImageNotifications []ImageNotification `json:"imageNotifications,omitempty"`
+	Settings           *Settings           `json:"settings,omitempty"`
+	Note               *Note               `json:"note,omitempty"`
+	ID                 int                 `json:"id"`
+	Manifest           Manifest            `json:"manifest"`
+	Revision           int                 `json:"revision"`
+	Status             string              `json:"status"`
+	Grants             []Permission        `json:"grants"`
+	TrustedNativeUI    bool                `json:"trustedNativeUI"`
+	ServiceReadEnabled bool                `json:"serviceReadEnabled"`
+	UpdatedAt          int64               `json:"updatedAt"`
+	PackageAvailable   bool                `json:"packageAvailable"`
+	ArchiveDigest      string              `json:"archiveDigest,omitempty"`
 }
 type Approval struct {
 	Revision           int          `json:"revision"`

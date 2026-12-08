@@ -12,6 +12,9 @@ type ImageAutomation struct {
 	ConfiguredBy    int    `json:"configuredBy"`
 	LastCheck       int64  `json:"lastCheck"`
 	LastOutcome     string `json:"lastOutcome"`
+	// NotifyConfigured reports whether a webhook target is stored for this
+	// schedule. The target itself is host-only, see ImageNotification.
+	NotifyConfigured bool `json:"notifyConfigured"`
 }
 
 func (p ImageAutomation) Valid() bool {

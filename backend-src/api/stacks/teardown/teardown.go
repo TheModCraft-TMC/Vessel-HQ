@@ -115,6 +115,10 @@ func (s *service) DeleteRecords(tx dataservices.DataStoreTx, stack *portainer.St
 		return fmt.Errorf("unable to remove the image update history of the stack: %w", err)
 	}
 
+	if err := deleteImageNotifications(tx, stack); err != nil {
+		return fmt.Errorf("unable to remove the image update notifications of the stack: %w", err)
+	}
+
 	if resourceControl != nil {
 		if err := tx.ResourceControl().Delete(resourceControl.ID); err != nil {
 			return fmt.Errorf("unable to remove the associated resource control from the database: %w", err)
@@ -127,6 +131,25 @@ func (s *service) DeleteRecords(tx dataservices.DataStoreTx, stack *portainer.St
 func (s *service) RemoveFiles(stack *portainer.Stack) error {
 	if err := s.fileService.RemoveDirectory(stack.ProjectPath); err != nil {
 		return fmt.Errorf("unable to remove stack files from disk: %w", err)
+	}
+
+	return nil
+}
+
+// deleteImageNotifications drops the webhook targets and delivery state that
+// extension image schedules keep for the stack.
+func deleteImageNotifications(tx dataservices.DataStoreTx, stack *portainer.Stack) error {
+	records, err := tx.NativeExtension().ReadAll()
+	if err != nil {
+		return err
+	}
+
+	for i := range records {
+		if records[i].RemoveStackNotifications(int(stack.EndpointID), int(stack.ID)) {
+			if err := tx.NativeExtension().Update(records[i].ID, &records[i]); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil

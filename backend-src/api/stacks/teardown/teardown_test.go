@@ -10,6 +10,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/filesystem"
+	"github.com/portainer/portainer/api/nativeextensions"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/teardown"
 	"github.com/stretchr/testify/assert"
@@ -33,6 +34,28 @@ func TestDeleteRecords_RemovesStackAndResourceControl(t *testing.T) {
 
 	_, err = store.ResourceControl().Read(resourceControl.ID)
 	assert.True(t, store.IsErrObjectNotFound(err))
+}
+
+func TestDeleteRecords_RemovesImageNotificationsOfTheStack(t *testing.T) {
+	t.Parallel()
+	svc, store := newService(t, &stubFileService{}, &stubSwarmStackManager{}, &stubComposeStackManager{}, &stubStackDeployer{}, &stubKubernetesDeployer{})
+
+	stack := &portainer.Stack{ID: 1, EndpointID: 1, Type: portainer.DockerComposeStack, Name: "test-stack", ProjectPath: "/data/compose/1"}
+	require.NoError(t, store.Stack().Create(stack))
+
+	record := &nativeextensions.Record{ImageAutomations: []nativeextensions.ImageAutomation{{EnvironmentID: 1, StackID: 1, NotifyConfigured: true}, {EnvironmentID: 1, StackID: 2, NotifyConfigured: true}}}
+	record.SetImageNotification(nativeextensions.ImageNotification{EnvironmentID: 1, StackID: 1, WebhookURL: "https://hooks.example.com/a"})
+	record.SetImageNotification(nativeextensions.ImageNotification{EnvironmentID: 1, StackID: 2, WebhookURL: "https://hooks.example.com/b"})
+	require.NoError(t, store.NativeExtension().Create(record))
+
+	require.NoError(t, deleteRecords(t, store, svc, stack))
+
+	saved, err := store.NativeExtension().Read(record.ID)
+	require.NoError(t, err)
+	assert.Empty(t, saved.ImageNotification(1, 1).WebhookURL)
+	assert.False(t, saved.ImageSchedule(1, 1).NotifyConfigured)
+	assert.Equal(t, "https://hooks.example.com/b", saved.ImageNotification(1, 2).WebhookURL, "other stacks keep their targets")
+	assert.True(t, saved.ImageSchedule(1, 2).NotifyConfigured)
 }
 
 // The record deletions must be atomic with the caller's other writes: if the

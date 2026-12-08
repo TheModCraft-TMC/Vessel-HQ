@@ -57,6 +57,18 @@ type AllowListService interface {
 	ReadParsed(id portainer.AllowListKey) (*portainer.ParsedAllowList, error)
 }
 
+// ErrNotAllowed matches, with errors.Is, every refusal by the allowlist policy.
+var ErrNotAllowed = errors.New("ssrf: destination is not in the allowlist")
+
+// NotAllowedError is returned when the allowlist policy refuses a destination.
+type NotAllowedError struct{ IP string }
+
+func (e *NotAllowedError) Error() string {
+	return "ssrf: destination " + e.IP + " is not in the allowlist"
+}
+
+func (e *NotAllowedError) Is(target error) bool { return target == ErrNotAllowed }
+
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 type safeDialer struct {
@@ -166,7 +178,7 @@ func (d *safeDialer) DialContext(ctx context.Context, network, addr string) (net
 				continue
 			}
 
-			return nil, fmt.Errorf("ssrf: destination %s is not in the allowlist", a.IP)
+			return nil, &NotAllowedError{IP: a.IP.String()}
 		}
 	}
 
@@ -194,7 +206,7 @@ func (d *safeDialer) checkHost(ctx context.Context, host string) error {
 				return nil
 			}
 
-			return fmt.Errorf("ssrf: destination %s is not in the allowlist", ip)
+			return &NotAllowedError{IP: ip.String()}
 		}
 
 		return nil
@@ -216,7 +228,7 @@ func (d *safeDialer) checkHost(ctx context.Context, host string) error {
 				continue
 			}
 
-			return fmt.Errorf("ssrf: destination %s is not in the allowlist", a.IP)
+			return &NotAllowedError{IP: a.IP.String()}
 		}
 	}
 

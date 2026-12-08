@@ -29,13 +29,13 @@ import (
 )
 
 type invokePayload struct {
-	Automation    *domain.ImageAutomation `json:"automation,omitempty"`
-	Revision      int                     `json:"revision"`
-	PackageDigest string                  `json:"packageDigest"`
-	Operation     string                  `json:"operation"`
-	EnvironmentID int                     `json:"environmentId"`
-	StackID       int                     `json:"stackId"`
-	Version       string                  `json:"version,omitempty"`
+	Automation    *automationInput `json:"automation,omitempty"`
+	Revision      int              `json:"revision"`
+	PackageDigest string           `json:"packageDigest"`
+	Operation     string           `json:"operation"`
+	EnvironmentID int              `json:"environmentId"`
+	StackID       int              `json:"stackId"`
+	Version       string           `json:"version,omitempty"`
 }
 type slotManifest struct {
 	ID            string `json:"id"`
