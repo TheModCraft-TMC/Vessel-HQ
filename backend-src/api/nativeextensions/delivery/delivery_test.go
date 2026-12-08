@@ -6,6 +6,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/datastore"
 	gittypes "github.com/portainer/portainer/api/git/types"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"github.com/stretchr/testify/require"
 	"testing"
 )
@@ -54,4 +55,16 @@ func TestUpdateLabels(t *testing.T) {
 	} {
 		require.Equal(t, tc.want, UpdatePolicy(tc.labels))
 	}
+}
+
+func TestPinnedWorkloadKeysMatchTheCheckedWorkloads(t *testing.T) {
+	endpoint := &portainer.Endpoint{ID: 3}
+	pins := map[string]portainer.StackImagePin{"web": {Image: "nginx@sha256:a"}}
+
+	compose := &portainer.Stack{Name: "shop", Type: portainer.DockerComposeStack, ImagePins: pins}
+	require.Equal(t, map[string]bool{updatehistory.StackWorkloadKey(3, "shop", "web"): true}, pinnedWorkloadKeys(endpoint, compose))
+
+	// Swarm services carry the stack name, as the image check names them
+	swarm := &portainer.Stack{Name: "shop", Type: portainer.DockerSwarmStack, ImagePins: pins}
+	require.Equal(t, map[string]bool{updatehistory.StackWorkloadKey(3, "shop", "shop_web"): true}, pinnedWorkloadKeys(endpoint, swarm))
 }

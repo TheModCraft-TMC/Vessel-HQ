@@ -77,6 +77,14 @@ func (c *ComposeDeployer) Deploy(ctx context.Context, filePaths []string, option
 	return c.withComposeService(ctx, filePaths, options.Options, func(ctx context.Context, composeService api.Compose, project *types.Project) error {
 		addServiceLabels(project, false, options.EdgeStackID)
 
+		if len(options.Services) > 0 {
+			selected, err := project.WithSelectedServices(options.Services, types.IgnoreDependencies)
+			if err != nil {
+				return fmt.Errorf("failed to select the services to deploy: %w", err)
+			}
+			project = selected
+		}
+
 		project = project.WithoutUnnecessaryResources()
 
 		opts := api.UpOptions{

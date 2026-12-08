@@ -17,6 +17,23 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// PolicyPinned marks a workload a rollback pinned to a digest: image updates skip it.
+const PolicyPinned = "pinned"
+
+// pinnedWorkloadKeys returns the workload keys of the stack's pinned services.
+func pinnedWorkloadKeys(endpoint *portainer.Endpoint, stack *portainer.Stack) map[string]bool {
+	keys := make(map[string]bool, len(stack.ImagePins))
+	for service := range stack.ImagePins {
+		name := service
+		if stack.Type == portainer.DockerSwarmStack {
+			name = stack.Name + "_" + service
+		}
+		keys[updatehistory.StackWorkloadKey(endpoint.ID, stack.Name, name)] = true
+	}
+
+	return keys
+}
+
 func UpdatePolicy(labels map[string]string) string {
 	if labels["com.centurylinklabs.watchtower.enable"] == "false" || labels["com.getarcaneapp.arcane.update-check"] == "false" || labels["io.vesselhq.updates.enabled"] == "false" {
 		return "excluded"
@@ -102,12 +119,17 @@ func ReadWorkloadImages(ctx context.Context, store dataservices.DataStore, facto
 	if len(workloads) > 100 {
 		return nil, errors.New("image checks support at most 100 stack workloads")
 	}
+	pinned := pinnedWorkloadKeys(endpoint, stack)
 	checkedAt := time.Now()
 	checker := images.NewClientWithRegistry(images.NewRegistryClient(store), factory)
 	var wg sync.WaitGroup
 	semaphore := make(chan struct{}, 4)
 	for i := range workloads {
-		if workloads[i].Policy == "excluded" {
+		if pinned[workloads[i].WorkloadKey] {
+			// A rollback keeps it on its digest until it is unpinned
+			workloads[i].Policy = PolicyPinned
+		}
+		if workloads[i].Policy == "excluded" || workloads[i].Policy == PolicyPinned {
 			workloads[i].Status = "skipped"
 			continue
 		}

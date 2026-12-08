@@ -74,6 +74,9 @@ type DeployOptions struct {
 	// ForceRecreate increments ForceUpdate on every existing service so that
 	// Docker re-schedules all tasks even when nothing in the spec has changed.
 	ForceRecreate bool
+	// ImageOverrides replaces the image of services, by the service name in the
+	// stack files, for example to keep a service on a pinned digest
+	ImageOverrides map[string]string
 }
 
 // RemoveOptions extends Options with removal settings.
@@ -207,6 +210,7 @@ func deployStack(ctx context.Context, dockerCLI *command.DockerCli, filePaths []
 	if err != nil {
 		return libstack.NotSubmitted(fmt.Errorf("failed to load compose file: %w", err))
 	}
+	overrideImages(config, options.ImageOverrides)
 
 	namespace := convert.NewNamespace(options.ProjectName)
 
@@ -267,6 +271,15 @@ func deployStack(ctx context.Context, dockerCLI *command.DockerCli, filePaths []
 		options.PullImage,
 		options.ForceRecreate,
 	)
+}
+
+// overrideImages sets the image of the given services, by their name in the stack files.
+func overrideImages(config *composetypes.Config, overrides map[string]string) {
+	for i, service := range config.Services {
+		if image, ok := overrides[service.Name]; ok && image != "" {
+			config.Services[i].Image = image
+		}
+	}
 }
 
 func getStackFilter(namespace string) client.Filters {

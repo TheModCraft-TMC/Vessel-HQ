@@ -230,6 +230,11 @@ func redeployWhenChangedSecondStage(
 	}
 
 	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		// The pins a rollback set while the repository was fetched apply to this deployment
+		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+			return err
+		}
+
 		stackutils.PrepareStackStatusForDeployment(stack)
 		return tx.Stack().Update(stack.ID, stack)
 	}); err != nil {
@@ -331,6 +336,9 @@ func redeployWhenChangedSecondStage(
 		stack.UpdateDate = time.Now().Unix()
 
 		stackutils.UpdateStackStatusFromDeploymentResult(stack, deployErr)
+		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+			return err
+		}
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
 			return err
 		}

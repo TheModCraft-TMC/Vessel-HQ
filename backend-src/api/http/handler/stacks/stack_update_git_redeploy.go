@@ -290,6 +290,8 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		if reviewErr := checkExtensionReview(tx, r, live); reviewErr != nil {
 			return reviewErr
 		}
+		// Pins set or cleared while the repository was cloned stay as they are
+		stack.ImagePins = live.ImagePins
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
 			return err
 		}

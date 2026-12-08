@@ -848,7 +848,7 @@ type (
 		AttemptedImage string             `json:"attemptedImage,omitempty" example:"nginx:1.28"`
 		PreviousDigest string             `json:"previousDigest,omitempty" example:"sha256:4f2c..."`
 		DeployedDigest string             `json:"deployedDigest,omitempty" example:"sha256:9a1b..."`
-		Trigger        ImageUpdateTrigger `json:"trigger" example:"manual" enums:"manual,schedule,gitops,webhook,extension,observed"`
+		Trigger        ImageUpdateTrigger `json:"trigger" example:"manual" enums:"manual,schedule,gitops,webhook,extension,rollback,observed"`
 		// ActorUserID is the user who started the update, 0 for the system
 		ActorUserID UserID             `json:"actorUserId,omitempty" example:"1"`
 		Actor       string             `json:"actor" example:"admin"`
@@ -1441,6 +1441,22 @@ type (
 		// DeploymentStatus records the status progression of the current deployment.
 		// Cleared when a new deployment starts.
 		DeploymentStatus []StackDeploymentStatus `json:"DeploymentStatus,omitempty"`
+		// ImagePins keeps services on an image digest, by Compose service name. Every
+		// deployment of the stack runs these images until the pins are cleared.
+		ImagePins map[string]StackImagePin `json:"ImagePins,omitempty"`
+	}
+
+	// StackImagePin keeps one service of a Compose or Swarm stack on an image
+	// digest, whatever its stack file, a Git sync or an image update asks for
+	StackImagePin struct {
+		// Image is the reference deployed instead of the stack file's, digest included
+		Image string `json:"image" example:"nginx:1.27@sha256:4f2c..."`
+		// Digest is the pinned repository digest
+		Digest string `json:"digest" example:"sha256:4f2c..."`
+		// PinnedAt is when the pin was set, in Unix seconds
+		PinnedAt int64 `json:"pinnedAt" example:"1765100000"`
+		// PinnedBy is the user who set the pin
+		PinnedBy string `json:"pinnedBy" example:"admin"`
 	}
 
 	// StackOption represents the options for stack deployment
@@ -2281,6 +2297,8 @@ const (
 	ImageUpdateTriggerWebhook ImageUpdateTrigger = "webhook"
 	// ImageUpdateTriggerExtension is an update an administrator started through an extension
 	ImageUpdateTriggerExtension ImageUpdateTrigger = "extension"
+	// ImageUpdateTriggerRollback is a rollback to the digest a service ran before its last update
+	ImageUpdateTriggerRollback ImageUpdateTrigger = "rollback"
 	// ImageUpdateTriggerObserved is a change Vessel detected but did not start
 	ImageUpdateTriggerObserved ImageUpdateTrigger = "observed"
 )

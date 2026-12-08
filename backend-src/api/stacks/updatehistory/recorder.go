@@ -28,6 +28,7 @@ const (
 	supersededMessage  = "A later update replaced this one before it finished"
 	unknownMessage     = "The running digest could not be read"
 	interruptedMessage = "Interrupted by a server restart"
+	unexpectedMessage  = "The service does not run the requested digest"
 	maxActivityItems   = 50
 )
 
@@ -48,6 +49,10 @@ type Options struct {
 	Repull bool
 	// Workload limits the run to one Compose or Swarm service of the stack
 	Workload string
+	// Expected is the digest each workload must run afterwards, by workload key,
+	// for example after a rollback. A workload that settles on another digest
+	// failed. The run then records only these workloads.
+	Expected map[string]string
 }
 
 // Recorder writes image update history entries for stack deployments. One
@@ -199,7 +204,7 @@ func (r *Recorder) begin(ctx context.Context, endpoint *portainer.Endpoint, stac
 	}
 	before = run.scope(before)
 
-	if len(before) == 0 && opts.Workload == "" {
+	if len(before) == 0 && opts.Workload == "" && len(opts.Expected) == 0 {
 		before = []Workload{{Key: StackWorkloadKey(stack.EndpointID, stack.Name, ""), Kind: KindStack}}
 	}
 
@@ -252,16 +257,17 @@ func (r *Recorder) supersede(state *stackState, run *Run, keys []string) {
 	}
 }
 
-// scope keeps the workloads of the run's service, if it is limited to one.
+// scope keeps the workloads of the run's service, if it is limited to one, or the
+// workloads it expects digests of, such as the services a rollback deploys.
 func (run *Run) scope(workloads []Workload) []Workload {
-	if run.opts.Workload == "" {
+	if run.opts.Workload == "" && len(run.opts.Expected) == 0 {
 		return workloads
 	}
 
 	key := StackWorkloadKey(run.stack.EndpointID, run.stack.Name, run.opts.Workload)
-	scoped := make([]Workload, 0, 1)
+	scoped := make([]Workload, 0, max(1, len(run.opts.Expected)))
 	for _, w := range workloads {
-		if w.Key == key {
+		if _, expected := run.opts.Expected[w.Key]; (run.opts.Workload != "" && w.Key == key) || expected {
 			scoped = append(scoped, w)
 		}
 	}
@@ -377,6 +383,9 @@ func (run *Run) apply(after []Workload, deployErr error) {
 			entry.Outcome = portainer.ImageUpdateOutcomeUnknown
 			entry.Message = replacingMessage
 			entry.DeployedDigest = ""
+		case run.unexpected(w):
+			entry.Outcome = portainer.ImageUpdateOutcomeFailed
+			entry.Message = unexpectedMessage
 		default:
 			entry.Outcome = portainer.ImageUpdateOutcomeSuccess
 			entry.Message = ""
@@ -429,6 +438,13 @@ func (run *Run) apply(after []Workload, deployErr error) {
 			run.remove(entry)
 		}
 	}
+}
+
+// unexpected tells a workload that settled on another digest than the run expected.
+func (run *Run) unexpected(w Workload) bool {
+	expected, ok := run.opts.Expected[w.Key]
+
+	return ok && expected != w.Digest
 }
 
 // claim makes the run the owner of a workload it found added, unless another run
@@ -499,10 +515,16 @@ func (run *Run) applyUnknown(deployErr error) {
 		}
 
 		entry.FinishedAt = now
-		if deployErr != nil {
+		_, verify := run.opts.Expected[entry.WorkloadKey]
+		switch {
+		case deployErr != nil:
 			entry.Outcome = portainer.ImageUpdateOutcomeFailed
 			entry.Message = failedMessage
-		} else {
+		case verify:
+			// The digest it had to run could not be checked
+			entry.Outcome = portainer.ImageUpdateOutcomeUnknown
+			entry.Message = unknownMessage
+		default:
 			entry.Outcome = portainer.ImageUpdateOutcomeSuccess
 			if run.recorder.inspector != nil {
 				entry.Message = unknownMessage
@@ -635,6 +657,15 @@ func (run *Run) audit() {
 	}
 
 	writeActivity(run.recorder.store, run.recorder.now(), run.opts.Actor.Name, entries)
+}
+
+// Workloads reads what the services of a Compose or Swarm stack run now.
+func (r *Recorder) Workloads(ctx context.Context, endpoint *portainer.Endpoint, stack *portainer.Stack) ([]Workload, error) {
+	if r == nil || r.inspector == nil {
+		return nil, errors.New("the stack workloads cannot be inspected")
+	}
+
+	return r.inspector.Workloads(ctx, endpoint, stack)
 }
 
 // workloads reads the stack's workloads; ok is false when they could not be read.

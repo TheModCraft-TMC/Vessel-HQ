@@ -174,6 +174,10 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 			Message: err.Error(),
 		})
 		if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+				return err
+			}
+
 			return tx.Stack().Update(stack.ID, stack)
 		}); err != nil {
 			log.Warn().Err(err).Str("context", "StackStart").Msg("Unable to update stack status after failed start attempt")
@@ -187,6 +191,9 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		{Status: portainer.StackStatusActive, Time: time.Now().Unix()},
 	}
 	err = handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+			return err
+		}
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
 			return httperror.InternalServerError("Unable to update stack status", err)
 		}

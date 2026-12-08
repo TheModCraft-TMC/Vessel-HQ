@@ -85,6 +85,10 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 		_, automaticRun := r.Context().Value(automationContextKey{}).(automationBinding)
 		freshOutdated := false
 		for _, image := range snapshot.Images {
+			if image.Policy == delivery.PolicyPinned {
+				// The deployment keeps pinned services on their digest
+				continue
+			}
 			if image.Status == "outdated" {
 				freshOutdated = true
 			}

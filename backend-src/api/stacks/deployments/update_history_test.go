@@ -152,3 +152,66 @@ func TestForcedGitOpsRepullWithoutNewImageRecordsNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, logs)
 }
+
+// pinCapturingDeployer records the pins of the stack each deployment gets.
+type pinCapturingDeployer struct {
+	noopDeployer
+	pins *atomic.Pointer[map[string]portainer.StackImagePin]
+}
+
+func (d pinCapturingDeployer) DeployComposeStack(_ context.Context, stack *portainer.Stack, _ *portainer.Endpoint, _ []portainer.Registry, _, _, _ bool) error {
+	pins := stack.ImagePins
+	d.pins.Store(&pins)
+
+	return nil
+}
+
+// pinningGitService sets pins while GitOps fetches the repository, the way a
+// rollback started meanwhile would.
+type pinningGitService struct {
+	portainer.GitService
+	pin func()
+}
+
+func (g pinningGitService) LatestCommitID(ctx context.Context, repositoryURL, referenceName, username, password string, tlsSkipVerify bool) (string, error) {
+	g.pin()
+
+	return g.GitService.LatestCommitID(ctx, repositoryURL, referenceName, username, password, tlsSkipVerify)
+}
+
+// A Git sync of a pinned stack deploys the pinned images and keeps the pins,
+// including pins set while the repository was fetched.
+func TestGitOpsKeepsImagePins(t *testing.T) {
+	t.Parallel()
+
+	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 26)
+	pins := map[string]portainer.StackImagePin{"web": {Image: "nginx:1.27@sha256:aaaa", Digest: "sha256:aaaa"}}
+
+	git := pinningGitService{GitService: testhelpers.NewGitService(nil, "newHash"), pin: func() {
+		require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			stack, err := tx.Stack().Read(stackID)
+			if err != nil {
+				return err
+			}
+			stack.ImagePins = pins
+
+			return tx.Stack().Update(stackID, stack)
+		}))
+	}}
+
+	deployer := pinCapturingDeployer{pins: &atomic.Pointer[map[string]portainer.StackImagePin]{}}
+	require.NoError(t, RedeployWhenChanged(t.Context(), stackID, deployer, store, git, nil))
+
+	deployed := deployer.pins.Load()
+	require.NotNil(t, deployed, "the stack was deployed")
+	require.Equal(t, pins, *deployed)
+
+	var stack *portainer.Stack
+	require.NoError(t, store.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		stack, err = tx.Stack().Read(stackID)
+		return err
+	}))
+	require.Equal(t, pins, stack.ImagePins)
+	require.Equal(t, portainer.StackStatusActive, stack.Status)
+}

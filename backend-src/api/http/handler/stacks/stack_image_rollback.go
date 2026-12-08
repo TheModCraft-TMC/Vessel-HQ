@@ -1,0 +1,477 @@
+package stacks
+
+import (
+	"context"
+	"encoding/base64"
+	"maps"
+	"net/http"
+	"slices"
+	"time"
+
+	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
+	httperrors "github.com/portainer/portainer/api/http/errors"
+	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/stacks/deployments"
+	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
+	httperror "github.com/portainer/portainer/pkg/libhttp/error"
+	"github.com/portainer/portainer/pkg/libhttp/request"
+	"github.com/portainer/portainer/pkg/libhttp/response"
+
+	"github.com/pkg/errors"
+	"github.com/rs/zerolog/log"
+	"github.com/segmentio/encoding/json"
+)
+
+const maxRollbackServices = 100
+
+type stackImageRollbackPayload struct {
+	// Services to roll back, by stack file or Swarm service name. When empty, every
+	// service with a recorded previous digest is rolled back.
+	Services []string `json:"services" example:"web"`
+}
+
+func (payload *stackImageRollbackPayload) Validate(r *http.Request) error {
+	if len(payload.Services) > maxRollbackServices {
+		return errors.New("Too many services")
+	}
+
+	return nil
+}
+
+type stackImageRollbackResponse struct {
+	// Targets are the services being rolled back and the digests they return to
+	Targets []updatehistory.RollbackTarget `json:"targets"`
+	// ImagePins are the stack's digest pins, by stack file service name
+	ImagePins map[string]portainer.StackImagePin `json:"imagePins"`
+	// SchedulePaused tells that an automatic extension image schedule of the stack was switched to monitor-only
+	SchedulePaused bool `json:"schedulePaused"`
+}
+
+type stackImagePinsResponse struct {
+	// ImagePins are the stack's remaining digest pins, by stack file service name
+	ImagePins map[string]portainer.StackImagePin `json:"imagePins"`
+}
+
+// @id StackImageRollback
+// @summary Roll services of a stack back to their previous image digest
+// @description Roll back Compose or Swarm services to the digest they ran before their last recorded image
+// @description update, and pin them to it: every later deployment, Git sync, webhook or image update keeps
+// @description them on that digest until the pin is cleared. An automatic extension image schedule of the
+// @description stack is switched to monitor-only. The stored stack files are deployed as they are, without a
+// @description Git fetch; only the pinned images are pulled. A service is refused when it no longer runs the
+// @description digest its last update deployed, or when no previous digest is recorded.
+// @description The deployment is asynchronous: its outcome is written to the update history.
+// @description **Access policy**: restricted, same as updating the stack
+// @tags stacks
+// @security ApiKeyAuth
+// @security jwt
+// @accept json
+// @produce json
+// @param id path int true "Stack identifier"
+// @param body body stackImageRollbackPayload true "Services to roll back"
+// @success 200 {object} stackImageRollbackResponse "Rollback accepted"
+// @failure 400 "Invalid request"
+// @failure 403 "Permission denied"
+// @failure 404 "Stack not found"
+// @failure 409 "A deployment is in progress, or a service cannot be rolled back"
+// @failure 500 "Server error"
+// @failure 503 "Image update history unavailable"
+// @router /stacks/{id}/image_rollback [post]
+func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+	stackID, err := request.RetrieveNumericRouteVariableValue(r, "id")
+	if err != nil {
+		return httperror.BadRequest("Invalid stack identifier route variable", err)
+	}
+
+	var payload stackImageRollbackPayload
+	if err := request.DecodeAndValidateJSONPayload(r, &payload); err != nil {
+		return httperror.BadRequest("Invalid request payload", err)
+	}
+
+	if handler.UpdateHistory == nil {
+		return httperror.NewError(http.StatusServiceUnavailable, "Image update history is unavailable", nil)
+	}
+
+	var stack *portainer.Stack
+	var endpoint *portainer.Endpoint
+	var entries []portainer.ImageUpdateHistoryEntry
+	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var httpErr *httperror.HandlerError
+		stack, endpoint, httpErr = handler.authorizeImagePinChangeTx(tx, r, portainer.StackID(stackID))
+		if httpErr != nil {
+			return httpErr
+		}
+
+		entries, err = tx.ImageUpdateHistory().ReadByStack(stack.ID)
+		if err != nil {
+			return httperror.InternalServerError("Unable to read the image update history", err)
+		}
+
+		return nil
+	}); err != nil {
+		return response.TxErrorResponse(err)
+	}
+
+	if stackutils.IsRelativePathStack(stack) {
+		return httperror.BadRequest("Rollback is not available for stacks deployed from a relative path on the environment", nil)
+	}
+
+	if stack.Status == portainer.StackStatusDeploying {
+		return httperror.Conflict("Unable to roll back the stack", errors.New("Stack deployment is already in progress"))
+	}
+
+	current, err := handler.UpdateHistory.Workloads(r.Context(), endpoint, stack)
+	if err != nil {
+		return httperror.InternalServerError("Unable to read the images the stack's services run", err)
+	}
+
+	targets, refusals := updatehistory.PlanRollback(stack, entries, current, payload.Services)
+	if len(refusals) > 0 {
+		msg := "Unable to roll back: " + updatehistory.RefusedServices(refusals)
+		return httperror.Conflict(msg, errors.New(msg))
+	}
+
+	securityContext, err := security.RetrieveRestrictedRequestContext(r)
+	if err != nil {
+		return httperror.InternalServerError("Unable to retrieve info from request context", err)
+	}
+
+	var (
+		live             *portainer.Stack
+		previousPins     map[string]portainer.StackImagePin
+		deploymentConfig deployments.StackDeploymentConfiger
+		schedulePaused   bool
+		actor            updatehistory.Actor
+	)
+	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		live, err = tx.Stack().Read(stack.ID)
+		if err != nil {
+			return httperror.InternalServerError("Unable to find a stack with the specified identifier inside the database", err)
+		}
+
+		if reviewErr := checkExtensionReview(tx, r, live); reviewErr != nil {
+			return reviewErr
+		}
+
+		// The stack must still be the one the plan was made for
+		if live.Status == portainer.StackStatusDeploying || live.Name != stack.Name || live.EndpointID != stack.EndpointID || live.Type != stack.Type {
+			return httperror.Conflict("Unable to roll back the stack", errors.New("The stack changed or a deployment started; refresh and try again"))
+		}
+
+		user, err := tx.User().Read(securityContext.UserID)
+		if err != nil {
+			return httperror.InternalServerError("Unable to load user information from the database", err)
+		}
+		actor = updatehistory.UserActor(user)
+
+		previousPins = maps.Clone(live.ImagePins)
+		if live.ImagePins == nil {
+			live.ImagePins = map[string]portainer.StackImagePin{}
+		}
+		now := time.Now().Unix()
+		for _, target := range targets {
+			live.ImagePins[target.Service] = portainer.StackImagePin{Image: target.PinnedImage, Digest: target.ToDigest, PinnedAt: now, PinnedBy: user.Username}
+		}
+
+		live.UpdatedBy = user.Username
+		live.UpdateDate = now
+		stackutils.PrepareStackStatusForDeployment(live)
+		if err := tx.Stack().Update(live.ID, live); err != nil {
+			return httperror.InternalServerError("Unable to persist the stack changes inside the database", err)
+		}
+
+		if schedulePaused, err = pauseAutomaticImageSchedulesTx(tx, live); err != nil {
+			return httperror.InternalServerError("Unable to switch the stack's image schedule to monitor-only", err)
+		}
+
+		// Deploy the stored files as they are: no prune, no pull beyond the pinned images
+		switch live.Type {
+		case portainer.DockerSwarmStack:
+			deploymentConfig, err = deployments.CreateSwarmStackDeploymentConfigTx(tx, securityContext, live, endpoint, handler.FileService, handler.StackDeployer, false, false)
+		default:
+			deploymentConfig, err = deployments.CreateComposeStackDeploymentConfigTx(tx, securityContext, live, endpoint, handler.FileService, handler.StackDeployer, false, false, false)
+		}
+		if err != nil {
+			return httperror.InternalServerError("Unable to prepare the stack deployment", err)
+		}
+
+		writeImagePinActivityTx(tx, actor.Name, "image.rollback.requested", live, targetServices(targets), schedulePaused)
+
+		return nil
+	}); err != nil {
+		return response.TxErrorResponse(err)
+	}
+
+	services := targetServices(targets)
+	expected := make(map[string]string, len(targets))
+	for _, target := range targets {
+		expected[target.WorkloadKey] = target.ToDigest
+	}
+
+	// Compose deploys only the rolled back services, unless the stack is in error:
+	// then the whole stack is torn down and deployed again
+	if live.Type == portainer.DockerComposeStack && live.DeploymentStartStatus != portainer.StackStatusError {
+		deploymentConfig = selectedServicesDeployment{StackDeploymentConfiger: deploymentConfig, services: services}
+	}
+
+	deployment := handler.UpdateHistory.Deployment(deploymentConfig, endpoint, live, updatehistory.Options{
+		Trigger:  portainer.ImageUpdateTriggerRollback,
+		Actor:    actor,
+		Expected: expected,
+	})
+
+	postDeploy := func(ctx context.Context, deployErr error) {
+		if deployErr != nil {
+			handler.restoreImagePins(live.ID, services, previousPins)
+		}
+	}
+
+	go stackDeploy(handler.DataStore, live.ID, deployment, postDeploy)
+
+	return response.JSON(w, stackImageRollbackResponse{Targets: targets, ImagePins: pinsOrEmpty(live.ImagePins), SchedulePaused: schedulePaused})
+}
+
+// @id StackImagePinsClear
+// @summary Clear the image digest pins of a stack
+// @description Clear the digest pin of one service, or of every service, so that later deployments and
+// @description image updates use the image of the stack file again. Nothing is redeployed. An extension
+// @description image schedule a rollback switched to monitor-only stays so until it is changed.
+// @description **Access policy**: restricted, same as updating the stack
+// @tags stacks
+// @security ApiKeyAuth
+// @security jwt
+// @produce json
+// @param id path int true "Stack identifier"
+// @param service query string false "Stack file service name to unpin; every service when omitted"
+// @success 200 {object} stackImagePinsResponse "Success"
+// @failure 400 "Invalid request"
+// @failure 403 "Permission denied"
+// @failure 404 "Stack or pin not found"
+// @failure 500 "Server error"
+// @router /stacks/{id}/image_pins [delete]
+func (handler *Handler) stackImagePinsClear(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+	stackID, err := request.RetrieveNumericRouteVariableValue(r, "id")
+	if err != nil {
+		return httperror.BadRequest("Invalid stack identifier route variable", err)
+	}
+
+	service, _ := request.RetrieveQueryParameter(r, "service", true)
+
+	securityContext, err := security.RetrieveRestrictedRequestContext(r)
+	if err != nil {
+		return httperror.InternalServerError("Unable to retrieve info from request context", err)
+	}
+
+	var stack *portainer.Stack
+	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		var httpErr *httperror.HandlerError
+		stack, _, httpErr = handler.authorizeImagePinChangeTx(tx, r, portainer.StackID(stackID))
+		if httpErr != nil {
+			return httpErr
+		}
+
+		var cleared []string
+		if service == "" {
+			cleared = slices.Sorted(maps.Keys(stack.ImagePins))
+		} else if _, ok := stack.ImagePins[service]; ok {
+			cleared = []string{service}
+		} else {
+			return httperror.NotFound("The service is not pinned", nil)
+		}
+
+		if len(cleared) == 0 {
+			return nil
+		}
+
+		for _, name := range cleared {
+			delete(stack.ImagePins, name)
+		}
+		if len(stack.ImagePins) == 0 {
+			stack.ImagePins = nil
+		}
+
+		if err := tx.Stack().Update(stack.ID, stack); err != nil {
+			return httperror.InternalServerError("Unable to persist the stack changes inside the database", err)
+		}
+
+		username := ""
+		if user, err := tx.User().Read(securityContext.UserID); err == nil {
+			username = user.Username
+		}
+		writeImagePinActivityTx(tx, username, "image.pin.cleared", stack, cleared, false)
+
+		return nil
+	}); err != nil {
+		return response.TxErrorResponse(err)
+	}
+
+	return response.JSON(w, stackImagePinsResponse{ImagePins: pinsOrEmpty(stack.ImagePins)})
+}
+
+// authorizeImagePinChangeTx loads a Compose or Swarm stack the user may update, with the same
+// checks as a redeploy.
+func (handler *Handler) authorizeImagePinChangeTx(tx dataservices.DataStoreTx, r *http.Request, stackID portainer.StackID) (*portainer.Stack, *portainer.Endpoint, *httperror.HandlerError) {
+	stack, err := tx.Stack().Read(stackID)
+	if tx.IsErrObjectNotFound(err) {
+		return nil, nil, httperror.NotFound("Unable to find a stack with the specified identifier inside the database", err)
+	} else if err != nil {
+		return nil, nil, httperror.InternalServerError("Unable to find a stack with the specified identifier inside the database", err)
+	}
+
+	if reviewErr := checkExtensionReview(tx, r, stack); reviewErr != nil {
+		return nil, nil, reviewErr
+	}
+
+	securityContext, err := security.RetrieveRestrictedRequestContext(r)
+	if err != nil {
+		return nil, nil, httperror.InternalServerError("Unable to retrieve info from request context", err)
+	}
+
+	endpoint, err := tx.Endpoint().Endpoint(stack.EndpointID)
+	if tx.IsErrObjectNotFound(err) {
+		return nil, nil, httperror.NotFound("Unable to find the environment associated to the stack inside the database", err)
+	} else if err != nil {
+		return nil, nil, httperror.InternalServerError("Unable to find the environment associated to the stack inside the database", err)
+	}
+
+	if err := handler.requestBouncer.AuthorizedEndpointOperation(r, endpoint); err != nil {
+		return nil, nil, httperror.Forbidden("Permission denied to access environment", err)
+	}
+
+	if stack.Type != portainer.DockerComposeStack && stack.Type != portainer.DockerSwarmStack {
+		return nil, nil, httperror.BadRequest("Image pins require a Compose or Swarm stack", nil)
+	}
+
+	resourceControl, err := tx.ResourceControl().ResourceControlByResourceIDAndType(stackutils.ResourceControlID(stack.EndpointID, stack.Name), portainer.StackResourceControl)
+	if err != nil {
+		return nil, nil, httperror.InternalServerError("Unable to retrieve a resource control associated to the stack", err)
+	}
+
+	if access, err := handler.userCanAccessStack(securityContext, resourceControl); err != nil {
+		return nil, nil, httperror.InternalServerError("Unable to verify user authorizations to validate stack access", err)
+	} else if !access {
+		return nil, nil, httperror.Forbidden("Access denied to resource", httperrors.ErrResourceAccessDenied)
+	}
+
+	if canManage, err := handler.userCanManageStacks(securityContext, endpoint); err != nil {
+		return nil, nil, httperror.InternalServerError("Unable to verify user authorizations to validate stack management", err)
+	} else if !canManage {
+		errMsg := "Stack management is disabled for non-admin users"
+		return nil, nil, httperror.Forbidden(errMsg, errors.New(errMsg))
+	}
+
+	return stack, endpoint, nil
+}
+
+// restoreImagePins puts back the pins a failed rollback replaced: nothing was rolled
+// back, and a pin to a digest that cannot be deployed would break every later deployment.
+func (handler *Handler) restoreImagePins(stackID portainer.StackID, services []string, previous map[string]portainer.StackImagePin) {
+	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+
+		for _, service := range services {
+			if pin, ok := previous[service]; ok {
+				if stack.ImagePins == nil {
+					stack.ImagePins = map[string]portainer.StackImagePin{}
+				}
+				stack.ImagePins[service] = pin
+			} else {
+				delete(stack.ImagePins, service)
+			}
+		}
+		if len(stack.ImagePins) == 0 {
+			stack.ImagePins = nil
+		}
+
+		return tx.Stack().Update(stack.ID, stack)
+	}); err != nil {
+		log.Warn().Err(err).Int("stack_id", int(stackID)).Msg("unable to restore the image pins after a failed rollback")
+	}
+}
+
+// pauseAutomaticImageSchedulesTx switches the automatic extension image schedules of the
+// stack to monitor-only, so they do not move pinned services.
+func pauseAutomaticImageSchedulesTx(tx dataservices.DataStoreTx, stack *portainer.Stack) (bool, error) {
+	records, err := tx.NativeExtension().ReadAll()
+	if err != nil {
+		return false, err
+	}
+
+	paused := false
+	for _, record := range records {
+		if !record.PauseAutomaticImageSchedule(int(stack.EndpointID), int(stack.ID)) {
+			continue
+		}
+
+		if err := tx.NativeExtension().Update(record.ID, &record); err != nil {
+			return false, err
+		}
+		paused = true
+	}
+
+	return paused, nil
+}
+
+type imagePinActivity struct {
+	EnvironmentID  int      `json:"environmentId"`
+	StackID        int      `json:"stackId"`
+	Stack          string   `json:"stack"`
+	Services       []string `json:"services"`
+	SchedulePaused bool     `json:"schedulePaused,omitempty"`
+}
+
+// writeImagePinActivityTx writes an Activity log entry for a pin change. It holds no secrets.
+func writeImagePinActivityTx(tx dataservices.DataStoreTx, username, action string, stack *portainer.Stack, services []string, schedulePaused bool) {
+	payload, err := json.Marshal(imagePinActivity{
+		EnvironmentID:  int(stack.EndpointID),
+		StackID:        int(stack.ID),
+		Stack:          stack.Name,
+		Services:       services,
+		SchedulePaused: schedulePaused,
+	})
+	if err != nil {
+		return
+	}
+
+	if err := tx.ActivityLog().Create(&portainer.ActivityLog{
+		Timestamp: time.Now().Unix(),
+		Username:  username,
+		Action:    action,
+		Context:   updatehistory.ActivityContext,
+		Payload:   base64.StdEncoding.EncodeToString(payload),
+	}); err != nil {
+		log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to write the image pin activity entry")
+	}
+}
+
+func targetServices(targets []updatehistory.RollbackTarget) []string {
+	services := make([]string, 0, len(targets))
+	for _, target := range targets {
+		services = append(services, target.Service)
+	}
+
+	return services
+}
+
+func pinsOrEmpty(pins map[string]portainer.StackImagePin) map[string]portainer.StackImagePin {
+	if pins == nil {
+		return map[string]portainer.StackImagePin{}
+	}
+
+	return pins
+}
+
+// selectedServicesDeployment limits a Compose deployment to some services.
+type selectedServicesDeployment struct {
+	deployments.StackDeploymentConfiger
+	services []string
+}
+
+func (d selectedServicesDeployment) Deploy(ctx context.Context) error {
+	return d.StackDeploymentConfiger.Deploy(stackutils.WithSelectedServices(ctx, d.services))
+}

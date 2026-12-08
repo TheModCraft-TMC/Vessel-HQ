@@ -128,3 +128,66 @@ func TestDeliveryBrokerBindingAdminAndResponseRedaction(t *testing.T) {
 	require.NoError(t, store.NativeExtension().Update(record.ID, &record))
 	require.Equal(t, 403, call(token, payload).Code)
 }
+
+// A service a rollback pinned is skipped: it neither blocks a stack-wide update of
+// the other services nor makes an automatic schedule deploy.
+func TestPinnedWorkloadsAreSkippedByImageUpdates(t *testing.T) {
+	_, store := datastore.MustNewTestStore(t, true, false)
+	admin := &portainer.User{Username: "admin", Role: portainer.AdministratorRole}
+	require.NoError(t, store.User().Create(admin))
+	auth, err := jwt.NewService("1h", store)
+	require.NoError(t, err)
+	token, _, err := auth.GenerateToken(&portainer.TokenData{ID: admin.ID, Role: admin.Role})
+	require.NoError(t, err)
+
+	var permissions []domain.Permission
+	for _, capability := range []string{"stacks.images.read", "stacks.images.update", "stacks.images.configure", "stacks.images.auto-update"} {
+		permissions = append(permissions, domain.Permission{Capability: capability, EnvironmentIDs: []int{1}, StackIDs: []int{2}})
+	}
+	permissions = append(permissions, domain.Permission{Capability: "ui.native"})
+	record := domain.Record{Revision: 1, Status: "approved", TrustedNativeUI: true, Grants: permissions, Manifest: domain.Manifest{ID: "org.example.images", Name: "Images", Version: "1", APIVersion: "v1", PackageDigest: "sha256:" + strings.Repeat("b", 64), Permissions: permissions}}
+	require.NoError(t, store.NativeExtension().Create(&record))
+
+	h := NewHandler(security.NewRequestBouncer(t.Context(), store, auth, apikey.NewAPIKeyService(nil, nil)))
+	h.DataStore = store
+	h.AuthorizeUser = func(context.Context, int, int, int) error { return nil }
+	images := []delivery.Image{{Policy: delivery.PolicyPinned, Status: "skipped"}, {Policy: "manual", Status: "outdated"}}
+	h.DeliveryRead = func(context.Context, int, int, bool) (delivery.Snapshot, error) {
+		return delivery.Snapshot{EnvironmentID: 1, StackID: 2, Version: "review", Images: images}, nil
+	}
+	writes := 0
+	h.Redeploy = func(http.ResponseWriter, *http.Request, int, int, string, bool) *httperror.HandlerError {
+		writes++
+		return nil
+	}
+	call := func(p invokePayload) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(p)
+		r := httptest.NewRequest("POST", "/native-extensions/1/invoke", bytes.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	update := invokePayload{Revision: 1, PackageDigest: record.Manifest.PackageDigest, EnvironmentID: 1, StackID: 2, Operation: "stacks.images.update", Version: "review"}
+	result := call(update)
+	require.Equal(t, 200, result.Code, result.Body.String())
+	require.Equal(t, 1, writes)
+
+	configure := update
+	configure.Operation = "stacks.images.configure"
+	configure.Automation = &domain.ImageAutomation{Enabled: true, Mode: "automatic", IntervalMinutes: 5}
+	require.Equal(t, 200, call(configure).Code)
+
+	now := time.Now()
+	h.runImageAutomation(t.Context(), now)
+	require.Equal(t, 2, writes, "the other service's update still runs")
+
+	// Only the pinned service would change: nothing to deploy
+	images = images[:1]
+	h.runImageAutomation(t.Context(), now.Add(6*time.Minute))
+	require.Equal(t, 2, writes)
+	current, err := store.NativeExtension().Read(record.ID)
+	require.NoError(t, err)
+	require.Equal(t, "checked", current.ImageSchedule(1, 2).LastOutcome)
+}

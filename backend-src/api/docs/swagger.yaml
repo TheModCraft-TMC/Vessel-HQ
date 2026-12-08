@@ -4227,6 +4227,7 @@ definitions:
         - gitops
         - webhook
         - extension
+        - rollback
         - observed
         example: manual
       workload:
@@ -4270,6 +4271,7 @@ definitions:
     - gitops
     - webhook
     - extension
+    - rollback
     - observed
     type: string
     x-enum-varnames:
@@ -4278,6 +4280,7 @@ definitions:
     - ImageUpdateTriggerGitOps
     - ImageUpdateTriggerWebhook
     - ImageUpdateTriggerExtension
+    - ImageUpdateTriggerRollback
     - ImageUpdateTriggerObserved
   portainer.InternalAuthSettings:
     properties:
@@ -5138,6 +5141,13 @@ definitions:
         description: Stack Identifier
         example: 1
         type: integer
+      ImagePins:
+        additionalProperties:
+          $ref: '#/definitions/portainer.StackImagePin'
+        description: |-
+          ImagePins keeps services on an image digest, by Compose service name. Every
+          deployment of the stack runs these images until the pins are cleared.
+        type: object
       Name:
         description: Stack name
         example: myStack
@@ -5246,6 +5256,26 @@ definitions:
         $ref: '#/definitions/portainer.StackStatus'
       Time:
         type: integer
+    type: object
+  portainer.StackImagePin:
+    properties:
+      digest:
+        description: Digest is the pinned repository digest
+        example: sha256:4f2c...
+        type: string
+      image:
+        description: Image is the reference deployed instead of the stack file's,
+          digest included
+        example: nginx:1.27@sha256:4f2c...
+        type: string
+      pinnedAt:
+        description: PinnedAt is when the pin was set, in Unix seconds
+        example: 1765100000
+        type: integer
+      pinnedBy:
+        description: PinnedBy is the user who set the pin
+        example: admin
+        type: string
     type: object
   portainer.StackOption:
     properties:
@@ -7219,6 +7249,46 @@ definitions:
           cloning the Git repository.'
         type: boolean
     type: object
+  stacks.stackImagePinsResponse:
+    properties:
+      imagePins:
+        additionalProperties:
+          $ref: '#/definitions/portainer.StackImagePin'
+        description: ImagePins are the stack's remaining digest pins, by stack file
+          service name
+        type: object
+    type: object
+  stacks.stackImageRollbackPayload:
+    properties:
+      services:
+        description: |-
+          Services to roll back, by stack file or Swarm service name. When empty, every
+          service with a recorded previous digest is rolled back.
+        example:
+        - web
+        items:
+          type: string
+        type: array
+    type: object
+  stacks.stackImageRollbackResponse:
+    properties:
+      imagePins:
+        additionalProperties:
+          $ref: '#/definitions/portainer.StackImagePin'
+        description: ImagePins are the stack's digest pins, by stack file service
+          name
+        type: object
+      schedulePaused:
+        description: SchedulePaused tells that an automatic extension image schedule
+          of the stack was switched to monitor-only
+        type: boolean
+      targets:
+        description: Targets are the services being rolled back and the digests they
+          return to
+        items:
+          $ref: '#/definitions/updatehistory.RollbackTarget'
+        type: array
+    type: object
   stacks.stackMigratePayload:
     properties:
       EndpointID:
@@ -7325,6 +7395,13 @@ definitions:
         description: Stack Identifier
         example: 1
         type: integer
+      ImagePins:
+        additionalProperties:
+          $ref: '#/definitions/portainer.StackImagePin'
+        description: |-
+          ImagePins keeps services on an image digest, by Compose service name. Every
+          deployment of the stack runs these images until the pins are cleared.
+        type: object
       Name:
         description: Stack name
         example: myStack
@@ -7722,6 +7799,38 @@ definitions:
           map[string]interface{}
           children.
         type: object
+    type: object
+  updatehistory.RollbackTarget:
+    properties:
+      fromDigest:
+        description: FromDigest is the digest the service runs now
+        example: sha256:9a1b...
+        type: string
+      image:
+        description: Image is the reference the service runs, without digest
+        example: nginx:1.27
+        type: string
+      pinnedImage:
+        description: PinnedImage is the reference the service is pinned to
+        example: nginx:1.27@sha256:4f2c...
+        type: string
+      service:
+        description: Service is the service name in the stack files, which pins are
+          keyed by
+        example: web
+        type: string
+      toDigest:
+        description: ToDigest is the digest the service ran before its last update
+        example: sha256:4f2c...
+        type: string
+      workload:
+        description: 'Workload is the service name in the update history: Swarm prefixes
+          it with the stack name'
+        example: web
+        type: string
+      workloadKey:
+        example: 1/demo/web
+        type: string
     type: object
   useractivity.listResponse:
     properties:
@@ -25916,6 +26025,97 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: Redeploy a stack
+      tags:
+      - stacks
+  /stacks/{id}/image_pins:
+    delete:
+      description: |-
+        Clear the digest pin of one service, or of every service, so that later deployments and
+        image updates use the image of the stack file again. Nothing is redeployed. An extension
+        image schedule a rollback switched to monitor-only stays so until it is changed.
+        **Access policy**: restricted, same as updating the stack
+      operationId: StackImagePinsClear
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Stack file service name to unpin; every service when omitted
+        in: query
+        name: service
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/stacks.stackImagePinsResponse'
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack or pin not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Clear the image digest pins of a stack
+      tags:
+      - stacks
+  /stacks/{id}/image_rollback:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Roll back Compose or Swarm services to the digest they ran before their last recorded image
+        update, and pin them to it: every later deployment, Git sync, webhook or image update keeps
+        them on that digest until the pin is cleared. An automatic extension image schedule of the
+        stack is switched to monitor-only. The stored stack files are deployed as they are, without a
+        Git fetch; only the pinned images are pulled. A service is refused when it no longer runs the
+        digest its last update deployed, or when no previous digest is recorded.
+        The deployment is asynchronous: its outcome is written to the update history.
+        **Access policy**: restricted, same as updating the stack
+      operationId: StackImageRollback
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Services to roll back
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/stacks.stackImageRollbackPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Rollback accepted
+          schema:
+            $ref: '#/definitions/stacks.stackImageRollbackResponse'
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack not found
+        "409":
+          description: A deployment is in progress, or a service cannot be rolled
+            back
+        "500":
+          description: Server error
+        "503":
+          description: Image update history unavailable
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Roll services of a stack back to their previous image digest
       tags:
       - stacks
   /stacks/{id}/image_update_history:
