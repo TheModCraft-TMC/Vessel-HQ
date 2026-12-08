@@ -158,8 +158,13 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 			return reviewErr
 		}
 
-		// The stack must still be the one the plan was made for
-		if live.Status == portainer.StackStatusDeploying || live.Name != stack.Name || live.EndpointID != stack.EndpointID || live.Type != stack.Type {
+		// The stack, its pins and its history must still be the ones the plan was made from
+		current, err := tx.ImageUpdateHistory().ReadByStack(stack.ID)
+		if err != nil {
+			return httperror.InternalServerError("Unable to read the image update history", err)
+		}
+		if live.Status == portainer.StackStatusDeploying || live.Name != stack.Name || live.EndpointID != stack.EndpointID || live.Type != stack.Type ||
+			live.UpdateDate != stack.UpdateDate || !maps.Equal(live.ImagePins, stack.ImagePins) || !slices.Equal(current, entries) {
 			return httperror.Conflict("Unable to roll back the stack", errors.New("The stack changed or a deployment started; refresh and try again"))
 		}
 
@@ -378,6 +383,11 @@ func (handler *Handler) stackImagePinsClear(w http.ResponseWriter, r *http.Reque
 		stack, _, httpErr = handler.authorizeImagePinChangeTx(tx, r, portainer.StackID(stackID))
 		if httpErr != nil {
 			return httpErr
+		}
+
+		// A running rollback settles its pins when it ends
+		if stack.Status == portainer.StackStatusDeploying {
+			return httperror.Conflict("Unable to unpin the service", errors.New("Stack deployment is in progress; try again when it ends"))
 		}
 
 		var cleared []string

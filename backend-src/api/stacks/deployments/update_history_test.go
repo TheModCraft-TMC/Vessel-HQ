@@ -215,3 +215,35 @@ func TestGitOpsKeepsImagePins(t *testing.T) {
 	require.Equal(t, pins, stack.ImagePins)
 	require.Equal(t, portainer.StackStatusActive, stack.Status)
 }
+
+// A Git sync that finds another deployment started while it fetched the
+// repository, such as a rollback, does not deploy over it or copy its pins.
+func TestGitOpsSkipsWhileAnotherDeploymentRuns(t *testing.T) {
+	t.Parallel()
+
+	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 27)
+	git := pinningGitService{GitService: testhelpers.NewGitService(nil, "newHash"), pin: func() {
+		require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			stack, err := tx.Stack().Read(stackID)
+			if err != nil {
+				return err
+			}
+			stack.Status = portainer.StackStatusDeploying
+			stack.ImagePins = map[string]portainer.StackImagePin{"web": {Image: "nginx@sha256:aaaa"}}
+
+			return tx.Stack().Update(stackID, stack)
+		}))
+	}}
+
+	deployer := pinCapturingDeployer{pins: &atomic.Pointer[map[string]portainer.StackImagePin]{}}
+	require.NoError(t, RedeployWhenChanged(t.Context(), stackID, deployer, store, git, nil))
+	require.Nil(t, deployer.pins.Load(), "nothing was deployed")
+
+	var stack *portainer.Stack
+	require.NoError(t, store.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		stack, err = tx.Stack().Read(stackID)
+		return err
+	}))
+	require.Equal(t, portainer.StackStatusDeploying, stack.Status, "the other deployment's status is left alone")
+}

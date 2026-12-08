@@ -229,16 +229,32 @@ func redeployWhenChangedSecondStage(
 		return nil
 	}
 
+	busy := false
 	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		// The pins a rollback set while the repository was fetched apply to this deployment
-		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+		stored, err := tx.Stack().Read(stack.ID)
+		if err != nil {
 			return err
 		}
+
+		// Another deployment, such as a rollback, started while the repository was fetched
+		if stored.Status == portainer.StackStatusDeploying {
+			busy = true
+			return nil
+		}
+
+		// The pins set or cleared meanwhile apply to this deployment
+		stack.ImagePins = stored.ImagePins
 
 		stackutils.PrepareStackStatusForDeployment(stack)
 		return tx.Stack().Update(stack.ID, stack)
 	}); err != nil {
 		return errors.WithMessagef(err, "failed to set the deploying status for stack %v", stack.ID)
+	}
+
+	if busy {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another deployment of the stack is in progress")
+
+		return nil
 	}
 
 	previousDeploymentInfo := stack.CurrentDeploymentInfo

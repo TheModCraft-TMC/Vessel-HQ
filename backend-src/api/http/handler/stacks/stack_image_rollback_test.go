@@ -41,11 +41,18 @@ type switchingInspector struct {
 	deployed      bool
 	runningBefore []updatehistory.Workload
 	runningAfter  []updatehistory.Workload
+	// onRead runs, once, when the workloads are first read: between the plan and its commit
+	onRead func()
 }
 
 func (i *switchingInspector) Workloads(context.Context, *portainer.Endpoint, *portainer.Stack) ([]updatehistory.Workload, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+
+	if i.onRead != nil {
+		i.onRead()
+		i.onRead = nil
+	}
 
 	if i.deployed {
 		return i.runningAfter, nil
@@ -584,4 +591,59 @@ func TestRedeployOfAPinnedStackKeepsThePin(t *testing.T) {
 	require.Equal(t, 1, s.deployer.calls)
 	require.True(t, s.deployer.pull)
 	require.Equal(t, pins, s.deployer.pins)
+}
+
+// What the plan was made from must not change before it is committed.
+func TestStackImageRollbackRevalidatesItsPlanWhenCommitting(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(s *rollbackTestSetup){
+		"an update was recorded": func(s *rollbackTestSetup) {
+			require.NoError(t, s.store.ImageUpdateHistory().Create(&portainer.ImageUpdateHistoryEntry{
+				WorkloadKey: updatehistory.StackWorkloadKey(s.stack.EndpointID, s.stack.Name, "web"), EnvironmentID: s.stack.EndpointID, StackID: s.stack.ID,
+				Workload: "web", PreviousDigest: rollbackDigestB, DeployedDigest: rollbackDigestC, Trigger: portainer.ImageUpdateTriggerWebhook,
+				Outcome: portainer.ImageUpdateOutcomeSuccess, StartedAt: 200,
+			}))
+		},
+		"a pin was set": func(s *rollbackTestSetup) {
+			stack, err := s.store.Stack().Read(s.stack.ID)
+			require.NoError(t, err)
+			stack.ImagePins = map[string]portainer.StackImagePin{"db": {Image: "postgres@" + rollbackDigestC, Digest: rollbackDigestC}}
+			require.NoError(t, s.store.Stack().Update(stack.ID, stack))
+		},
+		"the stack was updated": func(s *rollbackTestSetup) {
+			stack, err := s.store.Stack().Read(s.stack.ID)
+			require.NoError(t, err)
+			stack.UpdateDate = 300
+			require.NoError(t, s.store.Stack().Update(stack.ID, stack))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := setupRollback(t, portainer.DockerComposeStack, rollbackDigestB)
+			s.inspector.onRead = func() { change(s) }
+
+			rec := s.rollback(t, rollbackRequest(s.stack.ID, `{"services":["web"]}`))
+			require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "refresh and try again")
+			require.Zero(t, s.deployer.calls)
+		})
+	}
+}
+
+func TestStackImagePinsClearIsRefusedWhileDeploying(t *testing.T) {
+	t.Parallel()
+
+	s := setupRollback(t, portainer.DockerComposeStack, rollbackDigestB)
+	s.stack.Status = portainer.StackStatusDeploying
+	s.stack.ImagePins = map[string]portainer.StackImagePin{"web": {Image: "nginx:1.27@" + rollbackDigestA, Digest: rollbackDigestA}}
+	require.NoError(t, s.store.Stack().Update(s.stack.ID, s.stack))
+
+	rec := s.rollback(t, mockCreateStackRequestWithSecurityContext(http.MethodDelete, fmt.Sprintf("/stacks/%d/image_pins", s.stack.ID), nil))
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+
+	stack, err := s.store.Stack().Read(s.stack.ID)
+	require.NoError(t, err)
+	require.Len(t, stack.ImagePins, 1)
 }

@@ -290,6 +290,10 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		if reviewErr := checkExtensionReview(tx, r, live); reviewErr != nil {
 			return reviewErr
 		}
+		// Another deployment, such as a rollback, started while the repository was cloned
+		if live.Status == portainer.StackStatusDeploying {
+			return httperror.Conflict("Unable to redeploy the stack", errors.New("Stack deployment is already in progress"))
+		}
 		// Pins set or cleared while the repository was cloned stay as they are
 		stack.ImagePins = live.ImagePins
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
@@ -306,6 +310,11 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 
 		return fillStackGitConfig(tx, userContext, stack)
 	}); err != nil {
+		var handlerErr *httperror.HandlerError
+		if errors.As(err, &handlerErr) {
+			return handlerErr
+		}
+
 		return httperror.InternalServerError("Unable to persist the stack changes inside the database", errors.Wrap(err, "failed to update the stack"))
 	}
 
