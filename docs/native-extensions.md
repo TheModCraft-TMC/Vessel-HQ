@@ -504,39 +504,62 @@ never written to the Activity log or server logs (logs name the host at most),
 and extension backends cannot read it.
 
 When a scheduled check (monitor-only or automatic) finds a registry digest that
-a workload does not run, Vessel sends one `POST` per schedule, image reference
-(`repository:tag`) and new digest. The JSON body is:
+a workload does not run, Vessel sends one `POST` per schedule, repository and new
+digest; tags that resolve to the same digest share one notification. The JSON
+body is:
 
 ```json
 {
   "event": "image.update.available",
-  "id": "stable id for this schedule, image and digest",
+  "id": "stable id for this schedule, repository and digest",
   "environmentId": 1,
   "environmentName": "production",
   "stackId": 2,
   "stack": "web",
-  "image": "docker.io/library/nginx:1.27",
   "repository": "docker.io/library/nginx",
+  "image": "docker.io/library/nginx:1.27",
+  "images": ["docker.io/library/nginx:1.27", "docker.io/library/nginx:latest"],
   "newDigest": "sha256:…",
   "workloadKey": "first affected workload",
   "service": "app",
   "runningDigest": "sha256:…",
-  "workloads": [{ "workloadKey": "…", "name": "app", "runningDigest": "sha256:…" }],
+  "workloads": [
+    { "workloadKey": "…", "name": "app", "image": "docker.io/library/nginx:1.27", "runningDigest": "sha256:…" }
+  ],
+  "workloadCount": 1,
   "mode": "monitor-only",
   "detectedAt": "2026-12-08T10:00:00Z"
 }
 ```
 
-The `X-Vessel-Event-Id` header repeats `id`, so receivers can recognise a retry.
-The last notified digest per schedule and image is persisted, so restarts do
-not resend it. A failed send (connection error, timeout, non-2xx or redirect)
-is retried by later runs, at most three attempts per digest. Each attempt adds
-an `extension.images.notification.sent` or `.failed` Activity log entry.
+`workloads` lists at most 20 entries; `workloadCount` has the total. The
+`X-Vessel-Event-Id` header repeats `id`, so receivers can recognise a retry.
 
-Sends run from a small bounded queue, never inside a datastore transaction, with
-a 5 second timeout, no redirects and a capped, discarded response body. They
-always use a public-only transport: loopback, private, link-local (including
-`169.254.169.254`) and other special-purpose addresses are refused at connect
-time, whatever the SSRF allowlist mode, and HTTP proxies are not used. Scheduled
-registry lookups are spaced to one per registry host every 250 ms across all
-schedules; disabled schedules make no registry calls.
+The delivery state of each repository and digest is persisted for 30 days (at
+most 200 per schedule), so restarts, recreated or stopped workloads and registry
+rollbacks do not resend a digest. The event is stored with its delivery: a failed
+send (connection error, timeout, non-2xx or redirect) is retried by later runs
+even after the workload was updated, at most three attempts per digest.
+Replacing the URL gives failed and abandoned deliveries another three attempts;
+clearing it drops the delivery state, and so does deleting the stack. Each
+attempt adds an `extension.images.notification.sent` or `.failed` Activity log
+entry.
+
+Sends run from a 16-job queue, never inside a datastore transaction; a run
+claims no more deliveries than the queue can take and leaves the rest for the
+next run without using an attempt. Right before each send the worker rechecks
+that the schedule is enabled, the approval, grants and owner still allow it,
+the delivery is still outstanding, and uses the target stored at that moment;
+otherwise the send is dropped without using an attempt. Sends have a 5 second
+timeout, follow no redirects and discard a capped response body. They always use
+a public-only transport: loopback, private, link-local (including
+`169.254.169.254` and Azure's `168.63.129.16`), IPv4-compatible and other
+special-purpose addresses are refused at connect time, whatever the SSRF
+allowlist mode, and HTTP proxies are not used. Hosts written as non-canonical
+numbers (such as `2130706433` or `127.1`) are refused when the URL is saved.
+
+Scheduled registry lookups are spaced to one per registry host every 250 ms
+across all schedules. The spacing counts against the 30 second budget of each
+check: a stack with very many images on one registry (more than about 100
+distinct lookups) can end as `check-failed`. Disabled schedules make no registry
+calls.
