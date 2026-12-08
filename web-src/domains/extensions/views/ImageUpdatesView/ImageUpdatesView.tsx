@@ -437,6 +437,7 @@ function ScheduleForm({
         <input
           id={webhookId}
           type="url"
+          className="w-96 max-w-full"
           inputMode="url"
           autoComplete="off"
           spellCheck={false}
