@@ -208,6 +208,8 @@ function ExtensionAction({
           enabled: boolean;
           mode: 'monitor-only' | 'automatic';
           intervalMinutes: number;
+          /** Write-only webhook target. Omit to keep the stored one, `''` removes it. */
+          notifyWebhookUrl?: string;
         };
       }
     ) => {

@@ -8,9 +8,11 @@ import (
 	"github.com/gorilla/mux"
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/docker/images"
 	"github.com/portainer/portainer/api/http/security"
 	domain "github.com/portainer/portainer/api/nativeextensions"
 	"github.com/portainer/portainer/api/nativeextensions/delivery"
+	"github.com/portainer/portainer/api/nativeextensions/imagenotify"
 	extensionrpc "github.com/portainer/portainer/api/nativeextensions/rpc"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	librequest "github.com/portainer/portainer/pkg/libhttp/request"
@@ -32,10 +34,12 @@ type Handler struct {
 	deploymentMutex   sync.Mutex
 	runtimeRequests   runtimeBudget
 	PublishSafetyTrip func()
+	notifier          *imagenotify.Notifier
+	registryPacer     *images.RegistryPacer
 }
 
 func NewHandler(b security.BouncerService) *Handler {
-	h := &Handler{Router: mux.NewRouter()}
+	h := &Handler{Router: mux.NewRouter(), registryPacer: images.NewRegistryPacer(registryLookupInterval)}
 	h.Handle("/native-extensions/slots", b.RestrictedAccess(httperror.LoggerHandler(h.slots))).Methods("GET")
 	h.Handle("/native-extensions/{id}/traffic-stream", b.RestrictedAccess(security.ReadOnlyOperation(httperror.LoggerHandler(h.trafficStream)))).Methods("POST")
 	h.Handle("/native-extensions/{id}/invoke", b.RestrictedAccess(httperror.LoggerHandler(h.invoke))).Methods("POST")
@@ -70,6 +74,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 func publicRecord(record domain.Record) domain.Record {
 	record.Note = nil
 	record.Settings = nil
+	record.ImageNotifications = nil
 	return record
 }
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -106,6 +111,7 @@ func (h *Handler) persistRegistration(r *http.Request, m domain.Manifest, availa
 				v.Note = old.Note
 				v.Settings = old.Settings
 				v.ImageAutomations = old.ImageSchedules()
+				v.ImageNotifications = old.ImageNotifications
 				v.DisableImageSchedules()
 				break
 			}

@@ -310,6 +310,9 @@ func (c *DigestClient) checkStatus(ctx context.Context, images []*Image, digests
 			remoteDigest, _ = rd.(digest.Digest)
 		}
 		if remoteDigest == "" {
+			if err := PaceRegistry(ctx, img.Domain); err != nil {
+				return Error, newest, err
+			}
 			remoteDigest, err = c.RemoteDigest(ctx, *img)
 			if err != nil {
 				log.Error().Str("image", img.String()).Msg("error when fetch remote digest for image")
