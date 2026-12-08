@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: backend-security-${{ github.ref }}
+  group: backend-security-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
