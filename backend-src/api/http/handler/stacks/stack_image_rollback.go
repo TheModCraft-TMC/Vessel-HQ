@@ -55,6 +55,12 @@ func (payload *stackImageRollbackPayload) Validate(r *http.Request) error {
 	return nil
 }
 
+// rollbackAllowedStatus tells whether a stack in this status can be rolled back:
+// it must run and no deployment may be in progress.
+func rollbackAllowedStatus(status portainer.StackStatus) bool {
+	return status == portainer.StackStatusActive
+}
+
 // matchesExpected tells whether the plan is the rollback the user confirmed.
 func matchesExpected(targets []updatehistory.RollbackTarget, expected []expectedRollback) bool {
 	if len(expected) == 0 {
@@ -161,6 +167,13 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 		return httperror.Conflict("Unable to roll back the stack", errors.New("Stack deployment is already in progress"))
 	}
 
+	// A rollback deploys only the rolled back services: it would neither start a
+	// stopped stack nor recover one in error
+	if !rollbackAllowedStatus(stack.Status) {
+		msg := "Rollback needs a running stack; start or redeploy the stack first"
+		return httperror.Conflict(msg, errors.New(msg))
+	}
+
 	current, err := handler.UpdateHistory.Workloads(r.Context(), endpoint, stack)
 	if err != nil {
 		return httperror.InternalServerError("Unable to read the images the stack's services run", err)
@@ -204,7 +217,7 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 		if err != nil {
 			return httperror.InternalServerError("Unable to read the image update history", err)
 		}
-		if live.Status == portainer.StackStatusDeploying || live.Name != stack.Name || live.EndpointID != stack.EndpointID || live.Type != stack.Type ||
+		if !rollbackAllowedStatus(live.Status) || live.Name != stack.Name || live.EndpointID != stack.EndpointID || live.Type != stack.Type ||
 			live.UpdateDate != stack.UpdateDate || !maps.Equal(live.ImagePins, stack.ImagePins) || !slices.Equal(current, entries) {
 			return httperror.Conflict("Unable to roll back the stack", errors.New("The stack changed or a deployment started; refresh and try again"))
 		}
@@ -259,9 +272,8 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 		expected[target.WorkloadKey] = target.ToDigest
 	}
 
-	// Compose deploys only the rolled back services, unless the stack is in error:
-	// then the whole stack is torn down and deployed again
-	if live.Type == portainer.DockerComposeStack && live.DeploymentStartStatus != portainer.StackStatusError {
+	// Compose deploys only the rolled back services
+	if live.Type == portainer.DockerComposeStack {
 		deploymentConfig = selectedServicesDeployment{StackDeploymentConfiger: deploymentConfig, services: services}
 	}
 

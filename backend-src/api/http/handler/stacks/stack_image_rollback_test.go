@@ -323,6 +323,21 @@ func TestStackImageRollbackRefusals(t *testing.T) {
 		require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	})
 
+	for name, status := range map[string]portainer.StackStatus{"stopped stack": portainer.StackStatusInactive, "stack in error": portainer.StackStatusError} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := setupRollback(t, portainer.DockerComposeStack, rollbackDigestB)
+			s.stack.Status = status
+			require.NoError(t, s.store.Stack().Update(s.stack.ID, s.stack))
+
+			rec := s.rollback(t, rollbackRequest(s.stack.ID, `{}`))
+			require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "start or redeploy the stack first")
+			require.Zero(t, s.deployer.calls)
+		})
+	}
+
 	t.Run("relative path stack", func(t *testing.T) {
 		t.Parallel()
 
