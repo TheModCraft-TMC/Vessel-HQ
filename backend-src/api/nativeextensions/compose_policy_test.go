@@ -29,6 +29,8 @@ func TestComposePermissionValidation(t *testing.T) {
 		{{Capability: LabelsReadCapability, EnvironmentIDs: []int{1}, OwnedStacks: true}},
 		{{Capability: LabelsReadCapability, EnvironmentIDs: []int{1}, LabelPrefixes: []string{"example."}}},
 		{{Capability: "stacks.gitops.sync", EnvironmentIDs: []int{1}, OwnedStacks: true}},
+		// Topology reads go through the gRPC gateway, which only knows explicit stack scopes.
+		{{Capability: "stacks.network.read", EnvironmentIDs: []int{1}, OwnedStacks: true}},
 		{{Capability: "stacks.images.read", EnvironmentIDs: []int{1}, StackIDs: []int{2}, PublishPorts: true}},
 		{{Capability: "stacks.images.read", EnvironmentIDs: []int{1}, StackIDs: []int{2}, LabelPrefixes: []string{"example."}}},
 	}

@@ -398,6 +398,7 @@ test('accepts Compose deployment with owned-stack reads and label prefixes', asy
 
 for (const [name, permission, message] of [
   ['owned writes', { capability: 'stacks.images.update', environmentIds: [1], ownedStacks: true }, /Owned stack scopes/],
+  ['owned topology reads', { capability: 'stacks.network.read', environmentIds: [1], ownedStacks: true }, /Owned stack scopes/],
   ['stack IDs on deploy', { capability: 'stacks.compose.deploy', environmentIds: [1], stackIds: [1] }, /Stack scopes only/],
   ['global deploy', { capability: 'stacks.compose.deploy', environmentIds: [] }, /permission scopes/],
   ['label reads without prefixes', { capability: 'stacks.labels.read', environmentIds: [1], ownedStacks: true }, /require label prefixes/],

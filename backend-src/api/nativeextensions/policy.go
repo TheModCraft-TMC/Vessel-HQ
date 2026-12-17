@@ -37,7 +37,7 @@ const ComposeDeployCapability = "stacks.compose.deploy"
 const LabelsReadCapability = "stacks.labels.read"
 
 // ownedStackCapabilities may use OwnedStacks instead of explicit stack IDs.
-var ownedStackCapabilities = []string{"stacks.network.read", "stacks.delivery.read", "stacks.images.read", LabelsReadCapability}
+var ownedStackCapabilities = []string{"stacks.delivery.read", "stacks.images.read", LabelsReadCapability}
 
 type UISlot struct {
 	ID    string `json:"id"`

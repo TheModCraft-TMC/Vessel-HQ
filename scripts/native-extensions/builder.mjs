@@ -116,7 +116,7 @@ export async function verify(root, file, digest) {
 }
 
 // Mirrors the host rules for Compose deployment and label scopes.
-const ownedStackCapabilities = ['stacks.network.read', 'stacks.delivery.read', 'stacks.images.read', 'stacks.labels.read'];
+const ownedStackCapabilities = ['stacks.delivery.read', 'stacks.images.read', 'stacks.labels.read'];
 const deniedLabelPrefixes = ['com.docker.', 'io.portainer.', 'io.vesselhq.', 'traefik.', 'org.opencontainers.', 'com.centurylinklabs.', 'com.getarcaneapp.'];
 function validateComposeScopes(permission) {
   if (permission.ownedStacks !== undefined && (typeof permission.ownedStacks !== 'boolean' || !ownedStackCapabilities.includes(permission.capability)))
