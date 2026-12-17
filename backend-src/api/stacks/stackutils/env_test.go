@@ -145,14 +145,15 @@ func TestRemoveGeneratedEnvFiles(t *testing.T) {
 			{ID: 2, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/2", WorkflowID: 1, Env: vars},                                                     // older version's file
 			{ID: 3, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/3", WorkflowID: 1, SecretMappings: []portainer.StackSecretMapping{{SourceID: 1}}}, // older version's file
 			{ID: 4, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/4", WorkflowID: 1},                                                                // repository's file
-			{ID: 5, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/5"},                                                                               // editor stack, variables cleared: unsure
+			{ID: 5, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/5", FromAppTemplate: true},                                                        // detached Git stack, variables cleared: unsure
 			{ID: 6, Type: portainer.DockerSwarmStack, ProjectPath: elsewhere + "/6", Env: vars},                                                                      // Swarm writes none
 			{ID: 7, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/7", Env: vars},                                                                    // no file
 			{ID: 8, Type: portainer.DockerComposeStack, WorkflowID: 1, SupportRelativePath: true, FilesystemPath: "/srv", Env: vars},                                 // older version's file: images were pulled here
 			{ID: 9, Type: portainer.DockerComposeStack, Env: vars},                                                                                                   // stack.env is a folder
+			{ID: 10, Type: portainer.DockerComposeStack},                                                                                                             // editor stack, variables cleared: older version's file
 		}
 
-		removed := []string{write("1", marked), write("2", "A=1\n"), write("3", "A=1\n"), write("2-old", marked), write("99", marked), write("8", "A=1\n")}
+		removed := []string{write("1", marked), write("2", "A=1\n"), write("3", "A=1\n"), write("2-old", marked), write("99", marked), write("8", "A=1\n"), write("10", "A=1\n")}
 		kept := []string{write("4", "FROM_REPO=1\n"), write("6", "A=1\n"), write("4-old", "FROM_REPO=1\n"), write("98", "A=1\n"), write("9/stack.env", "A=1\n")}
 		unsure := write("5", "A=1\n")
 		require.NoError(t, os.WriteFile(filesystem.JoinPaths(dataRoot, "compose", "not-a-folder"), nil, 0o600))

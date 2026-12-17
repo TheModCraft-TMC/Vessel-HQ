@@ -281,7 +281,13 @@ func envFileOwnerOf(path string, stack *portainer.Stack) (envFileOwner, error) {
 	}
 
 	if stack.WorkflowID == 0 {
-		// An editor stack, or a Git stack detached from its repository
+		if !stack.FromAppTemplate && stack.GitCheckoutCommit == "" {
+			// An editor, upload or project stack: its own files are Compose files only, and
+			// detaching a Git stack sets FromAppTemplate
+			return envFileVessel, nil
+		}
+
+		// A Git stack detached from its repository, or an app template stack
 		return envFileUnsure, nil
 	}
 
