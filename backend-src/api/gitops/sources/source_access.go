@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"errors"
 	"fmt"
 
 	portainer "github.com/portainer/portainer/api"
@@ -35,4 +36,33 @@ func ValidateGitSourceAccess(tx gitSourceStore, userContext source.UserContext, 
 	}
 
 	return src, nil
+}
+
+// ValidateSecretMappingsAccess checks that the user may read the Vault source of every secret
+// mapping. A missing source and a source the user may not read give the same answer, so the check
+// does not tell which sources exist.
+func ValidateSecretMappingsAccess(tx gitSourceStore, userContext source.UserContext, mappings []portainer.StackSecretMapping) *httperror.HandlerError {
+	for _, mapping := range mappings {
+		if mapping.SourceID == 0 {
+			msg := "A Vault source is required for every secret mapping"
+			return httperror.BadRequest(msg, errors.New(msg))
+		}
+
+		src, err := tx.Source().Read(userContext, mapping.SourceID)
+		if err != nil {
+			if tx.IsErrObjectNotFound(err) || errors.Is(err, source.ErrNotEnoughPermission) {
+				msg := fmt.Sprintf("You cannot use secret source %d", mapping.SourceID)
+				return httperror.Forbidden(msg, errors.New(msg))
+			}
+
+			return httperror.InternalServerError("Unable to read secret source", err)
+		}
+
+		if src.Type != portainer.SourceTypeVault || src.Vault == nil {
+			msg := fmt.Sprintf("Secret source %d is not a Vault source", mapping.SourceID)
+			return httperror.BadRequest(msg, errors.New(msg))
+		}
+	}
+
+	return nil
 }

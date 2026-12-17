@@ -80,6 +80,10 @@ func (handler *Handler) createSwarmStackFromFileContent(w http.ResponseWriter, r
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
+		return httpErr
+	}
+
 	payload.Name = handler.SwarmStackManager.NormalizeStackName(payload.Name)
 
 	isUnique, err := handler.checkUniqueStackNameInDocker(endpoint, payload.Name, 0, true)
@@ -217,6 +221,10 @@ func (handler *Handler) createSwarmStackFromGitRepository(w http.ResponseWriter,
 	var payload swarmStackFromGitRepositoryPayload
 	if err := request.DecodeAndValidateJSONPayload(r, &payload); err != nil {
 		return httperror.BadRequest("Invalid request payload", err)
+	}
+
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
+		return httpErr
 	}
 
 	payload.Name = handler.SwarmStackManager.NormalizeStackName(payload.Name)
