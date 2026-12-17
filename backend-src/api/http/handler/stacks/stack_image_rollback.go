@@ -289,7 +289,10 @@ func (handler *Handler) stackImageRollback(w http.ResponseWriter, r *http.Reques
 		handler.finishRollback(live, actor.Name, deployment.result(), previousPins, pausedSchedules)
 	}
 
-	go stackDeploy(handler.DataStore, live.ID, deployment, postDeploy)
+	// The history entry ends with the verified result, not only the deployment's
+	recorded := handler.historyDeployment(deployment, live, handler.requestAttempt(r, portainer.StackDeploymentActionRollback))
+
+	go stackDeploy(handler.DataStore, live.ID, recorded, postDeploy)
 
 	return response.JSON(w, stackImageRollbackResponse{Targets: targets, ImagePins: pinsOrEmpty(live.ImagePins), SchedulePaused: len(pausedSchedules) > 0})
 }

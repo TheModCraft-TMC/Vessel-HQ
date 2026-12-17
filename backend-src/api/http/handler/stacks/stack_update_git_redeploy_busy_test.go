@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices/source"
@@ -16,6 +17,7 @@ import (
 	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/testhelpers"
+	"github.com/portainer/portainer/api/stacks/checkoutlock"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 
 	"github.com/stretchr/testify/require"
@@ -54,10 +56,17 @@ func TestStackGitRedeployDoesNotChangeTheFilesOfADeployingStack(t *testing.T) {
 	for name, tc := range map[string]struct {
 		deployingBefore bool
 		deployingDuring bool
-		wantClones      int32
+		// waitForCheckout holds the checkout, as a GitOps fetch does, and marks the
+		// stack as deploying before it lets go
+		waitForCheckout bool
+		// fetchHangs holds the checkout for longer than the request lasts
+		fetchHangs bool
+		wantClones int32
 	}{
-		"deployment already running":       {deployingBefore: true, wantClones: 0},
-		"deployment started while cloning": {deployingDuring: true, wantClones: 1},
+		"deployment already running":            {deployingBefore: true, wantClones: 0},
+		"deployment started while cloning":      {deployingDuring: true, wantClones: 1},
+		"deployment started while fetching too": {waitForCheckout: true, wantClones: 0},
+		"a fetch that hangs":                    {fetchHangs: true, wantClones: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -121,7 +130,32 @@ func TestStackGitRedeployDoesNotChangeTheFilesOfADeployingStack(t *testing.T) {
 			}))
 
 			rr := httptest.NewRecorder()
-			handler.ServeHTTP(rr, req)
+			if tc.waitForCheckout {
+				// Stack 1 of this test's own store; the lock is shared, so other
+				// subtests may wait briefly too
+				unlock := checkoutlock.Lock(1)
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					handler.ServeHTTP(rr, req)
+				}()
+
+				time.Sleep(200 * time.Millisecond)
+				stored, err := store.Stack().Read(1)
+				require.NoError(t, err)
+				stored.Status = portainer.StackStatusDeploying
+				require.NoError(t, store.Stack().Update(1, stored))
+				unlock()
+				<-done
+			} else if tc.fetchHangs {
+				unlock := checkoutlock.Lock(1)
+				ctx, cancel := context.WithTimeout(req.Context(), 100*time.Millisecond)
+				handler.ServeHTTP(rr, req.WithContext(ctx))
+				cancel()
+				unlock()
+			} else {
+				handler.ServeHTTP(rr, req)
+			}
 
 			require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
 			require.Equal(t, tc.wantClones, clones.Load())
@@ -134,7 +168,9 @@ func TestStackGitRedeployDoesNotChangeTheFilesOfADeployingStack(t *testing.T) {
 			stored, err := store.Stack().Read(1)
 			require.NoError(t, err)
 			require.Equal(t, redeployOldCommit, stored.GitCheckoutCommit)
-			require.Equal(t, portainer.StackStatusDeploying, stored.Status, "the other deployment's status is left alone")
+			if !tc.fetchHangs {
+				require.Equal(t, portainer.StackStatusDeploying, stored.Status, "the other deployment's status is left alone")
+			}
 			require.Zero(t, deployer.calls)
 		})
 	}

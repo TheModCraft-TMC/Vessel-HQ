@@ -6,6 +6,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 
@@ -19,6 +20,8 @@ type stackBuildProcess interface {
 	// files on disk, or clones the git repository.
 	prepare(ctx context.Context, payload *StackPayload, userID portainer.UserID) error
 	saveStack() (*portainer.Stack, error)
+	// builtStack returns the stack being built, before or after it is saved
+	builtStack() *portainer.Stack
 	deploy(ctx context.Context, endpoint *portainer.Endpoint) error
 	cleanUp() error
 	// postDeploy runs after a successful deployment: for git builders it enables
@@ -48,7 +51,13 @@ func BuildAndAsyncDeploy(ctx context.Context, dataStore dataservices.DataStore, 
 		return nil, httperror.InternalServerError("Failed to save stack", err)
 	}
 
-	go deploy(dataStore, builder, stack.ID, endpoint)
+	// The deployment outlives the request: take the attempt and a copy of the
+	// stack the response does not touch
+	recorder, attempt, _ := deployhistory.AttemptFromContext(ctx)
+	recorded := *stack
+	history := func() *deployhistory.Run { return recorder.Begin(ctx, &recorded, attempt) }
+
+	go deploy(dataStore, builder, stack.ID, endpoint, history)
 
 	return stack, nil
 }
@@ -80,7 +89,14 @@ func BuildAndDeploy(ctx context.Context, dataStore dataservices.DataStore, build
 	deployCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stackutils.InlineDeployTimeout)
 	defer cancel()
 
+	// The stack is saved only once it deployed: the entry is written when it ends,
+	// so a failed creation, which leaves no stack, leaves no entry either
+	recorder, attempt, _ := deployhistory.AttemptFromContext(ctx)
+	history := recorder.Begin(ctx, builder.builtStack(), attempt)
+	defer history.Release()
+
 	if err := builder.deploy(deployCtx, endpoint); err != nil {
+		history.Finish(err)
 		return nil, httperror.InternalServerError("Failed to deploy stack", err)
 	}
 
@@ -88,6 +104,7 @@ func BuildAndDeploy(ctx context.Context, dataStore dataservices.DataStore, build
 	if err != nil {
 		return nil, httperror.InternalServerError("Failed to save stack", err)
 	}
+	history.Finish(nil)
 
 	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		stackutils.UpdateStackStatusFromDeploymentResult(stack, nil)
@@ -103,12 +120,16 @@ func BuildAndDeploy(ctx context.Context, dataStore dataservices.DataStore, build
 	return stack, nil
 }
 
-func deploy(dataStore dataservices.DataStore, builder stackBuildProcess, stackID portainer.StackID, endpoint *portainer.Endpoint) {
+func deploy(dataStore dataservices.DataStore, builder stackBuildProcess, stackID portainer.StackID, endpoint *portainer.Endpoint, beginHistory func() *deployhistory.Run) {
 	backgroundCtx := context.Background()
 	ctx, cancel := context.WithTimeout(backgroundCtx, 15*time.Minute)
 	defer cancel()
 
+	history := beginHistory()
+	defer history.Release()
+
 	deployErr := builder.deploy(ctx, endpoint)
+	history.Finish(deployErr)
 
 	var stack *portainer.Stack
 

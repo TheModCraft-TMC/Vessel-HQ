@@ -849,6 +849,8 @@
     "keyPath": "",
     "selfSigned": false
   },
+  "stack_deployment_files": null,
+  "stack_deployment_history": null,
   "stacks": [
     {
       "AdditionalFiles": null,
