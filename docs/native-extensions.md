@@ -290,7 +290,7 @@ background worker. Never mount production data or credentials into its builder.
 All paths are under `/api` and require an authenticated Vessel administrator;
 these are core administration operations, not an alternate extension runtime API.
 JSON uses camelCase. JSON requests reject unknown fields and bodies larger than
-128 KiB. The package endpoint accepts one multipart `file` up to 64 MiB.
+256 KiB. The package endpoint accepts one multipart `file` up to 64 MiB.
 
 | Method and path | Body / behavior |
 | --- | --- |

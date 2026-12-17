@@ -50,8 +50,9 @@ export function PermissionReview({
   const requestsCompose = extension.manifest.permissions.some(
     (permission) => permission.capability === composeDeploy
   );
-  const composeSelected = selected.some((key) =>
-    key.startsWith(`${composeDeploy}:`)
+  const composeSelected = selected.some(
+    (key) =>
+      key.startsWith(`${composeDeploy}:`) && key !== `${composeDeploy}:ports`
   );
 
   function toggle(key: string) {

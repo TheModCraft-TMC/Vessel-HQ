@@ -504,3 +504,38 @@ it('grants Compose deploy only after the root warning is acknowledged, with owne
     })
   );
 });
+
+it('does not block saving when only the publish ports option is checked', async () => {
+  const onApprove = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(
+    <PermissionReview
+      extension={{
+        ...extension,
+        manifest: {
+          ...extension.manifest,
+          permissions: [
+            {
+              capability: 'stacks.compose.deploy',
+              environmentIds: [1],
+              publishPorts: true,
+            },
+          ],
+        },
+      }}
+      busy={false}
+      onCancel={vi.fn()}
+      onApprove={onApprove}
+    />
+  );
+
+  await user.click(screen.getByLabelText('Allow publishing ports on the host'));
+  const save = screen.getByRole('button', { name: 'Save permission approval' });
+  expect(save).toBeEnabled();
+  await user.click(save);
+
+  // Without an environment, nothing about Compose is granted.
+  expect(onApprove).toHaveBeenCalledWith(
+    expect.objectContaining({ grants: [] })
+  );
+});

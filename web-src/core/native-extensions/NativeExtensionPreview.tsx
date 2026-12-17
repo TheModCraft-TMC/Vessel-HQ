@@ -154,6 +154,9 @@ function ApprovedPreview({ extensionId }: { extensionId: string }) {
   const hasCompose = !!record?.grants.some((p) =>
     composeCapabilities.has(p.capability)
   );
+  const canDeploy = !!record?.grants.some(
+    (p) => p.capability === 'stacks.compose.deploy'
+  );
   const compose = useMemo(
     () =>
       hasCompose
@@ -207,7 +210,7 @@ function ApprovedPreview({ extensionId }: { extensionId: string }) {
   return (
     <>
       <p role="status">
-        {compose
+        {canDeploy
           ? 'Native extension page with approved Compose deployment. Every deployment opens a Vessel review first.'
           : 'Native extension preview. Infrastructure runtime access is unavailable.'}{' '}
         This code is trusted to run in your console browser context.

@@ -39,12 +39,19 @@ function snapshot(input: ComposeDeployInput): ComposeDeployInput {
     stackFileContent: String(input.stackFileContent),
     env: Array.from(input.env, (entry) => ({
       name: String(entry.name),
-      value: entry.value === undefined ? undefined : String(entry.value),
+      value: optionalText(entry.value),
       secret: entry.secret === true,
       description:
         entry.description === undefined ? undefined : String(entry.description),
     })),
   };
+}
+
+/** An empty value counts as missing, so the host dialog asks for it. */
+function optionalText(value: unknown) {
+  if (value === undefined) return undefined;
+  const text = String(value);
+  return text === '' ? undefined : text;
 }
 
 /** Plain variables are sent with the plan; secrets only after the host dialog. */

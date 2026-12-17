@@ -128,6 +128,7 @@ func TestEscapes(t *testing.T) {
 		"network label variable": base + "networks:\n  web:\n    labels:\n      example.a: ${POSTGRES_DB}\n",
 		"binary tag":             base + "    labels:\n      example.a: !!binary JHtQT1NUR1JFU19EQn0=\n",
 		"custom tag":             base + "    command: !custom id\n",
+		"volume subpath":         base + "    volumes:\n      - type: volume\n        source: data\n        target: /data\n        volume:\n          subpath: x\nvolumes:\n  data: {}\n",
 		"int tag on string":      base + "    environment:\n      A: !!int \"5\"\n",
 	}
 	for name, content := range cases {
@@ -140,6 +141,13 @@ func TestEscapes(t *testing.T) {
 				t.Fatalf("refusal leaks a value: %v", err)
 			}
 		})
+	}
+}
+
+func TestLongVolumeWithNocopy(t *testing.T) {
+	content := "services:\n  app:\n    image: alpine:3\n    volumes:\n      - type: volume\n        source: data\n        target: /data\n        volume:\n          nocopy: true\nvolumes:\n  data: {}\n"
+	if _, err := Check(context.Background(), []byte(content), env, opts()); err != nil {
+		t.Fatalf("expected nocopy to pass: %v", err)
 	}
 }
 
@@ -164,13 +172,16 @@ func TestPortsWhenApproved(t *testing.T) {
 }
 
 func TestEnvNamesAndValues(t *testing.T) {
-	for _, name := range []string{"COMPOSE_PROFILES", "compose_file", "DOCKER_HOST", "PORTAINER_X", "1BAD", "A-B", "PATH"} {
+	for _, name := range []string{"COMPOSE_PROFILES", "compose_file", "DOCKER_HOST", "PORTAINER_X", "1BAD", "A-B"} {
 		if ValidateEnvName(name) == nil {
 			t.Errorf("expected %s to be refused", name)
 		}
 	}
-	if err := ValidateEnvName("SESSION_SECRET"); err != nil {
-		t.Errorf("expected SESSION_SECRET to pass: %v", err)
+	// The answer must not depend on the server's own environment.
+	for _, name := range []string{"SESSION_SECRET", "PATH", "HOME"} {
+		if err := ValidateEnvName(name); err != nil {
+			t.Errorf("expected %s to pass: %v", name, err)
+		}
 	}
 	for _, value := range []string{"a\nB=1", "a\r", "${HOME}", "a'b", "a\"b", "a\\b", "a #c", " lead", "x\x00"} {
 		if ValidateEnvValue(value) == nil {

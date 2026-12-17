@@ -64,8 +64,13 @@ func NewHandler(b security.BouncerService) *Handler {
 	h.Handle("/native-extensions/{id}", b.AdminAccess(httperror.LoggerHandler(h.remove))).Methods("DELETE")
 	return h
 }
+
+// maxRequestBytes leaves room for a full Compose file after JSON escaping,
+// plus its variables.
+const maxRequestBytes = 256 * 1024
+
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128*1024))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
 		return err

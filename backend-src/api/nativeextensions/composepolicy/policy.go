@@ -143,11 +143,8 @@ func ValidateEnvName(name string) error {
 			return refuse("variable %s uses a reserved prefix", name)
 		}
 	}
-	// Compose prefers the server's own process environment over the stack's
-	// env file, so such a name would read the server's value.
-	if _, ok := os.LookupEnv(name); ok {
-		return refuse("variable %s is reserved by the host", name)
-	}
+	// Compose only reads COMPOSE_ and PORTAINER_ names from the server's own
+	// environment, and both prefixes are reserved above.
 	return nil
 }
 
@@ -429,6 +426,17 @@ func checkServiceVolumes(service string, node *yaml.Node, declared map[string]bo
 			for key := range fields {
 				if !slices.Contains([]string{"type", "source", "target", "read_only", "volume"}, key) {
 					return refuse("service %s: volume key %q is not allowed", service, key)
+				}
+			}
+			if options := fields["volume"]; options != nil {
+				extra, err := mapping(options, "volume options")
+				if err != nil {
+					return err
+				}
+				for key := range extra {
+					if key != "nocopy" {
+						return refuse("service %s: volume option %q is not allowed", service, key)
+					}
 				}
 			}
 			if t := fields["type"]; t == nil || t.Value != "volume" {

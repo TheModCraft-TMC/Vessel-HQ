@@ -218,3 +218,26 @@ it('deploys the file that was reviewed even if the extension changes its input',
     binding
   );
 });
+
+it('asks in the host dialog for a variable the extension left empty', async () => {
+  vi.mocked(invokeExtensionCompose)
+    .mockResolvedValueOnce(plan({ missing: ['API_TOKEN'] }))
+    .mockResolvedValueOnce({ accepted: true, mode: 'create', stackId: 9 });
+  const review = vi.fn().mockResolvedValue({ API_TOKEN: 'typed' });
+  const host = createComposeHost(registration, undefined, undefined, review);
+
+  await host.deploy({ ...input, env: [{ name: 'API_TOKEN', value: '' }] });
+
+  expect(invokeExtensionCompose).toHaveBeenNthCalledWith(
+    1,
+    7,
+    'stacks.compose.validate',
+    expect.objectContaining({
+      compose: expect.objectContaining({ env: [{ name: 'API_TOKEN' }] }),
+    }),
+    binding
+  );
+  expect(review).toHaveBeenCalledWith('Release deployer', expect.anything(), [
+    { name: 'API_TOKEN', description: undefined, stored: false },
+  ]);
+});

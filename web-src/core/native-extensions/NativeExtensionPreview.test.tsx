@@ -238,3 +238,22 @@ it('keeps stack-only packages off the page but renders packages that also have a
     })
   );
 });
+
+it('does not claim Compose deployment for a page that only reads labels', async () => {
+  setQuery([
+    record({
+      grants: [
+        { capability: 'ui.native', environmentIds: [] },
+        {
+          capability: 'stacks.labels.read',
+          environmentIds: [1],
+          ownedStacks: true,
+          labelPrefixes: ['example.'],
+        },
+      ],
+    }),
+  ]);
+  render(<NativeExtensionPreview extensionId={extensionId} />);
+  expect(await screen.findByText('Inspector native content')).toBeVisible();
+  expect(screen.getByRole('status')).not.toHaveTextContent('Compose');
+});
