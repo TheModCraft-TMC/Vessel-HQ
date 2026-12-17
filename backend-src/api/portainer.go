@@ -1449,6 +1449,15 @@ type (
 		// ExtensionOwner names the native extension registration that created this
 		// stack. Only that registration may rewrite it through the extension API.
 		ExtensionOwner *StackExtensionOwner `json:"ExtensionOwner,omitempty"`
+		// ExtensionResources lists the Docker volumes and networks extension writes
+		// declared for this stack. Only this stack may reuse them.
+		ExtensionResources *StackExtensionResources `json:"ExtensionResources,omitempty"`
+	}
+
+	// StackExtensionResources are Docker resource names claimed by an extension stack.
+	StackExtensionResources struct {
+		Volumes  []string `json:"Volumes"`
+		Networks []string `json:"Networks"`
 	}
 
 	// StackExtensionOwner binds a stack to the extension registration that created it.

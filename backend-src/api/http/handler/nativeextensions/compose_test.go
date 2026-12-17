@@ -41,7 +41,8 @@ func (f *fakeComposeStacks) ResolveExtensionComposeTarget(_ context.Context, env
 	return stacks.ExtensionComposeTarget{EnvironmentID: env, StackID: stack, ProjectName: "shop", Version: f.version, StoredEnv: f.stored}, nil
 }
 
-func (f *fakeComposeStacks) CheckExtensionResources(_ context.Context, _ int, _ string, _, _ []string, create bool) *httperror.HandlerError {
+func (f *fakeComposeStacks) CheckExtensionResources(_ context.Context, _, stackID int, _ string, _, _ []string) *httperror.HandlerError {
+	create := stackID == 0
 	f.creates = append(f.creates, create)
 	if f.volumeErr {
 		return httperror.Conflict("Volume belongs to another project", nil)

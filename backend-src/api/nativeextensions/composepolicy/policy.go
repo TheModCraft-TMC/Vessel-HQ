@@ -99,13 +99,21 @@ func variableRefs(value string) (map[string]bool, error) {
 			continue
 		}
 		next := value[i+1]
+		// Compose matches names without regard to case, which also lets some
+		// non-ASCII letters start or continue a name. Refuse them.
+		nonASCII := func(at int) bool { return at < len(value) && value[at] >= 0x80 }
 		switch {
+		case nonASCII(i + 1):
+			return nil, ErrPolicy
 		case next == '$':
 			i++
 		case isStart(next):
 			j := i + 1
 			for j < len(value) && isPart(value[j]) {
 				j++
+			}
+			if nonASCII(j) {
+				return nil, ErrPolicy
 			}
 			add(value[i+1:j], false)
 			i = j - 1
@@ -115,7 +123,7 @@ func variableRefs(value string) (map[string]bool, error) {
 				j++
 			}
 			name := value[i+2 : j]
-			if !envName.MatchString(name) || j >= len(value) {
+			if !envName.MatchString(name) || j >= len(value) || nonASCII(j) {
 				return nil, ErrPolicy
 			}
 			op := value[j:]

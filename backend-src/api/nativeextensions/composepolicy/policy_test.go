@@ -182,7 +182,7 @@ func TestVariableRefs(t *testing.T) {
 			t.Fatalf("got %v", refs)
 		}
 	}
-	for _, bad := range []string{"${}", "${1A}", "${A", "${A:x}", "${A!}"} {
+	for _, bad := range []string{"${}", "${1A}", "${A", "${A:x}", "${A!}", "$KEY", "$Aſ", "${ſAMPLE}", "${AK}"} {
 		if _, err := variableRefs(bad); err == nil {
 			t.Errorf("expected %q to be refused", bad)
 		}
@@ -274,5 +274,16 @@ func TestPortTextMatchesDocker(t *testing.T) {
 	}
 	if strings.Join(summary.Services[0].Ports, ",") != "127.0.0.1:8080->80/tcp" {
 		t.Fatalf("got %v", summary.Services[0].Ports)
+	}
+}
+
+func TestSummaryListsTheDefaultNetwork(t *testing.T) {
+	content := "services:\n  app:\n    image: alpine:3\n  other:\n    image: alpine:3\n    networks:\n      - web\nnetworks:\n  web: {}\n"
+	summary, err := Check(context.Background(), []byte(content), env, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(summary.Networks, ",") != "shop_default,shop_web" {
+		t.Fatalf("got %v", summary.Networks)
 	}
 }

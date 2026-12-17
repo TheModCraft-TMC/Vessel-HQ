@@ -4,14 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path"
+	"slices"
 	"strconv"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/gorilla/mux"
 	"github.com/moby/moby/client"
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/api/nativeextensions/delivery"
@@ -36,6 +42,10 @@ type ExtensionComposeRequest struct {
 	Content []byte
 	Env     []portainer.Pair
 	Owner   portainer.StackExtensionOwner
+	// Volumes and Networks are the Docker names the file declares. They are
+	// claimed for the stack before it deploys.
+	Volumes  []string
+	Networks []string
 }
 
 // ResolveExtensionComposeTarget checks that a create would not collide with any
@@ -84,6 +94,11 @@ func (h *Handler) ResolveExtensionComposeTarget(ctx context.Context, environment
 	if stack.WorkflowID != 0 || len(stack.SecretMappings) > 0 || len(stack.AdditionalFiles) > 0 {
 		return target, httperror.Conflict("The stack was changed to use Git, secret mappings or extra files; edit it in Vessel instead", nil)
 	}
+	// Vessel adds a .env file next to the stack file to its environment, which
+	// would decide what unset variables become.
+	if _, err := os.Stat(filesystem.JoinPaths(stack.ProjectPath, path.Dir(stack.EntryPoint), ".env")); err == nil {
+		return target, httperror.Conflict("The stack folder holds a .env file; edit the stack in Vessel instead", nil)
+	}
 	if stack.Status == portainer.StackStatusDeploying {
 		return target, httperror.Conflict("Stack deployment already in progress", nil)
 	}
@@ -97,12 +112,40 @@ func (h *Handler) ResolveExtensionComposeTarget(ctx context.Context, environment
 	return target, nil
 }
 
-// CheckExtensionResources refuses any existing volume for a new stack, a
-// volume of another Compose project for an update, and a network of another
-// Compose project, so a stack cannot mount another application's data or
-// join its network.
-func (h *Handler) CheckExtensionResources(ctx context.Context, environmentID int, projectName string, volumes, networks []string, create bool) *httperror.HandlerError {
-	if (len(volumes) == 0 && len(networks) == 0) || h.DockerClientFactory == nil {
+// CheckExtensionResources keeps an extension stack to its own Docker volumes
+// and networks. A name another extension stack claimed is refused, which also
+// covers deployments still starting. A volume or network that already exists in
+// Docker may only be reused by the stack that claimed it, so a stack cannot
+// mount data or join a network left by another project, even one of the same
+// name that was deleted. stackID is 0 for a new stack.
+func (h *Handler) CheckExtensionResources(ctx context.Context, environmentID, stackID int, projectName string, volumes, networks []string) *httperror.HandlerError {
+	if len(volumes) == 0 && len(networks) == 0 {
+		return nil
+	}
+	stacks, err := h.DataStore.Stack().ReadAll()
+	if err != nil {
+		return httperror.InternalServerError("Unable to check stack resources", nil)
+	}
+	own := portainer.StackExtensionResources{}
+	claimed := map[string]bool{}
+	for _, stack := range stacks {
+		if int(stack.EndpointID) != environmentID || stack.ExtensionResources == nil {
+			continue
+		}
+		if int(stack.ID) == stackID {
+			own = *stack.ExtensionResources
+			continue
+		}
+		for _, name := range append(slices.Clone(stack.ExtensionResources.Volumes), stack.ExtensionResources.Networks...) {
+			claimed[name] = true
+		}
+	}
+	for _, name := range append(slices.Clone(volumes), networks...) {
+		if claimed[name] {
+			return httperror.Conflict(name+" is used by another extension stack", nil)
+		}
+	}
+	if h.DockerClientFactory == nil {
 		return nil
 	}
 	endpoint, err := h.DataStore.Endpoint().Endpoint(portainer.EndpointID(environmentID))
@@ -122,13 +165,10 @@ func (h *Handler) CheckExtensionResources(ctx context.Context, environmentID int
 		if err != nil {
 			return httperror.InternalServerError("Unable to inspect volumes", nil)
 		}
-		// A new stack starts with new volumes: a volume left by a deleted stack
-		// of the same name may hold someone else's data.
-		if create {
-			return httperror.Conflict("Volume "+name+" already exists; remove it or use another stack name", nil)
-		}
-		if volume.Volume.Labels["com.docker.compose.project"] != projectName {
-			return httperror.Conflict("Volume "+name+" already exists and belongs to another project", nil)
+		// A volume left by a deleted stack of the same name may hold someone
+		// else's data, so the project label alone is not enough.
+		if !slices.Contains(own.Volumes, name) || volume.Volume.Labels["com.docker.compose.project"] != projectName {
+			return httperror.Conflict("Volume "+name+" already exists and this stack did not create it; remove it or use another name", nil)
 		}
 	}
 	// Compose reuses a network of the same name, whoever created it.
@@ -140,8 +180,8 @@ func (h *Handler) CheckExtensionResources(ctx context.Context, environmentID int
 		if err != nil {
 			return httperror.InternalServerError("Unable to inspect networks", nil)
 		}
-		if network.Network.Labels["com.docker.compose.project"] != projectName {
-			return httperror.Conflict("Network "+name+" already exists and belongs to another project", nil)
+		if !slices.Contains(own.Networks, name) || network.Network.Labels["com.docker.compose.project"] != projectName {
+			return httperror.Conflict("Network "+name+" already exists and this stack did not create it", nil)
 		}
 	}
 	return nil
@@ -162,7 +202,8 @@ func (h *Handler) DeployComposeFromExtension(r *http.Request, req ExtensionCompo
 			return 0, httperror.NotFound("Environment unavailable", nil)
 		}
 		owner := req.Owner
-		payload := stackbuilders.StackPayload{Name: req.Target.ProjectName, StackFileContent: req.Content, Env: req.Env, ExtensionOwner: &owner}
+		resources := portainer.StackExtensionResources{Volumes: slices.Clone(req.Volumes), Networks: slices.Clone(req.Networks)}
+		payload := stackbuilders.StackPayload{Name: req.Target.ProjectName, StackFileContent: req.Content, Env: req.Env, ExtensionOwner: &owner, ExtensionResources: &resources}
 		builder := stackbuilders.CreateComposeStackFileBuilder(user, h.DataStore, h.FileService, h.StackDeployer)
 		stack, httpErr := stackbuilders.BuildAndAsyncDeploy(r.Context(), h.DataStore, builder, &payload, endpoint, user.UserID)
 		if httpErr != nil {
@@ -174,11 +215,15 @@ func (h *Handler) DeployComposeFromExtension(r *http.Request, req ExtensionCompo
 		return int(stack.ID), nil
 	}
 
+	version, httpErr := h.claimExtensionResources(req)
+	if httpErr != nil {
+		return req.Target.StackID, httpErr
+	}
 	body, err := json.Marshal(updateComposeStackPayload{StackFileContent: string(req.Content), Env: req.Env, Prune: false})
 	if err != nil {
 		return 0, httperror.InternalServerError("Cannot prepare deployment", nil)
 	}
-	request := r.Clone(context.WithValue(r.Context(), extensionReviewKey{}, req.Target.Version))
+	request := r.Clone(context.WithValue(r.Context(), extensionReviewKey{}, version))
 	request.Method = http.MethodPut
 	request.URL.Path = "/stacks/" + strconv.Itoa(req.Target.StackID)
 	request.URL.RawQuery = "endpointId=" + strconv.Itoa(req.Target.EnvironmentID)
@@ -194,6 +239,59 @@ func (h *Handler) DeployComposeFromExtension(r *http.Request, req ExtensionCompo
 		return req.Target.StackID, httperror.NewError(sink.status, "Stack update was not accepted", nil)
 	}
 	return req.Target.StackID, nil
+}
+
+// claimExtensionResources adds the names an update declares to the stack's
+// claims before it deploys. It checks the reviewed version first and returns
+// the version after the change, which the update then checks.
+func (h *Handler) claimExtensionResources(req ExtensionComposeRequest) (string, *httperror.HandlerError) {
+	var version string
+	var httpErr *httperror.HandlerError
+	err := h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(portainer.StackID(req.Target.StackID))
+		if err != nil {
+			httpErr = httperror.NotFound("Stack unavailable", nil)
+			return err
+		}
+		current, err := delivery.ReviewVersionTx(tx, stack)
+		if err != nil {
+			return err
+		}
+		if current != req.Target.Version {
+			httpErr = httperror.Conflict("Stack changed; refresh before deploying", nil)
+			return errors.New("stack changed")
+		}
+		resources := portainer.StackExtensionResources{}
+		if stack.ExtensionResources != nil {
+			resources = *stack.ExtensionResources
+		}
+		resources.Volumes = union(resources.Volumes, req.Volumes)
+		resources.Networks = union(resources.Networks, req.Networks)
+		stack.ExtensionResources = &resources
+		if err := tx.Stack().Update(stack.ID, stack); err != nil {
+			return err
+		}
+		version, err = delivery.ReviewVersionTx(tx, stack)
+		return err
+	})
+	if httpErr != nil {
+		return "", httpErr
+	}
+	if err != nil {
+		return "", httperror.InternalServerError("Cannot record stack resources", nil)
+	}
+	return version, nil
+}
+
+func union(a, b []string) []string {
+	result := slices.Clone(a)
+	for _, name := range b {
+		if !slices.Contains(result, name) {
+			result = append(result, name)
+		}
+	}
+	slices.Sort(result)
+	return result
 }
 
 // discardResponse keeps stack handler responses, which contain deployment

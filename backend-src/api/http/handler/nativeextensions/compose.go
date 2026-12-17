@@ -27,7 +27,7 @@ import (
 // ComposeStacks is the stack handler surface extension Compose writes use.
 type ComposeStacks interface {
 	ResolveExtensionComposeTarget(ctx context.Context, environmentID, stackID int, name string, owner portainer.StackExtensionOwner) (stacks.ExtensionComposeTarget, *httperror.HandlerError)
-	CheckExtensionResources(ctx context.Context, environmentID int, projectName string, volumes, networks []string, create bool) *httperror.HandlerError
+	CheckExtensionResources(ctx context.Context, environmentID, stackID int, projectName string, volumes, networks []string) *httperror.HandlerError
 	DeployComposeFromExtension(r *http.Request, req stacks.ExtensionComposeRequest) (int, *httperror.HandlerError)
 }
 
@@ -210,7 +210,7 @@ func (h *Handler) invokeCompose(w http.ResponseWriter, r *http.Request, p invoke
 	binding := delivery.Authorization{RegistrationID: record.ID, Revision: record.Revision, PackageDigest: record.Manifest.PackageDigest, Capability: domain.ComposeDeployCapability, EnvironmentID: p.EnvironmentID, StackID: p.StackID, UserID: int(user.UserID)}
 	r = r.WithContext(delivery.WithAuthorization(r.Context(), binding))
 	target := stacks.ExtensionComposeTarget{EnvironmentID: p.EnvironmentID, StackID: p.StackID, ProjectName: plan.StackName, Version: plan.Version}
-	stackID, httpErr := h.ComposeStacks.DeployComposeFromExtension(r, stacks.ExtensionComposeRequest{Target: target, Content: content, Env: env, Owner: owner(*record)})
+	stackID, httpErr := h.ComposeStacks.DeployComposeFromExtension(r, stacks.ExtensionComposeRequest{Target: target, Content: content, Env: env, Owner: owner(*record), Volumes: plan.Summary.Volumes, Networks: plan.Summary.Networks})
 	plan.StackID = stackID
 	if httpErr != nil {
 		_ = h.auditCompose(r, *record, user.User.Username, p, plan, "failed")
@@ -305,7 +305,7 @@ func (h *Handler) planCompose(ctx context.Context, record domain.Record, grant d
 			plan.Missing = append(plan.Missing, name)
 		}
 	}
-	if httpErr := h.ComposeStacks.CheckExtensionResources(ctx, p.EnvironmentID, target.ProjectName, summary.Volumes, summary.Networks, p.StackID == 0); httpErr != nil {
+	if httpErr := h.ComposeStacks.CheckExtensionResources(ctx, p.EnvironmentID, p.StackID, target.ProjectName, summary.Volumes, summary.Networks); httpErr != nil {
 		return plan, nil, nil, httpErr
 	}
 	env := make([]portainer.Pair, 0, len(values))

@@ -21,6 +21,8 @@ type StackPayload struct {
 	SecretMappings []portainer.StackSecretMapping
 	// ExtensionOwner records the native extension that creates the stack.
 	ExtensionOwner *portainer.StackExtensionOwner `json:"-"`
+	// ExtensionResources records the volumes and networks the extension declared.
+	ExtensionResources *portainer.StackExtensionResources `json:"-"`
 	// Optional GitOps update configuration
 	AutoUpdate *portainer.AutoUpdateSettings
 	// Whether the stack is from a app template
