@@ -2,10 +2,13 @@ package stackutils
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -117,4 +120,90 @@ func TestBuildEnvMap_InvalidStackEnv_ReturnsError(t *testing.T) {
 	env, err := BuildEnvMap(stack)
 	require.ErrorContains(t, err, "failed to parse stack environment variables")
 	require.Nil(t, env)
+}
+
+func TestRemoveGeneratedEnvFiles(t *testing.T) {
+	t.Parallel()
+
+	for _, removeUnsure := range []bool{false, true} {
+		dataRoot := t.TempDir()
+		write := func(dir, content string) string {
+			path := filesystem.JoinPaths(dataRoot, "compose", dir, "stack.env")
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+			return path
+		}
+
+		marked := GeneratedEnvFileMarker + "A=1\n"
+		vars := []portainer.Pair{{Name: "A", Value: "1"}}
+
+		// Project paths point to another data folder, as after a move or a restore: the folder is
+		// found from the stack ID
+		elsewhere := filesystem.JoinPaths(t.TempDir(), "compose")
+		stacks := []portainer.Stack{
+			{ID: 1, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/1"},                                                                               // marked, no variables left
+			{ID: 2, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/2", WorkflowID: 1, Env: vars},                                                     // older version's file
+			{ID: 3, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/3", WorkflowID: 1, SecretMappings: []portainer.StackSecretMapping{{SourceID: 1}}}, // older version's file
+			{ID: 4, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/4", WorkflowID: 1},                                                                // repository's file
+			{ID: 5, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/5", FromAppTemplate: true},                                                        // detached Git stack, variables cleared: unsure
+			{ID: 6, Type: portainer.DockerSwarmStack, ProjectPath: elsewhere + "/6", Env: vars},                                                                      // Swarm writes none
+			{ID: 7, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/7", Env: vars},                                                                    // no file
+			{ID: 8, Type: portainer.DockerComposeStack, WorkflowID: 1, SupportRelativePath: true, FilesystemPath: "/srv", Env: vars},                                 // older version's file: images were pulled here
+			{ID: 9, Type: portainer.DockerComposeStack, Env: vars},                                                                                                   // stack.env is a folder
+			{ID: 10, Type: portainer.DockerComposeStack},                                                                                                             // editor stack, variables cleared: older version's file
+		}
+
+		removed := []string{write("1", marked), write("2", "A=1\n"), write("3", "A=1\n"), write("2-old", marked), write("99", marked), write("8", "A=1\n"), write("10", "A=1\n")}
+		kept := []string{write("4", "FROM_REPO=1\n"), write("6", "A=1\n"), write("4-old", "FROM_REPO=1\n"), write("98", "A=1\n"), write("9/stack.env", "A=1\n")}
+		unsure := write("5", "A=1\n")
+		require.NoError(t, os.WriteFile(filesystem.JoinPaths(dataRoot, "compose", "not-a-folder"), nil, 0o600))
+
+		require.NoError(t, RemoveGeneratedEnvFiles(stacks, dataRoot, removeUnsure))
+
+		for _, path := range removed {
+			assert.NoFileExists(t, path)
+		}
+		for _, path := range kept {
+			assert.FileExists(t, path)
+		}
+		if removeUnsure {
+			assert.NoFileExists(t, unsure)
+		} else {
+			assert.FileExists(t, unsure)
+		}
+	}
+}
+
+func TestRemoveGeneratedEnvFiles_NoComposeFolder(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, RemoveGeneratedEnvFiles([]portainer.Stack{{ID: 1, Type: portainer.DockerComposeStack}}, t.TempDir(), true))
+}
+
+func TestCopyDefaultEnvFile_DropsByteOrderMark(t *testing.T) {
+	t.Parallel()
+
+	path := filesystem.JoinPaths(t.TempDir(), ".env")
+	require.NoError(t, os.WriteFile(path, []byte(utf8BOM+"A=1\n"), 0o600))
+
+	var out strings.Builder
+	require.NoError(t, copyDefaultEnvFile(&out, path))
+	require.Equal(t, "A=1\n\n", out.String())
+}
+
+func TestRemoveGeneratedEnvFiles_ReadError(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root can read any file")
+	}
+
+	dataRoot := t.TempDir()
+	path := filesystem.JoinPaths(dataRoot, "compose", "1", "stack.env")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("A=1\n"), 0o000))
+
+	err := RemoveGeneratedEnvFiles([]portainer.Stack{{ID: 1, Type: portainer.DockerComposeStack}}, dataRoot, true)
+	require.Error(t, err)
+	require.FileExists(t, path)
 }

@@ -6,9 +6,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 
+	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/archive"
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
@@ -16,6 +19,7 @@ import (
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/portainer/portainer/api/internal/testhelpers"
+	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/pkg/fips"
 
 	"github.com/stretchr/testify/require"
@@ -296,4 +300,62 @@ func TestRestoreArchive_WrongPassword(t *testing.T) {
 	_, cancel := context.WithCancel(t.Context())
 	err = RestoreArchive(bytes.NewReader(archiveData), "wrong-password", storePath2, gate, store2, cancel)
 	require.Error(t, err)
+}
+
+// A backup leaves out the stack.env files Vessel wrote, which hold resolved values, and keeps a
+// stack.env a Git repository ships
+func TestCreateBackupArchive_LeavesOutGeneratedStackEnv(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, true, false)
+	storePath := store.GetConnection().GetStorePath()
+
+	writeProject := func(stack *portainer.Stack, envContent string) {
+		stack.ProjectPath = filesystem.JoinPaths(storePath, "compose", strconv.Itoa(int(stack.ID)))
+		envContent = strings.ReplaceAll(envContent, "MARK\n", stackutils.GeneratedEnvFileMarker)
+		require.NoError(t, os.MkdirAll(stack.ProjectPath, 0o700))
+		require.NoError(t, os.WriteFile(filesystem.JoinPaths(stack.ProjectPath, "docker-compose.yml"), []byte("services: {}\n"), 0o600))
+		require.NoError(t, os.WriteFile(filesystem.JoinPaths(stack.ProjectPath, "stack.env"), []byte(envContent), 0o600))
+		require.NoError(t, store.Stack().Create(stack))
+	}
+
+	editor := &portainer.Stack{ID: 1, Name: "editor", Type: portainer.DockerComposeStack, Env: []portainer.Pair{{Name: "TOKEN", Value: "x"}}}
+	writeProject(editor, "MARK\nTOKEN=fake-resolved-value\n")
+	repo := &portainer.Stack{ID: 2, Name: "repo", Type: portainer.DockerComposeStack, WorkflowID: 1}
+	writeProject(repo, "FROM_REPO=1\n")
+
+	archivePath, err := CreateBackupArchive("", offlinegate.NewOfflineGate(), store, storePath)
+	require.NoError(t, err)
+
+	f, err := os.Open(archivePath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, f.Close()) })
+
+	extractDir := t.TempDir()
+	require.NoError(t, archive.ExtractTarGz(f, extractDir))
+
+	var envFiles, composeFiles []string
+	require.NoError(t, filepath.Walk(extractDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+
+		content, _ := os.ReadFile(path)
+		require.NotContains(t, string(content), "fake-resolved-value", path)
+
+		switch info.Name() {
+		case "stack.env":
+			envFiles = append(envFiles, string(content))
+		case "docker-compose.yml":
+			composeFiles = append(composeFiles, path)
+		}
+
+		return nil
+	}))
+
+	require.Len(t, composeFiles, 2)
+	require.Equal(t, []string{"FROM_REPO=1\n"}, envFiles)
+
+	// The live file is left to the deployment that wrote it
+	require.FileExists(t, filesystem.JoinPaths(editor.ProjectPath, "stack.env"))
 }

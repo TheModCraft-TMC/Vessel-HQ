@@ -5,12 +5,14 @@ import (
 	"os"
 	"time"
 
+	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/archive"
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/pkg/fips"
 
 	"github.com/pkg/errors"
@@ -48,12 +50,14 @@ func CreateBackupArchive(password string, gate *offlinegate.OfflineGate, datasto
 
 	archivePath, err := archive.TarGzDir(backupDirPath)
 	if err != nil {
+		removeIncompleteBackup(backupDirPath)
 		return "", errors.Wrap(err, "Failed to make an archive")
 	}
 
 	if password != "" {
 		archivePath, err = encrypt(archivePath, password)
 		if err != nil {
+			removeIncompleteBackup(backupDirPath)
 			return "", errors.Wrap(err, "Failed to encrypt backup with the password")
 		}
 	}
@@ -61,14 +65,35 @@ func CreateBackupArchive(password string, gate *offlinegate.OfflineGate, datasto
 	return archivePath, nil
 }
 
-func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore dataservices.DataStore, filestorePath string) (string, error) {
+// removeIncompleteBackup removes the folder of a failed backup, so no unencrypted copy of the
+// database or the stack files stays behind. The archive is written inside that folder.
+func removeIncompleteBackup(backupDirPath string) {
+	if err := os.RemoveAll(backupDirPath); err != nil {
+		log.Warn().Err(err).Msg("unable to remove the incomplete backup folder")
+	}
+}
+
+func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore dataservices.DataStore, filestorePath string) (_ string, err error) {
 	unlock := gate.Lock()
 	defer unlock()
 
-	backupDirPath := filesystem.JoinPaths(filestorePath, "backup", time.Now().Format("2006-01-02_15-04-05"))
-	if err := os.MkdirAll(backupDirPath, rwxr__r__); err != nil {
+	backupsPath := filesystem.JoinPaths(filestorePath, "backup")
+	if err := os.MkdirAll(backupsPath, rwxr__r__); err != nil {
 		return "", errors.Wrap(err, "Failed to create backup dir")
 	}
+
+	// Each backup gets its own folder, so removing a failed one never touches another backup
+	backupDirPath, err := os.MkdirTemp(backupsPath, time.Now().Format("2006-01-02_15-04-05")+"_")
+	if err != nil {
+		return "", errors.Wrap(err, "Failed to create backup dir")
+	}
+
+	// A failed backup leaves no copy of the database or the stack files behind
+	defer func() {
+		if err != nil {
+			removeIncompleteBackup(backupDirPath)
+		}
+	}()
 
 	// new export
 	exportFilename := filesystem.JoinPaths(backupDirPath, fmt.Sprintf("export-%d.json", time.Now().Unix()))
@@ -87,6 +112,21 @@ func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore datase
 		if err := filesystem.CopyPath(filesystem.JoinPaths(filestorePath, filename), backupDirPath); err != nil {
 			return "", errors.Wrap(err, "Failed to create backup file")
 		}
+	}
+
+	// A stack.env Vessel wrote holds resolved values, Vault secrets included: a deployment
+	// running now may have one, and older versions left them behind
+	var stacks []portainer.Stack
+	if err := datastore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		stacks, err = tx.Stack().ReadAll()
+		return err
+	}); err != nil {
+		return "", errors.Wrap(err, "Failed to read stacks")
+	}
+
+	if err := stackutils.RemoveGeneratedEnvFiles(stacks, backupDirPath, true); err != nil {
+		return "", errors.Wrap(err, "Failed to leave stack env files out of the backup")
 	}
 
 	return backupDirPath, nil
