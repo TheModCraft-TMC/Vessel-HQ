@@ -374,3 +374,41 @@ test('CLI runs when invoked through a symlinked path', async (t) => {
   assert.equal(develop.status, 1);
   assert.notEqual(develop.stderr.trim(), '');
 });
+
+async function composePackage(t, permissions) {
+  const f = await fixture(t);
+  const source = path.join(f.temp, 'extension');
+  await fs.cp(example, source, { recursive: true });
+  const file = path.join(source, 'manifest.json');
+  const manifest = JSON.parse(await fs.readFile(file));
+  manifest.permissions.push(...permissions);
+  await fs.writeFile(file, json(manifest));
+  return source;
+}
+
+test('accepts Compose deployment with owned-stack reads and label prefixes', async (t) => {
+  const source = await composePackage(t, [
+    { capability: 'stacks.compose.deploy', environmentIds: [1], labelPrefixes: ['example.'], publishPorts: true },
+    { capability: 'stacks.labels.read', environmentIds: [1], ownedStacks: true, labelPrefixes: ['example.'] },
+    { capability: 'stacks.images.read', environmentIds: [1], ownedStacks: true },
+  ]);
+  const inspected = await inspectPackage(source);
+  assert.equal(inspected.manifest.permissions.length, 4);
+});
+
+for (const [name, permission, message] of [
+  ['owned writes', { capability: 'stacks.images.update', environmentIds: [1], ownedStacks: true }, /Owned stack scopes/],
+  ['stack IDs on deploy', { capability: 'stacks.compose.deploy', environmentIds: [1], stackIds: [1] }, /Stack scopes only/],
+  ['global deploy', { capability: 'stacks.compose.deploy', environmentIds: [] }, /permission scopes/],
+  ['label reads without prefixes', { capability: 'stacks.labels.read', environmentIds: [1], ownedStacks: true }, /require label prefixes/],
+  ['reserved prefix', { capability: 'stacks.labels.read', environmentIds: [1], ownedStacks: true, labelPrefixes: ['traefik.'] }, /Invalid label prefixes/],
+  ['bare prefix', { capability: 'stacks.compose.deploy', environmentIds: [1], labelPrefixes: ['com.'] }, /Invalid label prefixes/],
+  ['prefixes elsewhere', { capability: 'stacks.images.read', environmentIds: [1], ownedStacks: true, labelPrefixes: ['example.'] }, /Label prefixes only/],
+  ['ports elsewhere', { capability: 'stacks.images.read', environmentIds: [1], ownedStacks: true, publishPorts: true }, /Port publishing only/],
+  ['owned flag not boolean', { capability: 'stacks.images.read', environmentIds: [1], ownedStacks: 'yes' }, /Owned stack scopes/],
+]) {
+  test(`rejects Compose scope: ${name}`, async (t) => {
+    const source = await composePackage(t, [permission]);
+    await assert.rejects(inspectPackage(source), message);
+  });
+}
