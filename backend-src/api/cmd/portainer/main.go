@@ -800,7 +800,7 @@ func removeLeftoverStackEnvFiles(dataStore dataservices.DataStore, dataPath stri
 		return
 	}
 
-	if err := stackutils.RemoveGeneratedEnvFiles(stacks, dataPath); err != nil {
+	if err := stackutils.RemoveGeneratedEnvFiles(stacks, dataPath, false); err != nil {
 		log.Warn().Err(err).Msg("unable to remove leftover stack env files")
 	}
 }
