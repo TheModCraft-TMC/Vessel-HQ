@@ -234,6 +234,14 @@ function ExtensionSettings({
             onBusyChange={setConfigurationBusy}
           />
           <PermissionReview
+            // Start again from the saved approval whenever it changes, for
+            // example after a safety stop or another administrator's approval.
+            key={JSON.stringify([
+              extension.status,
+              extension.trustedNativeUI,
+              extension.serviceReadEnabled,
+              extension.grants,
+            ])}
             extension={extension}
             busy={busy}
             onCancel={onDismiss}

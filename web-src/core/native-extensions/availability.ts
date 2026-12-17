@@ -43,7 +43,7 @@ export interface NativeUIAvailability {
   state: 'active' | 'inactive' | 'none';
   /** Why the console UI does not run, in the order an administrator fixes them. */
   reasons: string[];
-  /** Where stack cards show, for example `stack 1 in environment 1`. */
+  /** Stacks the card is limited to, for example `stack 1 in environment 1`. */
   stackScopes: string[];
 }
 
@@ -94,23 +94,17 @@ export function nativeUIAvailability(
   if (record.status === 'approved' && !record.trustedNativeUI)
     reasons.push('Native UI trust is not granted.');
 
+  // The server lists stack cards only for explicit stack grants; owned-stack
+  // scopes do not apply to this capability.
   const stackScopes = record.grants
-    .filter((grant) => grant.capability === stackCardCapability)
-    .flatMap((grant) => {
-      const environments = grant.environmentIds.join(', ');
-      return [
-        ...(grant.stackIds?.length
-          ? [
-              `${grant.stackIds.length === 1 ? 'stack' : 'stacks'} ${grant.stackIds.join(', ')} in ${grant.environmentIds.length === 1 ? 'environment' : 'environments'} ${environments}`,
-            ]
-          : []),
-        ...(grant.ownedStacks
-          ? [
-              `stacks this extension created in ${grant.environmentIds.length === 1 ? 'environment' : 'environments'} ${environments}`,
-            ]
-          : []),
-      ];
-    });
+    .filter(
+      (grant) =>
+        grant.capability === stackCardCapability && grant.stackIds?.length
+    )
+    .map(
+      (grant) =>
+        `${grant.stackIds!.length === 1 ? 'stack' : 'stacks'} ${grant.stackIds!.join(', ')} in ${grant.environmentIds.length === 1 ? 'environment' : 'environments'} ${grant.environmentIds.join(', ')}`
+    );
   if (
     record.status === 'approved' &&
     manifest.ui.slots.some((slot) => slot.slot === stackActionSlot) &&

@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, vi } from 'vitest';
 
@@ -199,4 +200,33 @@ it('shows the injected console UI status inside the settings', async () => {
   const dialog = await openSettings();
   expect(within(dialog).getByText('Injected console UI status')).toBeVisible();
   expect(within(dialog).queryByText('UI activation')).not.toBeInTheDocument();
+});
+
+it('starts the review again when the saved approval changes while settings are open', async () => {
+  renderView();
+  const dialog = await openSettings();
+  expect(within(dialog).getByLabelText('Run native UI code')).toBeChecked();
+  const [approved] = await vi.mocked(getExtensions)();
+  // A safety stop elsewhere keeps the revision but revokes the grants.
+  vi.mocked(getExtensions).mockResolvedValue([
+    {
+      ...approved,
+      status: 'disabled',
+      grants: [],
+      trustedNativeUI: false,
+      serviceReadEnabled: false,
+      updatedAt: 2,
+    },
+  ]);
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await waitFor(() =>
+    expect(
+      within(dialog).getByText(/Nothing is selected automatically/)
+    ).toBeVisible()
+  );
+  for (const checkbox of within(dialog).getAllByRole('checkbox'))
+    expect(checkbox).not.toBeChecked();
 });

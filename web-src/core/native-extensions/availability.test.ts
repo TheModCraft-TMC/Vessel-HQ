@@ -102,23 +102,28 @@ it('names an unapproved, disabled or stopped extension', () => {
   ).toEqual(['Stopped by its safety guard (render-error).']);
 });
 
-it('lists owned-stack scopes and reports packages without console UI', () => {
-  expect(
-    nativeUIAvailability(
-      {
-        ...record,
-        grants: [
-          ...record.grants.slice(0, 1),
-          {
-            capability: 'stacks.network.read',
-            environmentIds: [1, 2],
-            ownedStacks: true,
-          },
-        ],
-      },
-      [built]
-    ).stackScopes
-  ).toEqual(['stacks this extension created in environments 1, 2']);
+it('ignores owned-stack scopes, which the server does not use for stack cards', () => {
+  const result = nativeUIAvailability(
+    {
+      ...record,
+      grants: [
+        ...record.grants.slice(0, 1),
+        {
+          capability: 'stacks.network.read',
+          environmentIds: [1, 2],
+          ownedStacks: true,
+        },
+      ],
+    },
+    [built]
+  );
+  expect(result.stackScopes).toEqual([]);
+  expect(result.reasons).toEqual([
+    'No stack has a stacks.network.read grant, so the stack card shows on no stack.',
+  ]);
+});
+
+it('reports packages without console UI', () => {
   expect(
     nativeUIAvailability(
       { ...record, manifest: { ...record.manifest, ui: undefined } },

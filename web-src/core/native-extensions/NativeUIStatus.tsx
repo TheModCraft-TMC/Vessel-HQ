@@ -16,7 +16,7 @@ export function NativeUIStatus({ extensionId }: { extensionId: string }) {
   );
   const scopes =
     stackCard && stackScopes.length ? (
-      <p>Stack card shows on {stackScopes.join('; ')}.</p>
+      <p>The stack card is limited to {stackScopes.join('; ')}.</p>
     ) : null;
   if (state === 'active')
     return (
