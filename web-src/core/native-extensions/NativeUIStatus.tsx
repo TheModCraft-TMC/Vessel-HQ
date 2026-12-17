@@ -23,16 +23,16 @@ export function NativeUIStatus({ extensionId }: { extensionId: string }) {
       <Alert color="success" title="Console UI active">
         This console build contains the approved package.
         {scopes}
-        {notes.map((note) => (
-          <p key={note}>{note}</p>
+        {notes.map((note, index) => (
+          <p key={index}>{note}</p>
         ))}
       </Alert>
     );
   return (
     <Alert color="warn" title="Console UI not active">
       <ul className="mb-0 pl-4">
-        {reasons.map((reason) => (
-          <li key={reason}>{reason}</li>
+        {reasons.map((reason, index) => (
+          <li key={index}>{reason}</li>
         ))}
       </ul>
       {scopes}

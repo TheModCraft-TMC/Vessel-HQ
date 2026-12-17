@@ -128,6 +128,10 @@ export function PermissionReview({
     if (key.startsWith('environments.read:')) {
       setServiceReadEnabled(false);
     }
+    // Widening Compose access needs a fresh acknowledgement.
+    if (key.startsWith(`${composeDeploy}:`) && !selected.includes(key)) {
+      setComposeAccepted(false);
+    }
     setSelected((previous) =>
       previous.includes(key)
         ? previous.filter((value) => value !== key)

@@ -746,3 +746,45 @@ it('does not preselect a grant saved with fewer label prefixes than requested', 
     expect.objectContaining({ grants: [] })
   );
 });
+
+it('asks for the Compose acknowledgement again when saved Compose access widens', async () => {
+  const onApprove = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(
+    <PermissionReview
+      extension={{
+        ...extension,
+        status: 'approved',
+        manifest: {
+          ...extension.manifest,
+          permissions: [
+            {
+              capability: 'stacks.compose.deploy',
+              environmentIds: [1, 2],
+              publishPorts: true,
+            },
+          ],
+        },
+        grants: [{ capability: 'stacks.compose.deploy', environmentIds: [1] }],
+      }}
+      busy={false}
+      onCancel={vi.fn()}
+      onApprove={onApprove}
+    />
+  );
+  const acknowledgement = screen.getByLabelText(
+    'I understand Compose deploy is close to root on these hosts.'
+  );
+  expect(acknowledgement).toBeChecked();
+  await user.click(
+    screen.getByLabelText('stacks.compose.deploy — environment 2')
+  );
+  expect(acknowledgement).not.toBeChecked();
+  const save = screen.getByRole('button', { name: 'Save permission approval' });
+  expect(save).toBeDisabled();
+  await user.click(acknowledgement);
+  await user.click(screen.getByLabelText('Allow publishing ports on the host'));
+  expect(acknowledgement).not.toBeChecked();
+  expect(save).toBeDisabled();
+  expect(onApprove).not.toHaveBeenCalled();
+});
