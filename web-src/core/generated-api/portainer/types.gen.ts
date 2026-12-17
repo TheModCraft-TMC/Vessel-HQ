@@ -4563,6 +4563,23 @@ export type ProjectfilesManifest = {
   version?: number;
 };
 
+export type RegistriesKubernetesSecretSync = {
+  EndpointId?: number;
+  EndpointName?: string;
+  /**
+   * Why the attempt made by this request failed. Not set when listing.
+   */
+  Error?: string;
+  /**
+   * Namespaces the registry is assigned to on this environment
+   */
+  Namespaces?: Array<string>;
+  /**
+   * False for Edge environments, which are only retried on request
+   */
+  RetriesAutomatically?: boolean;
+};
+
 export type RegistriesRegistryCatalogResponse = {
   repositories?: Array<string>;
 };
@@ -4697,6 +4714,70 @@ export type RegistriesRegistryPingResponse = {
    * Success indicates if the registry connection was successful
    */
   success?: boolean;
+};
+
+export type RegistriesRegistryResponse = {
+  /**
+   * Stores temporary access token
+   */
+  AccessToken?: string;
+  AccessTokenExpiry?: number;
+  /**
+   * Is authentication against this registry enabled
+   */
+  Authentication?: boolean;
+  /**
+   * Deprecated in DBVersion == 18
+   */
+  AuthorizedTeams?: Array<number>;
+  /**
+   * Deprecated in DBVersion == 18
+   */
+  AuthorizedUsers?: Array<number>;
+  /**
+   * Base URL, introduced for ProGet registry
+   */
+  BaseURL?: string;
+  Ecr?: PortainerEcrData;
+  Github?: PortainerGithubRegistryData;
+  Gitlab?: PortainerGitlabRegistryData;
+  /**
+   * Registry Identifier
+   */
+  Id?: number;
+  ManagementConfiguration?: PortainerRegistryManagementConfiguration;
+  /**
+   * Registry Name
+   */
+  Name?: string;
+  /**
+   * Password or SecretAccessKey used to authenticate against this registry
+   */
+  Password?: string;
+  PendingKubernetesSecretSync?: Array<RegistriesKubernetesSecretSync>;
+  Quay?: PortainerQuayRegistryData;
+  RegistryAccesses?: PortainerRegistryAccesses;
+  /**
+   * Deprecated in DBVersion == 31
+   */
+  TeamAccessPolicies?: PortainerTeamAccessPolicies;
+  /**
+   * Registry Type (1 - Quay, 2 - Azure, 3 - Custom, 4 - Gitlab, 5 - ProGet, 6 - DockerHub, 7 - ECR, 8 - GitHub)
+   */
+  Type?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  /**
+   * URL or IP address of the Docker registry
+   */
+  URL?: string;
+  /**
+   * Deprecated fields
+   * Deprecated in DBVersion == 31
+   */
+  UserAccessPolicies?: PortainerUserAccessPolicies;
+  /**
+   * Username or AccessKeyID used to authenticate against this registry
+   */
+  Username?: string;
 };
 
 export type RegistriesRegistryTagsResponse = {
@@ -23877,9 +23958,9 @@ export type RegistryInspectErrors = {
 
 export type RegistryInspectResponses = {
   /**
-   * Success
+   * Success. For administrators, PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets still need the saved credentials.
    */
-  200: PortainerRegistry;
+  200: RegistriesRegistryResponse;
 };
 
 export type RegistryInspectResponse =
@@ -23921,9 +24002,9 @@ export type RegistryUpdateErrors = {
 
 export type RegistryUpdateResponses = {
   /**
-   * Success
+   * Success. PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets could not be updated yet; they are retried.
    */
-  200: PortainerRegistry;
+  200: RegistriesRegistryResponse;
 };
 
 export type RegistryUpdateResponse =
@@ -23972,6 +24053,43 @@ export type RegistryConfigureResponses = {
 
 export type RegistryConfigureResponse =
   RegistryConfigureResponses[keyof RegistryConfigureResponses];
+
+export type RegistryKubernetesSecretSyncData = {
+  body?: never;
+  path: {
+    /**
+     * Registry identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/registries/{id}/kubernetes-secret-sync';
+};
+
+export type RegistryKubernetesSecretSyncErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Registry not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type RegistryKubernetesSecretSyncResponses = {
+  /**
+   * Environments that still need their pull secrets updated
+   */
+  200: Array<RegistriesKubernetesSecretSync>;
+};
+
+export type RegistryKubernetesSecretSyncResponse =
+  RegistryKubernetesSecretSyncResponses[keyof RegistryKubernetesSecretSyncResponses];
 
 export type RegistryRepositoriesListData = {
   body?: never;

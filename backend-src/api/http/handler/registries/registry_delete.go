@@ -84,6 +84,7 @@ func (handler *Handler) registryDelete(w http.ResponseWriter, r *http.Request) *
 		Str("context", "RegistryDeleteHandler").
 		Msg("Flushed Helm registry cache due to registry deletion")
 
+	handler.removeKubernetesSecretSyncs(registry.ID)
 	handler.deleteKubernetesSecrets(handler.DataStore, registry)
 
 	return response.Empty(w)
@@ -112,7 +113,11 @@ func (handler *Handler) deleteKubernetesSecrets(tx dataservices.DataStoreTx, reg
 			continue
 		}
 
+		// A sync that read the registry before it was deleted must not write
+		// its secret again after this removes it
+		unlock := handlers.LockRegistrySync(registry.ID, endpointId)
 		failedNamespaces := cleanupRegistryFromNamespaces(cli, registry.ID, access.Namespaces, endpointId)
+		unlock()
 
 		if len(failedNamespaces) == 0 {
 			continue

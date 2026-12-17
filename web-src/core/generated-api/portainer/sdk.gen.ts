@@ -625,6 +625,9 @@ import type {
   RegistryInspectData,
   RegistryInspectErrors,
   RegistryInspectResponses,
+  RegistryKubernetesSecretSyncData,
+  RegistryKubernetesSecretSyncErrors,
+  RegistryKubernetesSecretSyncResponses,
   RegistryListData,
   RegistryListErrors,
   RegistryListResponses,
@@ -1392,6 +1395,8 @@ import {
   zRegistryDeleteResponse,
   zRegistryInspectPath,
   zRegistryInspectResponse,
+  zRegistryKubernetesSecretSyncPath,
+  zRegistryKubernetesSecretSyncResponse,
   zRegistryListResponse,
   zRegistryPingBody,
   zRegistryPingResponse,
@@ -9584,6 +9589,46 @@ export const registryConfigure = <ThrowOnError extends boolean = true>(
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+/**
+ * Retry the Kubernetes pull secret sync of a registry
+ *
+ * Write the saved registry credentials into the pull secrets of every Kubernetes environment still waiting for them.
+ * Returns the environments that still failed.
+ * **Access policy**: administrator
+ */
+export const registryKubernetesSecretSync = <
+  ThrowOnError extends boolean = true,
+>(
+  options: Options<RegistryKubernetesSecretSyncData, ThrowOnError>
+): RequestResult<
+  RegistryKubernetesSecretSyncResponses,
+  RegistryKubernetesSecretSyncErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    RegistryKubernetesSecretSyncResponses,
+    RegistryKubernetesSecretSyncErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zRegistryKubernetesSecretSyncPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zRegistryKubernetesSecretSyncResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/registries/{id}/kubernetes-secret-sync',
+    ...options,
   });
 
 /**

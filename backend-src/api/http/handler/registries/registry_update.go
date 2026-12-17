@@ -6,9 +6,11 @@ import (
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
-	"github.com/portainer/portainer/api/internal/endpointutils"
+	"github.com/portainer/portainer/api/internal/registryutils"
+	"github.com/portainer/portainer/api/pendingactions/handlers"
 	libhelmcache "github.com/portainer/portainer/pkg/libhelm/cache"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -55,7 +57,7 @@ func (payload *registryUpdatePayload) Validate(r *http.Request) error {
 // @produce json
 // @param id path int true "Registry identifier"
 // @param body body registryUpdatePayload true "Registry details"
-// @success 200 {object} portainer.Registry "Success"
+// @success 200 {object} registryResponse "Success. PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets could not be updated yet; they are retried."
 // @failure 400 "Invalid request"
 // @failure 404 "Registry not found"
 // @failure 409 "Another registry with the same name or same URL & credentials already exists"
@@ -157,29 +159,55 @@ func (handler *Handler) registryUpdate(w http.ResponseWriter, r *http.Request) *
 		}
 	}
 
+	registry.Quay = *cmp.Or(payload.Quay, &registry.Quay)
+	registry.Github = *cmp.Or(payload.Github, &registry.Github)
+
+	var targets []*portainer.Endpoint
+
 	if shouldUpdateSecrets {
 		registry.AccessToken = ""
 		registry.AccessTokenExpiry = 0
 
-		for endpointID, endpointAccess := range registry.RegistryAccesses {
-			endpoint, err := handler.DataStore.Endpoint().Endpoint(endpointID)
-			if err != nil {
-				return httperror.InternalServerError("Unable to update access to registry", err)
-			}
+		if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+			targets, err = kubernetesSecretTargets(tx, registry)
 
-			if endpointutils.IsKubernetesEndpoint(endpoint) {
-				err = handler.updateEndpointRegistryAccess(endpoint, registry, endpointAccess)
-				if err != nil {
-					return httperror.InternalServerError("Unable to update access to registry", err)
-				}
+			return err
+		}); err != nil {
+			return httperror.InternalServerError("Unable to update access to registry", err)
+		}
+
+		// Check the credentials once, before anything is saved, so that only
+		// environment failures are left to retry. For ECR this also fetches
+		// the token that is saved with the registry.
+		if len(targets) > 0 {
+			if _, _, err := registryutils.GetRegEffectiveCredential(registry); err != nil {
+				return httperror.InternalServerError("Unable to update access to registry", err)
 			}
 		}
 	}
 
-	registry.Quay = *cmp.Or(payload.Quay, &registry.Quay)
-	registry.Github = *cmp.Or(payload.Github, &registry.Github)
+	// The registry is saved with one queued secret sync per Kubernetes
+	// environment, so a sync that cannot run now is retried later
+	jobs := make([]kubernetesSecretSyncJob, 0, len(targets))
 
-	if err := handler.DataStore.Registry().Update(registry.ID, registry); err != nil {
+	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		jobs = jobs[:0]
+
+		if err := tx.Registry().Update(registry.ID, registry); err != nil {
+			return err
+		}
+
+		for _, endpoint := range targets {
+			actionID, err := handlers.QueueSyncK8sRegistrySecrets(tx, endpoint.ID, registry.ID)
+			if err != nil {
+				return err
+			}
+
+			jobs = append(jobs, kubernetesSecretSyncJob{endpoint: endpoint, actionID: actionID})
+		}
+
+		return nil
+	}); err != nil {
 		return httperror.InternalServerError("Unable to persist registry changes inside the database", err)
 	}
 
@@ -192,9 +220,28 @@ func (handler *Handler) registryUpdate(w http.ResponseWriter, r *http.Request) *
 			Msg("Flushed Helm registry cache due to registry changes")
 	}
 
+	// Every queued sync is listed, also those left from an earlier save
+	failures := handler.runKubernetesSecretSyncs(registry.ID, jobs)
+
+	pending, err := handler.kubernetesSecretSyncStatus(registry, failures)
+	if err != nil {
+		log.Warn().Err(err).Int("registry_id", int(registry.ID)).Msg("unable to list the pending Kubernetes secret syncs")
+
+		// Still report what this save could not update
+		pending = make([]kubernetesSecretSync, 0, len(failures))
+		for _, job := range jobs {
+			if message, failed := failures[job.endpoint.ID]; failed {
+				item := newKubernetesSecretSync(registry, job.endpoint)
+				item.Error = message
+				pending = append(pending, item)
+			}
+		}
+		sortKubernetesSecretSyncs(pending)
+	}
+
 	hideFields(registry, true)
 
-	return response.JSON(w, registry)
+	return response.JSON(w, registryResponse{Registry: registry, PendingKubernetesSecretSync: pending})
 }
 
 func syncConfig(registry *portainer.Registry) *portainer.RegistryManagementConfiguration {
@@ -207,23 +254,4 @@ func syncConfig(registry *portainer.Registry) *portainer.RegistryManagementConfi
 	config.Type = registry.Type
 
 	return config
-}
-
-func (handler *Handler) updateEndpointRegistryAccess(endpoint *portainer.Endpoint, registry *portainer.Registry, endpointAccess portainer.RegistryAccessPolicies) error {
-	cli, err := handler.K8sClientFactory.GetPrivilegedKubeClient(endpoint)
-	if err != nil {
-		return err
-	}
-
-	for _, namespace := range endpointAccess.Namespaces {
-		if err := cli.DeleteRegistrySecret(registry.ID, namespace); err != nil {
-			return err
-		}
-
-		if err := cli.CreateRegistrySecret(registry, namespace); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }

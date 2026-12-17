@@ -21,6 +21,21 @@ func NewTestClientFactory(endpointID portainer.EndpointID, kcl *KubeClient) *Cli
 	return factory
 }
 
+// NewTestClientFactoryWithClients creates a ClientFactory with a pre-seeded
+// KubeClient for each endpoint ID. Intended for use in tests.
+func NewTestClientFactoryWithClients(clients map[portainer.EndpointID]*KubeClient) *ClientFactory {
+	factory, err := NewClientFactory(nil, nil, nil, "test", "", "")
+	if err != nil {
+		panic(err)
+	}
+
+	for endpointID, kcl := range clients {
+		factory.endpointProxyClients.Set(strconv.Itoa(int(endpointID)), kcl, 0)
+	}
+
+	return factory
+}
+
 // NewTestKubeClient creates a KubeClient backed by the provided kubernetes.Interface.
 // Intended for use in tests.
 func NewTestKubeClient(clientset kubernetes.Interface) *KubeClient {

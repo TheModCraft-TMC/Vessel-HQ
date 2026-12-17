@@ -2126,6 +2126,14 @@ export const zProjectfilesManifest = z.object({
   version: z.int().optional(),
 });
 
+export const zRegistriesKubernetesSecretSync = z.object({
+  EndpointId: z.int().optional(),
+  EndpointName: z.string().optional(),
+  Error: z.string().optional(),
+  Namespaces: z.array(z.string()).optional(),
+  RetriesAutomatically: z.boolean().optional(),
+});
+
 export const zRegistriesRegistryCatalogResponse = z.object({
   repositories: z.array(z.string()).optional(),
 });
@@ -2219,6 +2227,43 @@ export const zRegistriesRegistryPingPayload = z.object({
 export const zRegistriesRegistryPingResponse = z.object({
   message: z.string().optional(),
   success: z.boolean().optional(),
+});
+
+export const zRegistriesRegistryResponse = z.object({
+  AccessToken: z.string().optional(),
+  AccessTokenExpiry: z.int().optional(),
+  Authentication: z.boolean().optional(),
+  AuthorizedTeams: z.array(z.int()).optional(),
+  AuthorizedUsers: z.array(z.int()).optional(),
+  BaseURL: z.string().optional(),
+  Ecr: zPortainerEcrData.optional(),
+  Github: zPortainerGithubRegistryData.optional(),
+  Gitlab: zPortainerGitlabRegistryData.optional(),
+  Id: z.int().optional(),
+  ManagementConfiguration: zPortainerRegistryManagementConfiguration.optional(),
+  Name: z.string().optional(),
+  Password: z.string().optional(),
+  PendingKubernetesSecretSync: z
+    .array(zRegistriesKubernetesSecretSync)
+    .optional(),
+  Quay: zPortainerQuayRegistryData.optional(),
+  RegistryAccesses: zPortainerRegistryAccesses.optional(),
+  TeamAccessPolicies: zPortainerTeamAccessPolicies.optional(),
+  Type: z
+    .union([
+      z.literal(1),
+      z.literal(2),
+      z.literal(3),
+      z.literal(4),
+      z.literal(5),
+      z.literal(6),
+      z.literal(7),
+      z.literal(8),
+    ])
+    .optional(),
+  URL: z.string().optional(),
+  UserAccessPolicies: zPortainerUserAccessPolicies.optional(),
+  Username: z.string().optional(),
 });
 
 export const zRegistriesRegistryTagsResponse = z.object({
@@ -7599,9 +7644,9 @@ export const zRegistryInspectPath = z.object({
 });
 
 /**
- * Success
+ * Success. For administrators, PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets still need the saved credentials.
  */
-export const zRegistryInspectResponse = zPortainerRegistry;
+export const zRegistryInspectResponse = zRegistriesRegistryResponse;
 
 /**
  * Registry details
@@ -7613,9 +7658,9 @@ export const zRegistryUpdatePath = z.object({
 });
 
 /**
- * Success
+ * Success. PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets could not be updated yet; they are retried.
  */
-export const zRegistryUpdateResponse = zPortainerRegistry;
+export const zRegistryUpdateResponse = zRegistriesRegistryResponse;
 
 /**
  * Registry configuration
@@ -7630,6 +7675,17 @@ export const zRegistryConfigurePath = z.object({
  * Success
  */
 export const zRegistryConfigureResponse = z.void();
+
+export const zRegistryKubernetesSecretSyncPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Environments that still need their pull secrets updated
+ */
+export const zRegistryKubernetesSecretSyncResponse = z.array(
+  zRegistriesKubernetesSecretSync
+);
 
 export const zRegistryRepositoriesListPath = z.object({
   id: z.int(),
