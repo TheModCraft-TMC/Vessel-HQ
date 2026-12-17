@@ -121,6 +121,11 @@ func setupSecretMappingGitStack(t *testing.T) (*Handler, *datastore.Store, *port
 	endpoint.SecuritySettings.AllowStackManagementForRegularUsers = true
 	require.NoError(t, store.Endpoint().UpdateEndpoint(endpoint.ID, endpoint))
 
+	// A second environment the stack can be migrated to
+	target := &portainer.Endpoint{ID: 124, Name: "target", Type: portainer.DockerEnvironment}
+	target.SecuritySettings.AllowStackManagementForRegularUsers = true
+	require.NoError(t, store.Endpoint().Create(target))
+
 	rc, err := store.ResourceControl().ResourceControlByResourceIDAndType(stackutils.ResourceControlID(stack.EndpointID, stack.Name), portainer.StackResourceControl)
 	require.NoError(t, err)
 	rc.UserAccesses = []portainer.UserResourceAccess{{UserID: user.ID, AccessLevel: portainer.ReadWriteAccessLevel}}
@@ -198,8 +203,8 @@ func TestStackUpdateGit_SecretMappingAccess(t *testing.T) {
 	})
 }
 
-// File updates and Git redeploys change what the stack deploys, so they need access to every
-// Vault source the stack maps
+// File updates, Git redeploys and migrations change what or where the stack deploys, so they
+// need access to every Vault source the stack maps
 func TestStackChanges_RefuseUnreadableStoredSecretSource(t *testing.T) {
 	t.Parallel()
 
@@ -209,6 +214,7 @@ func TestStackChanges_RefuseUnreadableStoredSecretSource(t *testing.T) {
 	}{
 		"file update":  {method: http.MethodPut, path: "", payload: map[string]any{"StackFileContent": "services: {}"}},
 		"git redeploy": {method: http.MethodPut, path: "/git/redeploy", payload: map[string]any{"RepositoryReferenceName": "refs/heads/other"}},
+		"migrate":      {method: http.MethodPost, path: "/migrate", payload: map[string]any{"EndpointID": 124, "Name": "moved"}},
 	}
 
 	for name, route := range routes {

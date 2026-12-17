@@ -18,8 +18,8 @@ type secretSourceStore interface {
 }
 
 // checkSecretMappingsAccess refuses the request unless the user may read the Vault source of
-// every mapping. Whoever changes what a stack deploys can read the values it maps, so this runs
-// on create, on Git settings updates, on file updates and on Git redeploys.
+// every mapping. Whoever changes what a stack deploys, or where, can read the values it maps, so
+// this runs on create, Git settings updates, file updates, Git redeploys and migrations.
 func checkSecretMappingsAccess(store secretSourceStore, r *http.Request, mappings []portainer.StackSecretMapping) *httperror.HandlerError {
 	if len(mappings) == 0 {
 		return nil
