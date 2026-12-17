@@ -33,6 +33,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/dataservices/ssl"
 	"github.com/portainer/portainer/api/dataservices/stack"
+	"github.com/portainer/portainer/api/dataservices/stackdeployment"
 	"github.com/portainer/portainer/api/dataservices/tag"
 	"github.com/portainer/portainer/api/dataservices/team"
 	"github.com/portainer/portainer/api/dataservices/teammembership"
@@ -69,6 +70,7 @@ type Store struct {
 	ExtensionService          *extension.Service
 	HelmUserRepositoryService *helmuserrepository.Service
 	ImageUpdateHistoryService *imageupdatehistory.Service
+	StackDeploymentService    *stackdeployment.Service
 	RegistryService           *registry.Service
 	ResourceControlService    *resourcecontrol.Service
 	RoleService               *role.Service
@@ -109,6 +111,12 @@ func (store *Store) initServices() error {
 		return err
 	}
 	store.ImageUpdateHistoryService = imageUpdateHistoryService
+
+	stackDeploymentService, err := stackdeployment.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.StackDeploymentService = stackDeploymentService
 
 	allowListService, err := allowlist.NewService(store.connection)
 	if err != nil {
@@ -306,6 +314,11 @@ func (store *Store) ActivityLog() dataservices.ActivityLogService {
 	return store.ActivityLogService
 }
 
+// StackDeployment gives access to the stack deployment history data management layer
+func (store *Store) StackDeployment() dataservices.StackDeploymentService {
+	return store.StackDeploymentService
+}
+
 // ImageUpdateHistory gives access to the image update history data management layer
 func (store *Store) ImageUpdateHistory() dataservices.ImageUpdateHistoryService {
 	return store.ImageUpdateHistoryService
@@ -450,35 +463,37 @@ func (store *Store) Workflow() dataservices.WorkflowService {
 }
 
 type storeExport struct {
-	ActivityLog        []portainer.ActivityLog             `json:"activity_logs,omitempty"`
-	CustomTemplate     []portainer.CustomTemplate          `json:"customtemplates,omitempty"`
-	EdgeGroup          []portainer.EdgeGroup               `json:"edgegroups,omitempty"`
-	EdgeJob            []portainer.EdgeJob                 `json:"edgejobs,omitempty"`
-	EdgeStack          []portainer.EdgeStack               `json:"edge_stack,omitempty"`
-	Endpoint           []portainer.Endpoint                `json:"endpoints,omitempty"`
-	EndpointGroup      []portainer.EndpointGroup           `json:"endpoint_groups,omitempty"`
-	EndpointRelation   []portainer.EndpointRelation        `json:"endpoint_relations,omitempty"`
-	Extensions         []portainer.Extension               `json:"extension,omitempty"`
-	HelmUserRepository []portainer.HelmUserRepository      `json:"helm_user_repository,omitempty"`
-	ImageUpdateHistory []portainer.ImageUpdateHistoryEntry `json:"image_update_history,omitempty"`
-	Registry           []portainer.Registry                `json:"registries,omitempty"`
-	ResourceControl    []portainer.ResourceControl         `json:"resource_control,omitempty"`
-	Role               []portainer.Role                    `json:"roles,omitempty"`
-	Schedules          []portainer.Schedule                `json:"schedules,omitempty"`
-	Settings           portainer.Settings                  `json:"settings,omitzero"`
-	Snapshot           []portainer.Snapshot                `json:"snapshots,omitempty"`
-	SSLSettings        portainer.SSLSettings               `json:"ssl,omitzero"`
-	Source             []portainer.Source                  `json:"sources,omitempty"`
-	Stack              []portainer.Stack                   `json:"stacks,omitempty"`
-	Tag                []portainer.Tag                     `json:"tags,omitempty"`
-	TeamMembership     []portainer.TeamMembership          `json:"team_membership,omitempty"`
-	Team               []portainer.Team                    `json:"teams,omitempty"`
-	TunnelServer       portainer.TunnelServerInfo          `json:"tunnel_server,omitzero"`
-	User               []portainer.User                    `json:"users,omitempty"`
-	Version            models.Version                      `json:"version,omitzero"`
-	Webhook            []portainer.Webhook                 `json:"webhooks,omitempty"`
-	Workflow           []portainer.Workflow                `json:"workflows,omitempty"`
-	Metadata           map[string]any                      `json:"metadata,omitempty"`
+	ActivityLog          []portainer.ActivityLog             `json:"activity_logs,omitempty"`
+	CustomTemplate       []portainer.CustomTemplate          `json:"customtemplates,omitempty"`
+	EdgeGroup            []portainer.EdgeGroup               `json:"edgegroups,omitempty"`
+	EdgeJob              []portainer.EdgeJob                 `json:"edgejobs,omitempty"`
+	EdgeStack            []portainer.EdgeStack               `json:"edge_stack,omitempty"`
+	Endpoint             []portainer.Endpoint                `json:"endpoints,omitempty"`
+	EndpointGroup        []portainer.EndpointGroup           `json:"endpoint_groups,omitempty"`
+	EndpointRelation     []portainer.EndpointRelation        `json:"endpoint_relations,omitempty"`
+	Extensions           []portainer.Extension               `json:"extension,omitempty"`
+	HelmUserRepository   []portainer.HelmUserRepository      `json:"helm_user_repository,omitempty"`
+	ImageUpdateHistory   []portainer.ImageUpdateHistoryEntry `json:"image_update_history,omitempty"`
+	StackDeployment      []portainer.StackDeployment         `json:"stack_deployment_history,omitempty"`
+	StackDeploymentFiles []portainer.StackDeploymentFiles    `json:"stack_deployment_files,omitempty"`
+	Registry             []portainer.Registry                `json:"registries,omitempty"`
+	ResourceControl      []portainer.ResourceControl         `json:"resource_control,omitempty"`
+	Role                 []portainer.Role                    `json:"roles,omitempty"`
+	Schedules            []portainer.Schedule                `json:"schedules,omitempty"`
+	Settings             portainer.Settings                  `json:"settings,omitzero"`
+	Snapshot             []portainer.Snapshot                `json:"snapshots,omitempty"`
+	SSLSettings          portainer.SSLSettings               `json:"ssl,omitzero"`
+	Source               []portainer.Source                  `json:"sources,omitempty"`
+	Stack                []portainer.Stack                   `json:"stacks,omitempty"`
+	Tag                  []portainer.Tag                     `json:"tags,omitempty"`
+	TeamMembership       []portainer.TeamMembership          `json:"team_membership,omitempty"`
+	Team                 []portainer.Team                    `json:"teams,omitempty"`
+	TunnelServer         portainer.TunnelServerInfo          `json:"tunnel_server,omitzero"`
+	User                 []portainer.User                    `json:"users,omitempty"`
+	Version              models.Version                      `json:"version,omitzero"`
+	Webhook              []portainer.Webhook                 `json:"webhooks,omitempty"`
+	Workflow             []portainer.Workflow                `json:"workflows,omitempty"`
+	Metadata             map[string]any                      `json:"metadata,omitempty"`
 }
 
 func (store *Store) Export(filename string) (err error) {
@@ -497,6 +512,22 @@ func (store *Store) Export(filename string) (err error) {
 		}
 	} else {
 		backup.ImageUpdateHistory = entries
+	}
+
+	if entries, err := store.StackDeployment().ReadAll(); err != nil {
+		if !store.IsErrObjectNotFound(err) {
+			log.Error().Err(err).Msg("exporting Stack Deployment History")
+		}
+	} else {
+		backup.StackDeployment = entries
+	}
+
+	if files, err := store.StackDeployment().ReadAllFiles(); err != nil {
+		if !store.IsErrObjectNotFound(err) {
+			log.Error().Err(err).Msg("exporting Stack Deployment Files")
+		}
+	} else {
+		backup.StackDeploymentFiles = files
 	}
 
 	if c, err := store.CustomTemplate().ReadAll(); err != nil {
@@ -746,6 +777,20 @@ func (store *Store) Import(filename string) (err error) {
 	for _, v := range backup.ImageUpdateHistory {
 		if err := store.ImageUpdateHistory().Update(v.ID, &v); err != nil {
 			log.Warn().Err(err).Msg("failed to update the image update history in the database")
+		}
+	}
+
+	// File copies first, and entries as they are: pruning while importing could
+	// count entries not imported yet
+	for _, v := range backup.StackDeploymentFiles {
+		if err := store.StackDeployment().SaveFiles(&v); err != nil {
+			log.Warn().Err(err).Msg("failed to update the stack deployment files in the database")
+		}
+	}
+
+	for _, v := range backup.StackDeployment {
+		if err := store.StackDeploymentService.Import(&v); err != nil {
+			log.Warn().Err(err).Msg("failed to update the stack deployment history in the database")
 		}
 	}
 

@@ -66,20 +66,54 @@ func Read(ctx context.Context, directory, entryPoint string, additional []string
 	if err != nil {
 		return nil, err
 	}
+	revision, err := project.revision()
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range project.files {
+		if file.name == entryPoint {
+			return &Snapshot{Content: file.content, Revision: revision}, nil
+		}
+	}
+	return nil, errors.New("entry-point missing from project")
+}
+
+// Content is one declared file with its exact bytes.
+type Content struct {
+	Path    string
+	SHA256  string
+	Content []byte
+}
+
+// ReadAll returns every declared file, sorted by path, and the revision Read
+// returns, from the same read.
+func ReadAll(ctx context.Context, directory, entryPoint string, additional []string) ([]Content, string, error) {
+	project, err := readProject(ctx, directory, entryPoint, additional, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	revision, err := project.revision()
+	if err != nil {
+		return nil, "", err
+	}
+	files := make([]Content, 0, len(project.files))
+	for i, file := range project.files {
+		files = append(files, Content{Path: file.name, SHA256: project.manifest.Files[i].SHA256, Content: file.content})
+	}
+	return files, revision, nil
+}
+
+// revision identifies the declared file order and the content of every file.
+func (project *project) revision() (string, error) {
 	identity, err := json.Marshal(struct {
 		ComposeFiles []string
 		Files        []File
 	}{project.manifest.ComposeFiles, project.manifest.Files})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	hash := sha256.Sum256(identity)
-	for _, file := range project.files {
-		if file.name == entryPoint {
-			return &Snapshot{Content: file.content, Revision: "sha256:" + hex.EncodeToString(hash[:])}, nil
-		}
-	}
-	return nil, errors.New("entry-point missing from project")
+	return "sha256:" + hex.EncodeToString(hash[:]), nil
 }
 
 // Export returns a complete deterministic archive or an error. Only declared

@@ -733,6 +733,12 @@ import type {
   StackDeleteKubernetesByNameErrors,
   StackDeleteKubernetesByNameResponses,
   StackDeleteResponses,
+  StackDeploymentHistoryData,
+  StackDeploymentHistoryErrors,
+  StackDeploymentHistoryFilesData,
+  StackDeploymentHistoryFilesErrors,
+  StackDeploymentHistoryFilesResponses,
+  StackDeploymentHistoryResponses,
   StackFileInspectData,
   StackFileInspectErrors,
   StackFileInspectResponses,
@@ -1471,6 +1477,10 @@ import {
   zStackDeletePath,
   zStackDeleteQuery,
   zStackDeleteResponse,
+  zStackDeploymentHistoryFilesPath,
+  zStackDeploymentHistoryFilesResponse,
+  zStackDeploymentHistoryPath,
+  zStackDeploymentHistoryResponse,
   zStackFileInspectPath,
   zStackFileInspectQuery,
   zStackFileInspectResponse,
@@ -10345,6 +10355,87 @@ export const stackAssociate = <ThrowOnError extends boolean = true>(
       { name: 'Authorization', type: 'apiKey' },
     ],
     url: '/stacks/{id}/associate',
+    ...options,
+  });
+
+/**
+ * List the deployment history of a stack
+ *
+ * List the recorded deployment attempts of a stack, newest first: what started each one, who
+ * started it, the Git commit and the hash of the declared stack files it deployed, and how it ended.
+ * At most 20 finished entries are kept per stack. Automated deployments that repeat the newest
+ * entry (same commit, files and result) are counted in its "repeats" instead of adding entries.
+ * The history follows the stack when it is migrated to another environment.
+ * **Access policy**: restricted
+ */
+export const stackDeploymentHistory = <ThrowOnError extends boolean = true>(
+  options: Options<StackDeploymentHistoryData, ThrowOnError>
+): RequestResult<
+  StackDeploymentHistoryResponses,
+  StackDeploymentHistoryErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    StackDeploymentHistoryResponses,
+    StackDeploymentHistoryErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackDeploymentHistoryPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackDeploymentHistoryResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/deployment_history',
+    ...options,
+  });
+
+/**
+ * Retrieve the stored copy of the files a stack deployment used
+ *
+ * Get the declared stack files of one deployment history entry, as they were deployed.
+ * Files the stack files reference, such as .env, env_file, include or build contexts, are not part of the copy.
+ * **Access policy**: restricted, the same as reading the stack file
+ */
+export const stackDeploymentHistoryFiles = <
+  ThrowOnError extends boolean = true,
+>(
+  options: Options<StackDeploymentHistoryFilesData, ThrowOnError>
+): RequestResult<
+  StackDeploymentHistoryFilesResponses,
+  StackDeploymentHistoryFilesErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    StackDeploymentHistoryFilesResponses,
+    StackDeploymentHistoryFilesErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackDeploymentHistoryFilesPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackDeploymentHistoryFilesResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/deployment_history/{entryId}/files',
     ...options,
   });
 

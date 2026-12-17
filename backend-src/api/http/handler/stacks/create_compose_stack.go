@@ -75,6 +75,10 @@ func (handler *Handler) checkAndCleanStackDupFromSwarm(_ http.ResponseWriter, _ 
 			}
 		}
 
+		if err := tx.StackDeployment().DeleteByStack(stack.ID); err != nil {
+			return err
+		}
+
 		return tx.Stack().Delete(stack.ID)
 	}); err != nil {
 		return err

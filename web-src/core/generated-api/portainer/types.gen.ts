@@ -3877,6 +3877,113 @@ export type PortainerStack = {
   WorkflowID?: number;
 };
 
+export type PortainerStackDeployment = {
+  action?:
+    | 'create'
+    | 'update'
+    | 'redeploy'
+    | 'start'
+    | 'migrate'
+    | 'rollback'
+    | 'deploy';
+  actor?: string;
+  /**
+   * ActorUserID is the user who started the deployment, 0 for the system
+   */
+  actorUserId?: number;
+  /**
+   * Commit is the Git commit of the deployed files
+   */
+  commit?: string;
+  entryPoint?: string;
+  environmentId?: number;
+  files?: Array<PortainerStackDeploymentFileInfo>;
+  /**
+   * FilesHash identifies the deployed stack files, like the Revision of the stack file endpoint
+   */
+  filesHash?: string;
+  /**
+   * FilesNote explains why no copy of the files is kept
+   */
+  filesNote?: string;
+  /**
+   * FilesStored tells whether a copy of the files is kept for this entry
+   */
+  filesStored?: boolean;
+  finishedAt?: number;
+  id?: number;
+  /**
+   * LastFinishedAt is when the last of the repeated deployments finished
+   */
+  lastFinishedAt?: number;
+  /**
+   * Message is a short, secret-free explanation, e.g. why the outcome is unknown
+   */
+  message?: string;
+  outcome?: 'pending' | 'success' | 'failed' | 'unknown';
+  referenceName?: string;
+  /**
+   * Repeats counts the later automated deployments of the same files with the same
+   * result that this entry stands for, so they do not push out older entries
+   */
+  repeats?: number;
+  /**
+   * RepositoryURL is the Git repository of a Git stack, without credentials
+   */
+  repositoryUrl?: string;
+  stackId?: number;
+  stackName?: string;
+  stackType?: PortainerStackType;
+  startedAt?: number;
+  trigger?:
+    | 'manual'
+    | 'gitops'
+    | 'webhook'
+    | 'extension'
+    | 'schedule'
+    | 'unknown';
+};
+
+export const PortainerStackDeploymentAction = {
+  /**
+   * StackDeploymentActionCreate
+   */
+  STACK_DEPLOYMENT_ACTION_CREATE: 'create',
+  /**
+   * StackDeploymentActionUpdate
+   */
+  STACK_DEPLOYMENT_ACTION_UPDATE: 'update',
+  /**
+   * StackDeploymentActionRedeploy
+   */
+  STACK_DEPLOYMENT_ACTION_REDEPLOY: 'redeploy',
+  /**
+   * StackDeploymentActionStart
+   */
+  STACK_DEPLOYMENT_ACTION_START: 'start',
+  /**
+   * StackDeploymentActionMigrate
+   */
+  STACK_DEPLOYMENT_ACTION_MIGRATE: 'migrate',
+  /**
+   * StackDeploymentActionRollback
+   */
+  STACK_DEPLOYMENT_ACTION_ROLLBACK: 'rollback',
+  /**
+   * StackDeploymentActionDeploy
+   */
+  STACK_DEPLOYMENT_ACTION_DEPLOY: 'deploy',
+} as const;
+
+export type PortainerStackDeploymentAction =
+  (typeof PortainerStackDeploymentAction)[keyof typeof PortainerStackDeploymentAction];
+
+export type PortainerStackDeploymentFileInfo = {
+  path?: string;
+  sha256?: string;
+  size?: number;
+};
+
 export type PortainerStackDeploymentInfo = {
   /**
    * AdditionalFiles are the additional files used for deploying the stack
@@ -3912,6 +4019,28 @@ export type PortainerStackDeploymentInfo = {
   Version?: number;
 };
 
+export const PortainerStackDeploymentOutcome = {
+  /**
+   * StackDeploymentOutcomePending
+   */
+  STACK_DEPLOYMENT_OUTCOME_PENDING: 'pending',
+  /**
+   * StackDeploymentOutcomeSuccess
+   */
+  STACK_DEPLOYMENT_OUTCOME_SUCCESS: 'success',
+  /**
+   * StackDeploymentOutcomeFailed
+   */
+  STACK_DEPLOYMENT_OUTCOME_FAILED: 'failed',
+  /**
+   * StackDeploymentOutcomeUnknown
+   */
+  STACK_DEPLOYMENT_OUTCOME_UNKNOWN: 'unknown',
+} as const;
+
+export type PortainerStackDeploymentOutcome =
+  (typeof PortainerStackDeploymentOutcome)[keyof typeof PortainerStackDeploymentOutcome];
+
 export type PortainerStackDeploymentStatus = {
   /**
    * populated on Error entries
@@ -3920,6 +4049,36 @@ export type PortainerStackDeploymentStatus = {
   Status?: PortainerStackStatus;
   Time?: number;
 };
+
+export const PortainerStackDeploymentTrigger = {
+  /**
+   * StackDeploymentTriggerManual
+   */
+  STACK_DEPLOYMENT_TRIGGER_MANUAL: 'manual',
+  /**
+   * StackDeploymentTriggerGitOps
+   */
+  STACK_DEPLOYMENT_TRIGGER_GIT_OPS: 'gitops',
+  /**
+   * StackDeploymentTriggerWebhook
+   */
+  STACK_DEPLOYMENT_TRIGGER_WEBHOOK: 'webhook',
+  /**
+   * StackDeploymentTriggerExtension
+   */
+  STACK_DEPLOYMENT_TRIGGER_EXTENSION: 'extension',
+  /**
+   * StackDeploymentTriggerSchedule
+   */
+  STACK_DEPLOYMENT_TRIGGER_SCHEDULE: 'schedule',
+  /**
+   * StackDeploymentTriggerUnknown
+   */
+  STACK_DEPLOYMENT_TRIGGER_UNKNOWN: 'unknown',
+} as const;
+
+export type PortainerStackDeploymentTrigger =
+  (typeof PortainerStackDeploymentTrigger)[keyof typeof PortainerStackDeploymentTrigger];
 
 export type PortainerStackImagePin = {
   /**
@@ -5470,6 +5629,23 @@ export type StacksProjectArchiveResponse = {
     [key: string]: string;
   };
   manifest?: ProjectfilesManifest;
+};
+
+export type StacksStackDeploymentFile = {
+  /**
+   * Content of the file as deployed
+   */
+  content?: string;
+  /**
+   * Path of the file relative to the stack project
+   */
+  path?: string;
+};
+
+export type StacksStackDeploymentFilesResponse = {
+  entryId?: number;
+  files?: Array<StacksStackDeploymentFile>;
+  filesHash?: string;
 };
 
 export type StacksStackFileResponse = {
@@ -24612,6 +24788,92 @@ export type StackAssociateResponses = {
 
 export type StackAssociateResponse =
   StackAssociateResponses[keyof StackAssociateResponses];
+
+export type StackDeploymentHistoryData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/stacks/{id}/deployment_history';
+};
+
+export type StackDeploymentHistoryErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackDeploymentHistoryResponses = {
+  /**
+   * Success
+   */
+  200: Array<PortainerStackDeployment>;
+};
+
+export type StackDeploymentHistoryResponse =
+  StackDeploymentHistoryResponses[keyof StackDeploymentHistoryResponses];
+
+export type StackDeploymentHistoryFilesData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+    /**
+     * Deployment history entry identifier
+     */
+    entryId: number;
+  };
+  query?: never;
+  url: '/stacks/{id}/deployment_history/{entryId}/files';
+};
+
+export type StackDeploymentHistoryFilesErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack, entry or stored copy not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackDeploymentHistoryFilesResponses = {
+  /**
+   * Success
+   */
+  200: StacksStackDeploymentFilesResponse;
+};
+
+export type StackDeploymentHistoryFilesResponse =
+  StackDeploymentHistoryFilesResponses[keyof StackDeploymentHistoryFilesResponses];
 
 export type StackFileInspectData = {
   body?: never;

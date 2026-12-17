@@ -16,6 +16,7 @@ import (
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/scheduler"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/api/stacks/updatehistory"
 
@@ -356,8 +357,16 @@ func redeployWhenChangedSecondStage(
 	run := updatehistory.FromContext(ctx).Begin(ctx, endpoint, stack, updatehistory.Options{Trigger: trigger, Actor: updatehistory.System, Repull: true})
 	defer run.Release(ctx)
 
+	history := deployhistory.FromContext(ctx).Begin(ctx, stack, deployhistory.Attempt{
+		Action:  portainer.StackDeploymentActionRedeploy,
+		Trigger: deployhistory.TriggerFromImageUpdate(trigger),
+		Actor:   deployhistory.System,
+	})
+	defer history.Release()
+
 	deployErr := redeployStack(stack)
 	run.Finish(ctx, deployErr)
+	history.Finish(deployErr)
 	if deployErr != nil {
 		stack.CurrentDeploymentInfo = previousDeploymentInfo
 	}

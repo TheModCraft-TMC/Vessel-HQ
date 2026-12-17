@@ -48,6 +48,10 @@ func (b *StackBuilder) setGeneralInfo(endpoint *portainer.Endpoint) {
 	stackutils.PrepareStackStatusForDeployment(b.stack)
 }
 
+func (b *StackBuilder) builtStack() *portainer.Stack {
+	return b.stack
+}
+
 func (b *StackBuilder) deploy(ctx context.Context, _ *portainer.Endpoint) error {
 	return b.deploymentConfiger.Deploy(ctx)
 }
