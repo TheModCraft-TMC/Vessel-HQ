@@ -739,6 +739,11 @@ it('does not preselect a grant saved with fewer label prefixes than requested', 
 
   for (const checkbox of screen.getAllByRole('checkbox'))
     expect(checkbox).not.toBeChecked();
+  expect(
+    screen.getByText(
+      /not selected: stacks\.labels\.read, stacks\.compose\.deploy\./
+    )
+  ).toBeVisible();
   await user.click(
     screen.getByRole('button', { name: 'Save permission approval' })
   );

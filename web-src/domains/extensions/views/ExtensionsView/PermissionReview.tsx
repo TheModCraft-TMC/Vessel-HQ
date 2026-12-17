@@ -46,7 +46,9 @@ function savedSelection(extension: ExtensionRecord) {
       trusted: false,
       serviceReadEnabled: false,
       composeAccepted: false,
+      narrowed: [],
     };
+  const narrowed: string[] = [];
   const selected = extension.manifest.permissions.flatMap((permission) => {
     const grant = extension.grants.find(
       (item) => item.capability === permission.capability
@@ -59,7 +61,11 @@ function savedSelection(extension: ExtensionRecord) {
       (permission.labelPrefixes ?? []).every((prefix) =>
         grant?.labelPrefixes?.includes(prefix)
       );
-    if (!grant || !samePrefixes) return [];
+    if (!grant) return [];
+    if (!samePrefixes) {
+      narrowed.push(permission.capability);
+      return [];
+    }
     const { capability } = permission;
     if (unscoped.includes(capability)) return [capability];
     return [
@@ -85,6 +91,7 @@ function savedSelection(extension: ExtensionRecord) {
     serviceReadEnabled:
       selected.some((key) => key.startsWith('environments.read:')) &&
       !!extension.serviceReadEnabled,
+    narrowed,
     composeAccepted: selected.some((key) =>
       key.startsWith(`${composeDeploy}:`)
     ),
@@ -214,6 +221,13 @@ export function PermissionReview({
             ? `Revision ${extension.revision}. The saved approval is selected. Change it and save to update the approval.`
             : `Revision ${extension.revision}. Nothing is selected automatically. Select only the capabilities, environments, and stacks you approve.`}
         </p>
+        {saved.narrowed.length > 0 && (
+          <p>
+            Saved with fewer labels than requested, so not selected:{' '}
+            {saved.narrowed.join(', ')}. Saving now removes them. Select them
+            again only if you approve all the listed labels.
+          </p>
+        )}
         {requestsNativeUI && (
           <Alert color="warn" title="Native UI is trusted code">
             Native frontend code runs inside the console and can access your
