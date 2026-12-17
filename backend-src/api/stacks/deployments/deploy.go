@@ -200,10 +200,13 @@ func redeployWhenChangedSecondStage(
 
 	var gitCommitChangedOrForceUpdate bool
 
+	// Held until the stack is marked as deploying: a manual redeploy waiting for it
+	// then sees this deployment, and deployments that start meanwhile keep no copy
+	// of files being replaced
+	unlockCheckout := checkoutlock.Lock(stack.ID)
+	defer unlockCheckout()
+
 	if !stack.FromAppTemplate {
-		// Deployments that start meanwhile keep no copy of files being replaced
-		unlockCheckout := checkoutlock.Lock(stack.ID)
-		defer unlockCheckout()
 
 		updated, newHash, err := update.UpdateGitObject(ctx, gitService, fmt.Sprintf("stack:%d", stack.ID), gitConfig, false, stack.ProjectPath)
 		if err != nil {
@@ -232,7 +235,6 @@ func redeployWhenChangedSecondStage(
 		}); txErr != nil {
 			return fmt.Errorf("failed to persist git sync status for stack %d: %w", stack.ID, txErr)
 		}
-		unlockCheckout()
 
 		if updated {
 			gitConfig.ConfigHash = newHash
@@ -271,6 +273,7 @@ func redeployWhenChangedSecondStage(
 	}); err != nil {
 		return errors.WithMessagef(err, "failed to set the deploying status for stack %v", stack.ID)
 	}
+	unlockCheckout()
 
 	if busy {
 		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another deployment of the stack is in progress")
