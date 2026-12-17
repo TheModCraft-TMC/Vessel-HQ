@@ -539,3 +539,257 @@ it('does not block saving when only the publish ports option is checked', async 
     expect.objectContaining({ grants: [] })
   );
 });
+
+const networkOverview: ExtensionRecord = {
+  ...extension,
+  manifest: {
+    ...extension.manifest,
+    permissions: [
+      { capability: 'ui.native', environmentIds: [] },
+      { capability: 'stacks.network.read', environmentIds: [1], stackIds: [1] },
+      { capability: 'stacks.traffic.read', environmentIds: [1], stackIds: [1] },
+    ],
+  },
+};
+const savedGrants: ExtensionRecord['grants'] = [
+  { capability: 'ui.native', environmentIds: [] },
+  { capability: 'stacks.network.read', environmentIds: [1], stackIds: [1] },
+];
+
+it('shows the saved grants and native trust of the approved revision', async () => {
+  const onApprove = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(
+    <PermissionReview
+      extension={{
+        ...networkOverview,
+        status: 'approved',
+        grants: savedGrants,
+        trustedNativeUI: true,
+      }}
+      busy={false}
+      onCancel={vi.fn()}
+      onApprove={onApprove}
+    />
+  );
+
+  expect(screen.getByLabelText('Run native UI code')).toBeChecked();
+  expect(
+    screen.getByLabelText(
+      'I trust this package to run code inside the Vessel console.'
+    )
+  ).toBeChecked();
+  expect(
+    screen.getByLabelText('stacks.network.read — environment 1')
+  ).toBeChecked();
+  expect(screen.getByLabelText('stacks.network.read — stack 1')).toBeChecked();
+  expect(
+    screen.getByLabelText('stacks.traffic.read — environment 1')
+  ).not.toBeChecked();
+  expect(
+    screen.getByLabelText('stacks.traffic.read — stack 1')
+  ).not.toBeChecked();
+  expect(screen.getByText(/The saved approval is selected/)).toBeVisible();
+
+  // Saving without changes keeps the same approval.
+  await user.click(
+    screen.getByRole('button', { name: 'Save permission approval' })
+  );
+  expect(onApprove).toHaveBeenCalledWith({
+    revision: 3,
+    trustedNativeUI: true,
+    serviceReadEnabled: false,
+    grants: savedGrants,
+  });
+});
+
+it('reads back saved Compose, owned-stack, storage and unattended read grants', () => {
+  render(
+    <PermissionReview
+      extension={{
+        ...extension,
+        status: 'approved',
+        serviceReadEnabled: true,
+        manifest: {
+          ...extension.manifest,
+          permissions: [
+            { capability: 'storage.read', environmentIds: [] },
+            { capability: 'environments.read', environmentIds: [1, 2] },
+            {
+              capability: 'stacks.compose.deploy',
+              environmentIds: [1],
+              publishPorts: true,
+            },
+            {
+              capability: 'stacks.images.read',
+              environmentIds: [1],
+              ownedStacks: true,
+            },
+          ],
+        },
+        grants: [
+          { capability: 'storage.read', environmentIds: [] },
+          { capability: 'environments.read', environmentIds: [2] },
+          {
+            capability: 'stacks.compose.deploy',
+            environmentIds: [1],
+            publishPorts: true,
+          },
+          {
+            capability: 'stacks.images.read',
+            environmentIds: [1],
+            ownedStacks: true,
+          },
+        ],
+      }}
+      busy={false}
+      onCancel={vi.fn()}
+      onApprove={vi.fn()}
+    />
+  );
+
+  expect(
+    screen.getByLabelText('Read this extension’s saved notes')
+  ).toBeChecked();
+  expect(
+    screen.getByLabelText('environments.read — environment 1')
+  ).not.toBeChecked();
+  expect(
+    screen.getByLabelText('environments.read — environment 2')
+  ).toBeChecked();
+  expect(screen.getByLabelText(serviceLabel)).toBeChecked();
+  expect(
+    screen.getByLabelText('stacks.compose.deploy — environment 1')
+  ).toBeChecked();
+  expect(
+    screen.getByLabelText('Allow publishing ports on the host')
+  ).toBeChecked();
+  expect(
+    screen.getByLabelText(
+      'I understand Compose deploy is close to root on these hosts.'
+    )
+  ).toBeChecked();
+  expect(
+    screen.getByLabelText('stacks.images.read — stacks this extension created')
+  ).toBeChecked();
+});
+
+it.each(['pending_approval', 'disabled'] as const)(
+  'starts a %s revision with nothing selected',
+  (status) => {
+    render(
+      <PermissionReview
+        extension={{
+          ...networkOverview,
+          status,
+          // Defensive: a stale record must not preselect grants.
+          grants: savedGrants,
+          trustedNativeUI: true,
+        }}
+        busy={false}
+        onCancel={vi.fn()}
+        onApprove={vi.fn()}
+      />
+    );
+    for (const checkbox of screen.getAllByRole('checkbox'))
+      expect(checkbox).not.toBeChecked();
+    expect(screen.getByText(/Nothing is selected automatically/)).toBeVisible();
+  }
+);
+
+it('does not preselect a grant saved with fewer label prefixes than requested', async () => {
+  const onApprove = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(
+    <PermissionReview
+      extension={{
+        ...extension,
+        status: 'approved',
+        manifest: {
+          ...extension.manifest,
+          permissions: [
+            {
+              capability: 'stacks.labels.read',
+              environmentIds: [1],
+              stackIds: [1],
+              labelPrefixes: ['team.', 'billing.'],
+            },
+            {
+              capability: 'stacks.compose.deploy',
+              environmentIds: [1],
+              labelPrefixes: ['team.'],
+            },
+          ],
+        },
+        grants: [
+          {
+            capability: 'stacks.labels.read',
+            environmentIds: [1],
+            stackIds: [1],
+            labelPrefixes: ['team.'],
+          },
+          { capability: 'stacks.compose.deploy', environmentIds: [1] },
+        ],
+      }}
+      busy={false}
+      onCancel={vi.fn()}
+      onApprove={onApprove}
+    />
+  );
+
+  for (const checkbox of screen.getAllByRole('checkbox'))
+    expect(checkbox).not.toBeChecked();
+  expect(
+    screen.getByText(
+      /not selected: stacks\.labels\.read, stacks\.compose\.deploy\./
+    )
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole('button', { name: 'Save permission approval' })
+  );
+  expect(onApprove).toHaveBeenCalledWith(
+    expect.objectContaining({ grants: [] })
+  );
+});
+
+it('asks for the Compose acknowledgement again when saved Compose access widens', async () => {
+  const onApprove = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(
+    <PermissionReview
+      extension={{
+        ...extension,
+        status: 'approved',
+        manifest: {
+          ...extension.manifest,
+          permissions: [
+            {
+              capability: 'stacks.compose.deploy',
+              environmentIds: [1, 2],
+              publishPorts: true,
+            },
+          ],
+        },
+        grants: [{ capability: 'stacks.compose.deploy', environmentIds: [1] }],
+      }}
+      busy={false}
+      onCancel={vi.fn()}
+      onApprove={onApprove}
+    />
+  );
+  const acknowledgement = screen.getByLabelText(
+    'I understand Compose deploy is close to root on these hosts.'
+  );
+  expect(acknowledgement).toBeChecked();
+  await user.click(
+    screen.getByLabelText('stacks.compose.deploy — environment 2')
+  );
+  expect(acknowledgement).not.toBeChecked();
+  const save = screen.getByRole('button', { name: 'Save permission approval' });
+  expect(save).toBeDisabled();
+  await user.click(acknowledgement);
+  await user.click(screen.getByLabelText('Allow publishing ports on the host'));
+  expect(acknowledgement).not.toBeChecked();
+  expect(save).toBeDisabled();
+  expect(onApprove).not.toHaveBeenCalled();
+});

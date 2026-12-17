@@ -1,6 +1,9 @@
 import { notFound } from 'next/navigation';
 
-import { NativeExtensionPreview } from '@/core/native-extensions';
+import {
+  NativeExtensionPreview,
+  NativeUIStatus,
+} from '@/core/native-extensions';
 import { ExtensionDetailsView } from '@/domains/extensions/views/ExtensionDetailsView/ExtensionDetailsView';
 import { PageHeader } from '@/ui/layouts/view-layout';
 
@@ -19,7 +22,10 @@ export default async function ExtensionPreviewPage({
   return (
     <>
       <PageHeader title="Extensions" breadcrumbs="Native extensions" />
-      <ExtensionDetailsView extensionId={extensionId}>
+      <ExtensionDetailsView
+        extensionId={extensionId}
+        uiStatus={<NativeUIStatus extensionId={extensionId} />}
+      >
         <NativeExtensionPreview extensionId={extensionId} />
       </ExtensionDetailsView>
     </>
