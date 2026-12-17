@@ -207,7 +207,9 @@ function ApprovedPreview({ extensionId }: { extensionId: string }) {
   return (
     <>
       <p role="status">
-        Native extension preview. Infrastructure runtime access is unavailable.
+        {compose
+          ? 'Native extension page with approved Compose deployment. Every deployment opens a Vessel review first.'
+          : 'Native extension preview. Infrastructure runtime access is unavailable.'}{' '}
         This code is trusted to run in your console browser context.
       </p>
       <PreviewBoundary

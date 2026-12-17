@@ -229,6 +229,9 @@ it('keeps stack-only packages off the page but renders packages that also have a
   ]);
   render(<NativeExtensionPreview extensionId={extensionId} />);
   expect(await screen.findByText('Inspector native content')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'approved Compose deployment'
+  );
   expect(props).toHaveBeenCalledWith(
     expect.objectContaining({
       compose: expect.objectContaining({ deploy: expect.any(Function) }),
