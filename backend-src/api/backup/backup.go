@@ -77,8 +77,14 @@ func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore datase
 	unlock := gate.Lock()
 	defer unlock()
 
-	backupDirPath := filesystem.JoinPaths(filestorePath, "backup", time.Now().Format("2006-01-02_15-04-05"))
-	if err := os.MkdirAll(backupDirPath, rwxr__r__); err != nil {
+	backupsPath := filesystem.JoinPaths(filestorePath, "backup")
+	if err := os.MkdirAll(backupsPath, rwxr__r__); err != nil {
+		return "", errors.Wrap(err, "Failed to create backup dir")
+	}
+
+	// Each backup gets its own folder, so removing a failed one never touches another backup
+	backupDirPath, err := os.MkdirTemp(backupsPath, time.Now().Format("2006-01-02_15-04-05")+"_")
+	if err != nil {
 		return "", errors.Wrap(err, "Failed to create backup dir")
 	}
 
