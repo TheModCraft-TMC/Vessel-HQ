@@ -226,7 +226,7 @@ func (run *Run) capture(ctx context.Context, stack *portainer.Stack) {
 	if stack.WorkflowID != 0 {
 		// The stored commit and the files must come from the same checkout. A
 		// deployment never waits for a fetch: it then keeps no copy.
-		unlock, ok := checkoutlock.TryLock(stack.ID, checkoutWait)
+		unlock, ok := checkoutlock.TryLock(ctx, stack.ID, checkoutWait)
 		defer unlock()
 
 		run.captureGit(stack)
@@ -290,9 +290,15 @@ func (run *Run) captureGit(stack *portainer.Stack) {
 
 	_ = run.recorder.store.ViewTx(func(tx dataservices.DataStoreTx) error {
 		if stored, err := tx.Stack().Read(stack.ID); err == nil {
-			// The commit recorded with the checkout, which a fetch updates with the files
+			// The commit recorded with the checkout, which a fetch updates with the
+			// files. The stored stack decides even when it has none: a restored legacy
+			// checkout clears it while a copy read earlier may still name the clone.
 			run.checkout = stored.GitCheckoutCommit
-			run.entry.Commit = cmp.Or(stored.GitCheckoutCommit, run.entry.Commit)
+			storedHash := ""
+			if stored.CurrentDeploymentInfo != nil {
+				storedHash = stored.CurrentDeploymentInfo.ConfigHash
+			}
+			run.entry.Commit = cmp.Or(stored.GitCheckoutCommit, storedHash)
 		}
 
 		recorded := deployment.RepositoryURL != ""

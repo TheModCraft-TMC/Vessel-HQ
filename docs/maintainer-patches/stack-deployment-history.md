@@ -54,8 +54,11 @@ migrate, image rollback, webhook, GitOps polling and Kubernetes deployments.
   GitOps fetch, the manual redeploy clone and the restore of a previous
   checkout. Both fetchers hold it until the stack is marked as deploying, so a
   GitOps fetch and a manual redeploy that meet wait for each other and the
-  second one is refused. Kubernetes stacks are never marked as deploying, so a
-  GitOps fetch can still start during a Kubernetes manual redeploy.
+  second one is refused. A run waits at most 2 minutes for the lock: a GitOps
+  run then skips (the next poll tries again) and a manual redeploy returns 409,
+  also when its request is cancelled. A deployment waits at most 1 second
+  before it keeps no copy. Kubernetes stacks are never marked as deploying, so
+  a GitOps fetch can still start during a Kubernetes manual redeploy.
 
 ## API
 

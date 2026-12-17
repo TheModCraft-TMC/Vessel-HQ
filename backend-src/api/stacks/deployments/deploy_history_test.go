@@ -121,3 +121,89 @@ func (g *countingGitService) LatestCommitID(ctx context.Context, repositoryURL, 
 
 	return g.GitService.LatestCommitID(ctx, repositoryURL, referenceName, username, password, tlsSkipVerify)
 }
+
+// A forced GitOps poll that waited for the checkout must not write back the
+// commit it read before: the history would pair it with newer files.
+func TestAGitOpsPollThatWaitedKeepsTheCurrentCheckoutCommit(t *testing.T) {
+	t.Parallel()
+
+	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 55)
+	ctx := deployhistory.WithRecorder(t.Context(), deployhistory.NewRecorder(store))
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		stack.AutoUpdate = &portainer.AutoUpdateSettings{ForceUpdate: true}
+		stack.GitCheckoutCommit = "commitA"
+		if err := tx.Stack().Update(stackID, stack); err != nil {
+			return err
+		}
+
+		wf, err := tx.Workflow().Read(stack.WorkflowID)
+		if err != nil {
+			return err
+		}
+		wf.Artifacts[0].Files[0].Hash = "newHash" // nothing new to fetch
+
+		return tx.Workflow().Update(wf.ID, wf)
+	}))
+
+	unlock := checkoutlock.Lock(stackID)
+	done := make(chan error, 1)
+	go func() {
+		done <- RedeployWhenChanged(ctx, stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil)
+	}()
+
+	// A manual redeploy replaces the checkout and finishes meanwhile
+	time.Sleep(200 * time.Millisecond)
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		stack.GitCheckoutCommit = "commitB"
+
+		return tx.Stack().Update(stackID, stack)
+	}))
+	unlock()
+	require.NoError(t, <-done)
+
+	require.NoError(t, store.ViewTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		require.NoError(t, err)
+		require.Equal(t, "commitB", stack.GitCheckoutCommit)
+
+		return nil
+	}))
+	entries, err := store.StackDeployment().ReadByStack(stackID)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "commitB", entries[0].Commit)
+}
+
+// A poll for a stack that is already deploying returns at once, even while the
+// checkout is held.
+func TestAGitOpsPollForADeployingStackDoesNotWaitForTheCheckout(t *testing.T) {
+	t.Parallel()
+
+	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 56)
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		stack.Status = portainer.StackStatusDeploying
+
+		return tx.Stack().Update(stackID, stack)
+	}))
+
+	unlock := checkoutlock.Lock(stackID)
+	defer unlock()
+
+	git := &countingGitService{GitService: testhelpers.NewGitService(nil, "newHash")}
+	start := time.Now()
+	require.NoError(t, RedeployWhenChanged(t.Context(), stackID, noopDeployer{}, store, git, nil))
+	require.Less(t, time.Since(start), 5*time.Second)
+	require.Zero(t, git.calls.Load())
+}

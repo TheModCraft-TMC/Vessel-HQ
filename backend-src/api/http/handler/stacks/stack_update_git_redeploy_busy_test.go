@@ -59,11 +59,14 @@ func TestStackGitRedeployDoesNotChangeTheFilesOfADeployingStack(t *testing.T) {
 		// waitForCheckout holds the checkout, as a GitOps fetch does, and marks the
 		// stack as deploying before it lets go
 		waitForCheckout bool
-		wantClones      int32
+		// fetchHangs holds the checkout for longer than the request lasts
+		fetchHangs bool
+		wantClones int32
 	}{
 		"deployment already running":            {deployingBefore: true, wantClones: 0},
 		"deployment started while cloning":      {deployingDuring: true, wantClones: 1},
 		"deployment started while fetching too": {waitForCheckout: true, wantClones: 0},
+		"a fetch that hangs":                    {fetchHangs: true, wantClones: 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -144,6 +147,12 @@ func TestStackGitRedeployDoesNotChangeTheFilesOfADeployingStack(t *testing.T) {
 				require.NoError(t, store.Stack().Update(1, stored))
 				unlock()
 				<-done
+			} else if tc.fetchHangs {
+				unlock := checkoutlock.Lock(1)
+				ctx, cancel := context.WithTimeout(req.Context(), 100*time.Millisecond)
+				handler.ServeHTTP(rr, req.WithContext(ctx))
+				cancel()
+				unlock()
 			} else {
 				handler.ServeHTTP(rr, req)
 			}
@@ -159,7 +168,9 @@ func TestStackGitRedeployDoesNotChangeTheFilesOfADeployingStack(t *testing.T) {
 			stored, err := store.Stack().Read(1)
 			require.NoError(t, err)
 			require.Equal(t, redeployOldCommit, stored.GitCheckoutCommit)
-			require.Equal(t, portainer.StackStatusDeploying, stored.Status, "the other deployment's status is left alone")
+			if !tc.fetchHangs {
+				require.Equal(t, portainer.StackStatusDeploying, stored.Status, "the other deployment's status is left alone")
+			}
 			require.Zero(t, deployer.calls)
 		})
 	}

@@ -147,12 +147,27 @@ func redeployWhenChangedSecondStage(
 	endpoint *portainer.Endpoint,
 	trigger portainer.ImageUpdateTrigger,
 ) error {
+	// A deployment that is already running is seen without waiting for the checkout
+	if deploying, err := stackDeploying(datastore, stack.ID); err != nil {
+		return err
+	} else if deploying {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another deployment of the stack is in progress")
+
+		return nil
+	}
+
 	// Held until the stack is marked as deploying, and taken before the check
 	// below: a manual redeploy that holds it marks the stack as deploying before it
 	// lets go, and one waiting for it then sees this deployment. Deployments that
-	// start meanwhile keep no copy of files being replaced.
-	unlockCheckout := checkoutlock.Lock(stack.ID)
+	// start meanwhile keep no copy of files being replaced. A fetch that hangs
+	// makes the next run skip instead of waiting behind it.
+	unlockCheckout, locked := checkoutlock.TryLock(ctx, stack.ID, CheckoutWait)
 	defer unlockCheckout()
+	if !locked {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another Git fetch of the stack is still running")
+
+		return nil
+	}
 
 	var (
 		teamMemberships []portainer.TeamMembership
@@ -166,7 +181,13 @@ func redeployWhenChangedSecondStage(
 		}
 		// Another deployment, such as a rollback, reads the stack's files: do not
 		// fetch new ones under it
-		deploying = stored.Status == portainer.StackStatusDeploying
+		if deploying = stored.Status == portainer.StackStatusDeploying; deploying {
+			return nil
+		}
+
+		// The commit of the checkout may have changed while this run waited for it;
+		// the stack is written back below
+		stack.GitCheckoutCommit = stored.GitCheckoutCommit
 
 		teamMemberships, err = tx.TeamMembership().TeamMembershipsByUserID(user.ID)
 		if err != nil {
@@ -514,4 +535,23 @@ func isEnvironmentOnline(endpoint *portainer.Endpoint) bool {
 
 	_, _, err = agent.GetAgentVersionAndPlatform(endpoint.URL, tlsConfig)
 	return err == nil
+}
+
+// CheckoutWait bounds how long a deployment waits for the Git checkout of a stack
+// while another fetch replaces it.
+const CheckoutWait = 2 * time.Minute
+
+func stackDeploying(datastore dataservices.DataStore, stackID portainer.StackID) (bool, error) {
+	deploying := false
+	err := datastore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		stored, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		deploying = stored.Status == portainer.StackStatusDeploying
+
+		return nil
+	})
+
+	return deploying, err
 }

@@ -4,45 +4,59 @@
 package checkoutlock
 
 import (
+	"context"
 	"sync"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
 )
 
-var locks sync.Map // portainer.StackID -> *sync.Mutex
+var locks sync.Map // portainer.StackID -> chan struct{} with room for one holder
 
-func mutex(stackID portainer.StackID) *sync.Mutex {
-	m, _ := locks.LoadOrStore(stackID, &sync.Mutex{})
+func slot(stackID portainer.StackID) chan struct{} {
+	s, _ := locks.LoadOrStore(stackID, make(chan struct{}, 1))
 
-	return m.(*sync.Mutex)
+	return s.(chan struct{})
 }
 
-// Lock is held while the checkout of the stack is replaced or restored, until the
-// commit it now holds is stored. The returned function unlocks it; calling it again
-// does nothing.
+func unlocker(s chan struct{}) func() {
+	return sync.OnceFunc(func() { <-s })
+}
+
+// Lock waits as long as it takes for the checkout of the stack. The returned
+// function unlocks it; calling it again does nothing.
 func Lock(stackID portainer.StackID) (unlock func()) {
-	m := mutex(stackID)
-	m.Lock()
+	s := slot(stackID)
+	s <- struct{}{}
 
-	return sync.OnceFunc(m.Unlock)
+	return unlocker(s)
 }
 
-// TryLock is Lock for readers that must not wait for a fetch. It waits at most
-// for wait, long enough for a holder that only checks the stack status, and
-// reports false, with nothing locked, while the checkout is being replaced.
-func TryLock(stackID portainer.StackID, wait time.Duration) (unlock func(), ok bool) {
-	m := mutex(stackID)
-	deadline := time.Now().Add(wait)
-	for !m.TryLock() {
-		if !time.Now().Before(deadline) {
-			return func() {}, false
-		}
+// TryLock waits at most for wait, or until ctx ends, for the checkout of the
+// stack. It reports false, with nothing locked, when the checkout stays busy,
+// such as while a fetch replaces it.
+func TryLock(ctx context.Context, stackID portainer.StackID, wait time.Duration) (unlock func(), ok bool) {
+	s := slot(stackID)
 
-		time.Sleep(retryInterval)
+	select {
+	case s <- struct{}{}:
+		return unlocker(s), true
+	default:
 	}
 
-	return sync.OnceFunc(m.Unlock), true
-}
+	if wait <= 0 {
+		return func() {}, false
+	}
 
-const retryInterval = 10 * time.Millisecond
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+
+	select {
+	case s <- struct{}{}:
+		return unlocker(s), true
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+
+	return func() {}, false
+}

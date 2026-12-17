@@ -561,3 +561,20 @@ func TestTheDefaultBranchOfTheDeploymentRecordIsKept(t *testing.T) {
 
 	require.Empty(t, f.entries(t)[0].ReferenceName)
 }
+
+func TestTheStoredStackDecidesTheCommitWhenItHasNoCheckout(t *testing.T) {
+	t.Parallel()
+
+	// A redeploy cloned commit B, then put the legacy checkout back and cleared
+	// the stored commit; a rollback read the stack while B was stored
+	f := gitFixture(t, "")
+	stored := *f.stack
+	stored.GitCheckoutCommit = ""
+	stored.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{ConfigHash: strings.Repeat("a", 40)}
+	require.NoError(t, f.store.Stack().Update(f.stack.ID, &stored))
+	f.stack.GitCheckoutCommit = strings.Repeat("b", 40)
+
+	f.deploy(t, Attempt{Action: portainer.StackDeploymentActionRollback}, nil)
+
+	require.Equal(t, strings.Repeat("a", 40), f.entries(t)[0].Commit)
+}

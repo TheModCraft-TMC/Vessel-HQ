@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
@@ -205,12 +206,14 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		return errRedeployInProgress()
 	}
 
-	previousCheckout := stack.GitCheckoutCommit
 	// Held until the stack is marked as deploying, so a GitOps fetch waiting for it
 	// sees this deployment; deployments that start meanwhile keep no copy of files
-	// being replaced
-	unlockCheckout := checkoutlock.Lock(stack.ID)
+	// being replaced. A fetch that hangs ends this request instead of holding it.
+	unlockCheckout, locked := checkoutlock.TryLock(r.Context(), stack.ID, deployments.CheckoutWait)
 	defer unlockCheckout()
+	if !locked {
+		return httperror.Conflict("Unable to redeploy the stack", errors.New("Another Git fetch of this stack is still running"))
+	}
 
 	// A GitOps deployment that held the checkout is marked as deploying by now
 	if busy, httpErr := handler.stackDeploying(stack.ID); httpErr != nil {
@@ -233,7 +236,17 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		return httperror.InternalServerError("Unable to clone git repository directory", err)
 	}
 
+	// Remove the backup before the checkout is let go: the next clone moves its own
+	// backup to the same folder
+	clean = sync.OnceFunc(clean)
 	defer clean()
+	releaseCheckout := func() {
+		clean()
+		unlockCheckout()
+	}
+
+	// previousCheckout is the commit of the files in the backup, read under the lock
+	previousCheckout := ""
 
 	// abandonCheckout puts the previous checkout back when another deployment
 	// started while the repository was cloned. The checkout lock is still held.
@@ -258,6 +271,7 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		if err != nil {
 			return err
 		}
+		previousCheckout = live.GitCheckoutCommit
 		if busy = live.Status == portainer.StackStatusDeploying; busy {
 			return nil
 		}
@@ -332,7 +346,7 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		// The inline deployment records its files, which needs the checkout lock.
 		// Kubernetes stacks are never marked as deploying, so a GitOps fetch can
 		// still start here.
-		unlockCheckout()
+		releaseCheckout()
 
 		// Inline deployment workflow for Kubernetes stacks
 		if err := handler.deployKubernetesStackInline(deploymentConfig, stack, securityContext, gitConfig, sourceID, postDeploy); err != nil {
@@ -375,7 +389,7 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		if busy {
 			abandonCheckout()
 		}
-		unlockCheckout()
+		releaseCheckout()
 
 		var handlerErr *httperror.HandlerError
 		if errors.As(err, &handlerErr) {
@@ -387,7 +401,7 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 
 	// The stack is marked as deploying now: a GitOps fetch waiting for the
 	// checkout sees it and skips
-	unlockCheckout()
+	releaseCheckout()
 
 	if deploymentConfig != nil {
 		go stackDeploy(handler.DataStore, stack.ID, deploymentConfig, postDeploy)
