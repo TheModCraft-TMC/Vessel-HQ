@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	portainer "github.com/portainer/portainer/api"
@@ -12,6 +13,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
 )
 
 const (
@@ -70,12 +72,9 @@ func (kcl *KubeClient) UpsertRegistrySecret(ctx context.Context, registry *porta
 		_, err = secrets.Create(ctx, secret, metav1.CreateOptions{})
 	}
 
-	if k8serrors.IsNotFound(err) {
-		// A namespace removed outside Vessel HQ has no secret left to update.
-		// Any other 404, for example from a proxy, is still an error.
-		if _, nsErr := kcl.cli.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{}); k8serrors.IsNotFound(nsErr) {
-			return nil
-		}
+	if k8serrors.IsNotFound(err) && kcl.namespaceIsGone(ctx, namespace) {
+		// A namespace removed outside Vessel HQ has no secret left to update
+		return nil
 	}
 
 	if err != nil {
@@ -83,6 +82,20 @@ func (kcl *KubeClient) UpsertRegistrySecret(ctx context.Context, registry *porta
 	}
 
 	return nil
+}
+
+// namespaceIsGone reports whether the cluster answered a namespace list
+// without the namespace. A 404 from something in front of the cluster, which
+// can answer every path that way, does not count.
+func (kcl *KubeClient) namespaceIsGone(ctx context.Context, namespace string) bool {
+	list, err := kcl.cli.CoreV1().Namespaces().List(ctx, metav1.ListOptions{
+		FieldSelector: fields.OneTermEqualSelector("metadata.name", namespace).String(),
+	})
+	if err != nil {
+		return false
+	}
+
+	return !slices.ContainsFunc(list.Items, func(ns v1.Namespace) bool { return ns.Name == namespace })
 }
 
 func buildRegistrySecret(registry *portainer.Registry) (*v1.Secret, error) {

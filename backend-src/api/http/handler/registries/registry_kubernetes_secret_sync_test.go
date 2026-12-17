@@ -215,6 +215,7 @@ func TestRegistryUpdate_OfflineKubernetesEnvironmentDoesNotBlockRotation(t *test
 	assert.Equal(t, []string{"apps", "jobs"}, pending.Namespaces)
 	assert.True(t, pending.RetriesAutomatically)
 	assert.Contains(t, pending.Error, "no route to host")
+	assert.Contains(t, pending.Error, "namespaces jobs: not tried", "an unanswered call stops the sync of that environment")
 
 	queued := f.queuedSyncs(t)
 	require.Len(t, queued, 1)

@@ -221,9 +221,22 @@ func (handler *Handler) registryUpdate(w http.ResponseWriter, r *http.Request) *
 	}
 
 	// Every queued sync is listed, also those left from an earlier save
-	pending, err := handler.kubernetesSecretSyncStatus(registry, handler.runKubernetesSecretSyncs(registry.ID, jobs))
+	failures := handler.runKubernetesSecretSyncs(registry.ID, jobs)
+
+	pending, err := handler.kubernetesSecretSyncStatus(registry, failures)
 	if err != nil {
 		log.Warn().Err(err).Int("registry_id", int(registry.ID)).Msg("unable to list the pending Kubernetes secret syncs")
+
+		// Still report what this save could not update
+		pending = make([]kubernetesSecretSync, 0, len(failures))
+		for _, job := range jobs {
+			if message, failed := failures[job.endpoint.ID]; failed {
+				item := newKubernetesSecretSync(registry, job.endpoint)
+				item.Error = message
+				pending = append(pending, item)
+			}
+		}
+		sortKubernetesSecretSyncs(pending)
 	}
 
 	hideFields(registry, true)

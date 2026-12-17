@@ -136,6 +136,14 @@ func (handler *Handler) runKubernetesSecretSyncs(registryID portainer.RegistryID
 				err := handlers.SyncRegistrySecrets(handler.DataStore, handler.K8sClientFactory, registryID, job.endpoint)
 				if err == nil {
 					handler.removePendingAction(job.actionID)
+				} else {
+					// Logged here, so the reason is kept also when the request
+					// stopped waiting
+					log.Warn().
+						Err(err).
+						Int("registry_id", int(registryID)).
+						Int("endpoint_id", int(job.endpoint.ID)).
+						Msg("unable to update the Kubernetes registry secrets, they will be retried")
 				}
 				done <- err
 			}()
@@ -150,12 +158,6 @@ func (handler *Handler) runKubernetesSecretSyncs(registryID portainer.RegistryID
 			if err == nil {
 				return
 			}
-
-			log.Warn().
-				Err(err).
-				Int("registry_id", int(registryID)).
-				Int("endpoint_id", int(job.endpoint.ID)).
-				Msg("unable to update the Kubernetes registry secrets, they will be retried")
 
 			mu.Lock()
 			failures[job.endpoint.ID] = err.Error()

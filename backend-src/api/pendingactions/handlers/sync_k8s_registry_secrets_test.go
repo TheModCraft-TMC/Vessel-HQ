@@ -90,6 +90,20 @@ func TestHandlerSyncK8sRegistrySecrets_Execute(t *testing.T) {
 		}
 	})
 
+	t.Run("a 404 for every path does not count as a deleted namespace", func(t *testing.T) {
+		store, clientset, registry, endpoint := setup(t)
+		clientset.PrependReactor("list", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, k8serrors.NewNotFound(v1.Resource("namespaces"), "")
+		})
+
+		factory := kubecli.NewTestClientFactory(endpointID, kubecli.NewTestKubeClient(clientset))
+		h := NewHandlerSyncK8sRegistrySecrets(store, factory)
+
+		err := h.Execute(storedAction(t, NewSyncK8sRegistrySecrets(endpointID, registry.ID)), endpoint)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "namespace gone")
+	})
+
 	t.Run("a deleted registry is done", func(t *testing.T) {
 		store, clientset, registry, endpoint := setup(t)
 		require.NoError(t, store.Registry().Delete(registry.ID))
