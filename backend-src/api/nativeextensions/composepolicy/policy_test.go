@@ -148,7 +148,7 @@ func TestEscapes(t *testing.T) {
 }
 
 func TestNestedDefaultsAndOptionalVariables(t *testing.T) {
-	// The shape Portler renders when one default reads another service's value.
+	// A release tool's render where one default reads another service's value.
 	content := "services:\n  app:\n    image: alpine:3\n    environment:\n      URL: '${URL:-postgres://app:${PASSWORD:?required}@db/${DB:-app}}'\n      FLAG: ${FLAG:-on}\n      PLAIN: $PLAIN\n"
 	values := map[string]string{"PASSWORD": "secret"}
 	o := opts()
