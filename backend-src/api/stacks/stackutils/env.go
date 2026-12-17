@@ -288,7 +288,10 @@ func hasGeneratedEnvFileMarker(path string) (bool, error) {
 	defer logs.CloseAndLogErr(f)
 
 	head := make([]byte, len(GeneratedEnvFileMarker))
-	n, _ := io.ReadFull(f, head)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false, err
+	}
 
 	return string(head[:n]) == GeneratedEnvFileMarker, nil
 }
