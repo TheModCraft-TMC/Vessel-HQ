@@ -2,9 +2,11 @@ package registries
 
 import (
 	"cmp"
+	"errors"
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -26,7 +28,7 @@ type kubernetesSecretSync struct {
 	Namespaces []string `json:"Namespaces"`
 	// False for Edge environments, which are only retried on request
 	RetriesAutomatically bool `json:"RetriesAutomatically" example:"true"`
-	// Why the last attempt in this request failed. Not set when listing.
+	// Why the attempt made by this request failed. Not set when listing.
 	Error string `json:"Error,omitempty" example:"dial tcp: connect: no route to host"`
 }
 
@@ -106,44 +108,85 @@ func (handler *Handler) registryKubernetesSecretSync(w http.ResponseWriter, r *h
 		handler.removePendingAction(id)
 	}
 
-	return response.JSON(w, handler.runKubernetesSecretSyncs(registry, jobs))
+	pending, err := handler.kubernetesSecretSyncStatus(registry, handler.runKubernetesSecretSyncs(registry.ID, jobs))
+	if err != nil {
+		return httperror.InternalServerError("Unable to retrieve the pending Kubernetes secret syncs", err)
+	}
+
+	return response.JSON(w, pending)
 }
 
 // runKubernetesSecretSyncs syncs the registry pull secrets on each environment
 // in parallel. A success removes the environment's queued action; a failure
-// keeps it for the pending action runner and is returned.
-func (handler *Handler) runKubernetesSecretSyncs(registry *portainer.Registry, jobs []kubernetesSecretSyncJob) []kubernetesSecretSync {
+// keeps it for the pending action runner. It returns the error text of each
+// environment that failed. It waits at most secretSyncWait per environment,
+// which also covers setting up the client; a sync still running after that
+// carries on in the background.
+func (handler *Handler) runKubernetesSecretSyncs(registryID portainer.RegistryID, jobs []kubernetesSecretSyncJob) map[portainer.EndpointID]string {
 	var (
-		mu      sync.Mutex
-		wg      sync.WaitGroup
-		pending = make([]kubernetesSecretSync, 0)
+		mu       sync.Mutex
+		wg       sync.WaitGroup
+		failures = make(map[portainer.EndpointID]string)
 	)
 
 	for _, job := range jobs {
 		wg.Go(func() {
-			err := handlers.SyncRegistrySecrets(handler.DataStore, handler.K8sClientFactory, registry.ID, job.endpoint)
-			if err == nil {
-				handler.removePendingAction(job.actionID)
+			done := make(chan error, 1)
+			go func() {
+				err := handlers.SyncRegistrySecrets(handler.DataStore, handler.K8sClientFactory, registryID, job.endpoint)
+				if err == nil {
+					handler.removePendingAction(job.actionID)
+				}
+				done <- err
+			}()
 
+			var err error
+			select {
+			case err = <-done:
+			case <-time.After(handler.secretSyncWait):
+				err = errors.New("the environment did not answer in time")
+			}
+
+			if err == nil {
 				return
 			}
 
 			log.Warn().
 				Err(err).
-				Int("registry_id", int(registry.ID)).
+				Int("registry_id", int(registryID)).
 				Int("endpoint_id", int(job.endpoint.ID)).
 				Msg("unable to update the Kubernetes registry secrets, they will be retried")
 
 			mu.Lock()
-			pending = append(pending, newKubernetesSecretSync(registry, job.endpoint, err.Error()))
+			failures[job.endpoint.ID] = err.Error()
 			mu.Unlock()
 		})
 	}
 
 	wg.Wait()
-	sortKubernetesSecretSyncs(pending)
 
-	return pending
+	return failures
+}
+
+// kubernetesSecretSyncStatus lists every queued secret sync of the registry,
+// with the errors of the syncs this request ran
+func (handler *Handler) kubernetesSecretSyncStatus(registry *portainer.Registry, failures map[portainer.EndpointID]string) ([]kubernetesSecretSync, error) {
+	var pending []kubernetesSecretSync
+
+	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		pending, err = handler.pendingKubernetesSecretSyncs(tx, registry)
+
+		return err
+	}); err != nil {
+		return nil, err
+	}
+
+	for i := range pending {
+		pending[i].Error = failures[pending[i].EndpointID]
+	}
+
+	return pending, nil
 }
 
 // pendingKubernetesSecretSyncs lists the environments with a queued secret sync
@@ -167,7 +210,7 @@ func (handler *Handler) pendingKubernetesSecretSyncs(tx dataservices.DataStoreTx
 			return nil, err
 		}
 
-		pending = append(pending, newKubernetesSecretSync(registry, endpoint, ""))
+		pending = append(pending, newKubernetesSecretSync(registry, endpoint))
 	}
 
 	sortKubernetesSecretSyncs(pending)
@@ -222,13 +265,12 @@ func (handler *Handler) removeKubernetesSecretSyncs(registryID portainer.Registr
 	}
 }
 
-func newKubernetesSecretSync(registry *portainer.Registry, endpoint *portainer.Endpoint, errMessage string) kubernetesSecretSync {
+func newKubernetesSecretSync(registry *portainer.Registry, endpoint *portainer.Endpoint) kubernetesSecretSync {
 	return kubernetesSecretSync{
 		EndpointID:           endpoint.ID,
 		EndpointName:         endpoint.Name,
 		Namespaces:           slices.Clone(registry.RegistryAccesses[endpoint.ID].Namespaces),
 		RetriesAutomatically: !endpointutils.IsEdgeEndpoint(endpoint),
-		Error:                errMessage,
 	}
 }
 

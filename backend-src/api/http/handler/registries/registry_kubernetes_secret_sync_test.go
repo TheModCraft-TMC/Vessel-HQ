@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/datastore"
@@ -218,6 +219,41 @@ func TestRegistryUpdate_OfflineKubernetesEnvironmentDoesNotBlockRotation(t *test
 	queued := f.queuedSyncs(t)
 	require.Len(t, queued, 1)
 	assert.Equal(t, offlineEndpointID, queued[0].EndpointID)
+
+	// A later save that does not touch the credentials still reports it
+	w := f.serve(t, http.MethodPut, "/registries/"+strconv.Itoa(int(f.registry.ID)), registryUpdatePayload{Name: new("hub")})
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var again registryResponse
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&again))
+	require.Len(t, again.PendingKubernetesSecretSync, 1)
+	assert.Equal(t, offlineEndpointID, again.PendingKubernetesSecretSync[0].EndpointID)
+	assert.Empty(t, again.PendingKubernetesSecretSync[0].Error, "nothing was tried by this save")
+}
+
+func TestRegistryUpdate_SlowClusterDoesNotHoldTheRequest(t *testing.T) {
+	t.Parallel()
+
+	f := newSecretSyncFixture(t)
+	f.offline.offline.Store(false)
+	f.handler.secretSyncWait = 100 * time.Millisecond
+
+	release := make(chan struct{})
+	f.offline.clientset.PrependReactor("*", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
+		<-release
+
+		return false, nil, nil
+	})
+
+	start := time.Now()
+	resp := f.rotate(t, "new-token")
+	assert.Less(t, time.Since(start), 5*time.Second)
+	close(release)
+
+	assert.Equal(t, "new-token", f.online.password(t, f.registry.ID, "apps"))
+	require.Len(t, resp.PendingKubernetesSecretSync, 1)
+	assert.Equal(t, offlineEndpointID, resp.PendingKubernetesSecretSync[0].EndpointID)
+	assert.Contains(t, resp.PendingKubernetesSecretSync[0].Error, "did not answer in time")
 }
 
 func TestRegistryUpdate_AllReachableLeavesNothingQueued(t *testing.T) {

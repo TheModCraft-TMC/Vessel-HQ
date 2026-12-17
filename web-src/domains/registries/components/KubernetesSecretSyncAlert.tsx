@@ -45,7 +45,9 @@ export function KubernetesSecretSyncAlert({
               ? 'Retried automatically when it reconnects.'
               : 'Edge environment: use Retry now once it is online.'}
             {item.Error && (
-              <div className="small text-muted break-all">{item.Error}</div>
+              <div className="small text-muted break-all whitespace-pre-line">
+                {item.Error}
+              </div>
             )}
           </li>
         ))}

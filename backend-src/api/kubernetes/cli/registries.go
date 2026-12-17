@@ -55,7 +55,8 @@ func (kcl *KubeClient) CreateRegistrySecret(registry *portainer.Registry, namesp
 
 // UpsertRegistrySecret writes the registry pull secret in the namespace with the
 // registry's current credentials. It updates an existing secret in place, so the
-// namespace is never left without one when a call fails.
+// namespace is never left without one when a call fails. A namespace that no
+// longer exists is skipped.
 func (kcl *KubeClient) UpsertRegistrySecret(ctx context.Context, registry *portainer.Registry, namespace string) error {
 	secret, err := buildRegistrySecret(registry)
 	if err != nil {
@@ -67,6 +68,14 @@ func (kcl *KubeClient) UpsertRegistrySecret(ctx context.Context, registry *porta
 	_, err = secrets.Update(ctx, secret, metav1.UpdateOptions{})
 	if k8serrors.IsNotFound(err) {
 		_, err = secrets.Create(ctx, secret, metav1.CreateOptions{})
+	}
+
+	if k8serrors.IsNotFound(err) {
+		// A namespace removed outside Vessel HQ has no secret left to update.
+		// Any other 404, for example from a proxy, is still an error.
+		if _, nsErr := kcl.cli.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{}); k8serrors.IsNotFound(nsErr) {
+			return nil
+		}
 	}
 
 	if err != nil {

@@ -220,7 +220,11 @@ func (handler *Handler) registryUpdate(w http.ResponseWriter, r *http.Request) *
 			Msg("Flushed Helm registry cache due to registry changes")
 	}
 
-	pending := handler.runKubernetesSecretSyncs(registry, jobs)
+	// Every queued sync is listed, also those left from an earlier save
+	pending, err := handler.kubernetesSecretSyncStatus(registry, handler.runKubernetesSecretSyncs(registry.ID, jobs))
+	if err != nil {
+		log.Warn().Err(err).Int("registry_id", int(registry.ID)).Msg("unable to list the pending Kubernetes secret syncs")
+	}
 
 	hideFields(registry, true)
 

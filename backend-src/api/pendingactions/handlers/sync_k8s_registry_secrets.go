@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,9 +16,9 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
-// registrySecretSyncTimeout bounds one sync of one environment, so an
-// unreachable cluster cannot hold the caller for the client's dial timeouts.
-const registrySecretSyncTimeout = 10 * time.Second
+// registrySecretCallTimeout bounds one secret write, so an unreachable cluster
+// cannot hold the caller for the client's dial timeouts.
+const registrySecretCallTimeout = 10 * time.Second
 
 type (
 	HandlerSyncK8sRegistrySecrets struct {
@@ -42,7 +43,10 @@ type registrySyncKey struct {
 // across the update handler, the manual retry and the pending action runner.
 var registrySyncLocks sync.Map
 
-func lockRegistrySync(registryID portainer.RegistryID, endpointID portainer.EndpointID) func() {
+// LockRegistrySync holds the secret sync lock of the registry on the
+// environment until the returned function is called. Anything that writes or
+// removes the registry's pull secrets there takes it.
+func LockRegistrySync(registryID portainer.RegistryID, endpointID portainer.EndpointID) func() {
 	mu, _ := registrySyncLocks.LoadOrStore(registrySyncKey{registryID: registryID, endpointID: endpointID}, &sync.Mutex{})
 	m := mu.(*sync.Mutex)
 	m.Lock()
@@ -81,9 +85,10 @@ func (h *HandlerSyncK8sRegistrySecrets) Execute(pa portainer.PendingAction, endp
 // SyncRegistrySecrets writes the pull secret of the registry, as currently
 // saved, into each namespace the registry is assigned to on the environment.
 // A registry that no longer exists or has no namespaces there is done. It
-// tries every namespace and returns the joined errors of those that failed.
+// goes on after a namespace the cluster refused, stops at the first one the
+// cluster did not answer, and returns the joined errors.
 func SyncRegistrySecrets(dataStore dataservices.DataStore, kubeFactory *kubecli.ClientFactory, registryID portainer.RegistryID, endpoint *portainer.Endpoint) error {
-	unlock := lockRegistrySync(registryID, endpoint.ID)
+	unlock := LockRegistrySync(registryID, endpoint.ID)
 	defer unlock()
 
 	var registry *portainer.Registry
@@ -109,14 +114,27 @@ func SyncRegistrySecrets(dataStore dataservices.DataStore, kubeFactory *kubecli.
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), registrySecretSyncTimeout)
-	defer cancel()
-
 	var errs []error
-	for _, namespace := range namespaces {
-		// A namespace removed outside Vessel HQ has nothing left to update
-		if err := cli.UpsertRegistrySecret(ctx, registry, namespace); err != nil && !k8serrors.IsNotFound(err) {
-			errs = append(errs, fmt.Errorf("namespace %s: %w", namespace, err))
+	for i, namespace := range namespaces {
+		ctx, cancel := context.WithTimeout(context.Background(), registrySecretCallTimeout)
+		err := cli.UpsertRegistrySecret(ctx, registry, namespace)
+		cancel()
+
+		if err == nil {
+			continue
+		}
+
+		errs = append(errs, fmt.Errorf("namespace %s: %w", namespace, err))
+
+		// Without an answer from the cluster the other namespaces would only
+		// wait for the same timeout
+		var apiErr k8serrors.APIStatus
+		if !errors.As(err, &apiErr) {
+			if rest := namespaces[i+1:]; len(rest) > 0 {
+				errs = append(errs, fmt.Errorf("namespaces %s: not tried", strings.Join(rest, ", ")))
+			}
+
+			break
 		}
 	}
 

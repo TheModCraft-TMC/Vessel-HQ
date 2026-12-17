@@ -79,7 +79,8 @@ function EditRegistry({
   const queryClient = useQueryClient();
   const [values, setValues] = useState(initialValues);
   // The latest save or retry result carries the failure reasons, which the
-  // registry details do not keep
+  // registry details do not keep. The list itself always comes from the
+  // registry details, so a background retry that succeeds clears it.
   const [lastSyncResult, setLastSyncResult] = useState<
     KubernetesSecretSync[] | undefined
   >();
@@ -122,7 +123,7 @@ function EditRegistry({
         } else {
           notifyWarning(
             'Not updated yet',
-            `${pending.length} Kubernetes ${pluralize(pending.length, 'environment')} could not be reached`
+            `${pending.length} Kubernetes ${pluralize(pending.length, 'environment')} still ${pluralize(pending.length, 'needs', 'need')} the new pull secret`
           );
         }
       },
@@ -132,7 +133,7 @@ function EditRegistry({
   return (
     <PageContent>
       <KubernetesSecretSyncAlert
-        pending={lastSyncResult ?? pendingSecretSync}
+        pending={withLastErrors(pendingSecretSync, lastSyncResult)}
         onRetry={() => retryMutation.mutate()}
         isRetrying={retryMutation.isLoading}
       />
@@ -151,4 +152,15 @@ function EditRegistry({
       </Widget>
     </PageContent>
   );
+}
+
+function withLastErrors(
+  pending: KubernetesSecretSync[],
+  lastResult: KubernetesSecretSync[] = []
+) {
+  return pending.map((item) => ({
+    ...item,
+    Error: lastResult.find((last) => last.EndpointId === item.EndpointId)
+      ?.Error,
+  }));
 }

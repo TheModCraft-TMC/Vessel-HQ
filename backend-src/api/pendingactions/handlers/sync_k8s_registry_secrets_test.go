@@ -40,20 +40,28 @@ func TestHandlerSyncK8sRegistrySecrets_Execute(t *testing.T) {
 			Username:       "user",
 			Password:       "new-token",
 			RegistryAccesses: portainer.RegistryAccesses{
-				endpointID: {Namespaces: []string{"apps", "gone"}},
+				endpointID: {Namespaces: []string{"apps", "gone", "proxied"}},
 			},
 		}
 		require.NoError(t, store.Registry().Create(registry))
 
-		// "apps" holds a secret with the old credential; "gone" was deleted
-		// outside Vessel HQ
-		clientset := kfake.NewSimpleClientset(&v1.Secret{ObjectMeta: metav1.ObjectMeta{
-			Name:      registryutils.RegistrySecretName(registry.ID),
-			Namespace: "apps",
-		}})
+		// "apps" holds a secret with the old credential, "gone" was deleted
+		// outside Vessel HQ, and in "proxied" something in front of the
+		// cluster answers 404 although the namespace exists
+		clientset := kfake.NewSimpleClientset(
+			&v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "apps"}},
+			&v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "proxied"}},
+			&v1.Secret{ObjectMeta: metav1.ObjectMeta{
+				Name:      registryutils.RegistrySecretName(registry.ID),
+				Namespace: "apps",
+			}},
+		)
 		clientset.PrependReactor("create", "secrets", func(a k8stesting.Action) (bool, runtime.Object, error) {
-			if a.GetNamespace() == "gone" {
+			switch a.GetNamespace() {
+			case "gone":
 				return true, nil, k8serrors.NewNotFound(v1.Resource("namespaces"), "gone")
+			case "proxied":
+				return true, nil, k8serrors.NewNotFound(v1.Resource("secrets"), "")
 			}
 
 			return false, nil, nil
@@ -62,13 +70,16 @@ func TestHandlerSyncK8sRegistrySecrets_Execute(t *testing.T) {
 		return store, clientset, registry, endpoint
 	}
 
-	t.Run("updates the existing secret in place and treats a missing namespace as done", func(t *testing.T) {
+	t.Run("updates the existing secret in place and skips only a namespace that is really gone", func(t *testing.T) {
 		store, clientset, registry, endpoint := setup(t)
 		factory := kubecli.NewTestClientFactory(endpointID, kubecli.NewTestKubeClient(clientset))
 		h := NewHandlerSyncK8sRegistrySecrets(store, factory)
 
 		action := storedAction(t, NewSyncK8sRegistrySecrets(endpointID, registry.ID))
-		require.NoError(t, h.Execute(action, endpoint))
+		err := h.Execute(action, endpoint)
+		require.Error(t, err, "a 404 for an existing namespace keeps the action")
+		assert.Contains(t, err.Error(), "namespace proxied")
+		assert.NotContains(t, err.Error(), "namespace gone")
 
 		secret, err := clientset.CoreV1().Secrets("apps").Get(t.Context(), registryutils.RegistrySecretName(registry.ID), metav1.GetOptions{})
 		require.NoError(t, err)
