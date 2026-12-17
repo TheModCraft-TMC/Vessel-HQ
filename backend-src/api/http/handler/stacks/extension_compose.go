@@ -20,6 +20,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/api/nativeextensions/delivery"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/stackbuilders"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 )
@@ -217,7 +218,9 @@ func (h *Handler) DeployComposeFromExtension(r *http.Request, req ExtensionCompo
 		resources := portainer.StackExtensionResources{Volumes: slices.Clone(req.Volumes), Networks: slices.Clone(req.Networks)}
 		payload := stackbuilders.StackPayload{Name: req.Target.ProjectName, StackFileContent: req.Content, Env: req.Env, ExtensionOwner: &owner, ExtensionResources: &resources}
 		builder := stackbuilders.CreateComposeStackFileBuilder(user, h.DataStore, h.FileService, h.StackDeployer)
-		stack, httpErr := stackbuilders.BuildAndAsyncDeploy(r.Context(), h.DataStore, builder, &payload, endpoint, user.UserID)
+		// The deployment history records it as an extension create, like stackCreate does for users.
+		ctx := deployhistory.WithAttempt(r.Context(), h.DeployHistory, h.requestAttempt(r, portainer.StackDeploymentActionCreate))
+		stack, httpErr := stackbuilders.BuildAndAsyncDeploy(ctx, h.DataStore, builder, &payload, endpoint, user.UserID)
 		if httpErr != nil {
 			return 0, httperror.NewError(httpErr.StatusCode, "Stack was not created", nil)
 		}

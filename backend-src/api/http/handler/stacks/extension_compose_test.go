@@ -9,11 +9,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/datastore"
 	dockerclient "github.com/portainer/portainer/api/docker/client"
+	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/internal/testhelpers"
+	"github.com/portainer/portainer/api/nativeextensions/delivery"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/stretchr/testify/require"
 )
@@ -119,4 +123,39 @@ func TestExtensionUpdateClaimsJoinTheStackUpdate(t *testing.T) {
 	addExtensionClaims(extension, stack)
 	require.Equal(t, []string{"shop_cache", "shop_data"}, stack.ExtensionResources.Volumes, "earlier claims are kept")
 	require.Equal(t, []string{"shop_default"}, stack.ExtensionResources.Networks)
+}
+
+func TestExtensionDeploymentsJoinTheDeploymentHistory(t *testing.T) {
+	_, store := datastore.MustNewTestStore(t, false, true)
+	_, err := mockCreateUser(store)
+	require.NoError(t, err)
+	endpoint, err := mockCreateEndpoint(store)
+	require.NoError(t, err)
+	fileService, err := filesystem.NewService(t.TempDir(), "")
+	require.NoError(t, err)
+	handler := NewHandler(testhelpers.NewTestRequestBouncer(), nil)
+	handler.DataStore = store
+	handler.FileService = fileService
+	handler.StackDeployer = testhelpers.NewTestStackDeployer()
+	handler.DeployHistory = deployhistory.NewRecorder(store)
+
+	r := mockCreateStackRequestWithSecurityContext(http.MethodPost, "/native-extensions/1/invoke", nil)
+	r = r.WithContext(delivery.WithAuthorization(r.Context(), delivery.Authorization{RegistrationID: 3, EnvironmentID: int(endpoint.ID), UserID: 1}))
+	require.Equal(t, portainer.StackDeploymentTriggerExtension, handler.requestAttempt(r, portainer.StackDeploymentActionUpdate).Trigger, "an extension update is recorded as one")
+
+	stackID, httpErr := handler.DeployComposeFromExtension(r, ExtensionComposeRequest{
+		Target:  ExtensionComposeTarget{EnvironmentID: int(endpoint.ID), ProjectName: "shop"},
+		Content: []byte("services:\n  web:\n    image: nginx:1.29-alpine\n"),
+		Owner:   portainer.StackExtensionOwner{RegistrationID: 3, ExtensionID: "org.example.release"},
+	})
+	require.Nil(t, httpErr)
+	var entries []portainer.StackDeployment
+	require.Eventually(t, func() bool {
+		entries, err = store.StackDeployment().ReadByStack(portainer.StackID(stackID))
+		return err == nil && len(entries) == 1 && entries[0].Outcome != portainer.StackDeploymentOutcomePending
+	}, 5*time.Second, 10*time.Millisecond, "the create should record its outcome")
+	require.Equal(t, portainer.StackDeploymentActionCreate, entries[0].Action)
+	require.Equal(t, portainer.StackDeploymentTriggerExtension, entries[0].Trigger)
+	require.Equal(t, portainer.StackDeploymentOutcomeSuccess, entries[0].Outcome)
+	require.Equal(t, "testuser", entries[0].Actor)
 }

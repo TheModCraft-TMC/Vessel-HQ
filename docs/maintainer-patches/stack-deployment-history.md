@@ -24,7 +24,8 @@ redeploy from. This is part 1 of #320 (backend and API only, no UI yet).
 Recording starts at the outer operation, so failures before the engine runs
 (validation, secret resolution, a failed fetch on a manual redeploy) are
 recorded too. Every deploy path records: create, update, Git redeploy, start,
-migrate, image rollback, webhook, GitOps polling and Kubernetes deployments.
+migrate, image rollback, webhook, GitOps polling, extension Compose writes and
+Kubernetes deployments.
 
 ## Limits
 
