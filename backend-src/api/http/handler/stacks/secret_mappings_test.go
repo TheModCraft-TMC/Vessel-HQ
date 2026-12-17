@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -175,25 +176,63 @@ func TestStackUpdateGit_SecretMappingAccess(t *testing.T) {
 		assert.Equal(t, mappings, updated.SecretMappings)
 	})
 
-	t.Run("keeps a mapping an administrator saved, refuses a new path", func(t *testing.T) {
+	t.Run("refuses a stored mapping the user may not read", func(t *testing.T) {
 		t.Parallel()
 		handler, store, stack, endpoint, user := setupSecretMappingGitStack(t)
 		private := createTestVaultSource(t, store, portainer.Source{Name: "private"})
 
+		// An administrator set the mapping up; the editor may change where the stack's files
+		// come from, so keeping it would let them read the value
 		stored := []portainer.StackSecretMapping{{Name: "TOKEN", SourceID: private, Path: "kv/app", Key: "token"}}
 		stack.SecretMappings = stored
 		require.NoError(t, store.Stack().Update(stack.ID, stack))
 
-		rr := serveStackUpdateGit(t, handler, stack, endpoint, user, updatePayload(stored))
-		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-
-		widened := append([]portainer.StackSecretMapping{}, stored...)
-		widened = append(widened, portainer.StackSecretMapping{SourceID: private, Path: "kv/other"})
-		rr = serveStackUpdateGit(t, handler, stack, endpoint, user, updatePayload(widened))
+		payload := updatePayload(stored)
+		payload["RepositoryURL"] = "https://example.test/other.git"
+		rr := serveStackUpdateGit(t, handler, stack, endpoint, user, payload)
 		require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
 
 		updated, err := store.Stack().Read(stack.ID)
 		require.NoError(t, err)
 		assert.Equal(t, stored, updated.SecretMappings)
 	})
+}
+
+// File updates and Git redeploys change what the stack deploys, so they need access to every
+// Vault source the stack maps
+func TestStackChanges_RefuseUnreadableStoredSecretSource(t *testing.T) {
+	t.Parallel()
+
+	routes := map[string]struct {
+		method, path string
+		payload      map[string]any
+	}{
+		"file update":  {method: http.MethodPut, path: "", payload: map[string]any{"StackFileContent": "services: {}"}},
+		"git redeploy": {method: http.MethodPut, path: "/git/redeploy", payload: map[string]any{"RepositoryReferenceName": "refs/heads/other"}},
+	}
+
+	for name, route := range routes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			handler, store, stack, endpoint, user := setupSecretMappingGitStack(t)
+			private := createTestVaultSource(t, store, portainer.Source{Name: "private"})
+
+			stack.SecretMappings = []portainer.StackSecretMapping{{Name: "TOKEN", SourceID: private, Path: "kv/app", Key: "token"}}
+			require.NoError(t, store.Stack().Update(stack.ID, stack))
+
+			url := "/stacks/" + strconv.Itoa(int(stack.ID)) + route.path + "?endpointId=" + strconv.Itoa(int(endpoint.ID))
+			req := standardUserRequest(t, user, url, route.payload)
+			req.Method = route.method
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+			assert.Contains(t, rr.Body.String(), "secret source")
+
+			updated, err := store.Stack().Read(stack.ID)
+			require.NoError(t, err)
+			assert.Equal(t, portainer.StackStatus(0), updated.Status)
+		})
+	}
 }

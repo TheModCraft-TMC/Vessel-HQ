@@ -161,7 +161,7 @@ func (handler *Handler) createComposeStackFromFileContent(w http.ResponseWriter,
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
-	if httpErr := handler.checkSecretMappingsAccess(r, payload.SecretMappings, nil); httpErr != nil {
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
 		return httpErr
 	}
 
@@ -294,7 +294,7 @@ func (handler *Handler) createComposeStackFromGitRepository(w http.ResponseWrite
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
-	if httpErr := handler.checkSecretMappingsAccess(r, payload.SecretMappings, nil); httpErr != nil {
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
 		return httpErr
 	}
 

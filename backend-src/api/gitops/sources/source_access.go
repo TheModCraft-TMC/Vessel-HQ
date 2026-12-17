@@ -3,7 +3,6 @@ package sources
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -40,16 +39,13 @@ func ValidateGitSourceAccess(tx gitSourceStore, userContext source.UserContext, 
 }
 
 // ValidateSecretMappingsAccess checks that the user may read the Vault source of every secret
-// mapping that is not already stored on the stack. A stored mapping (same source, path and key)
-// is kept without a new check: the stack already receives its value, so a user who edits a stack
-// an administrator set up does not lose its mappings.
-//
-// A missing source and a source the user may not read give the same answer, so the check does not
-// tell which sources exist.
-func ValidateSecretMappingsAccess(tx gitSourceStore, userContext source.UserContext, mappings, stored []portainer.StackSecretMapping) *httperror.HandlerError {
+// mapping. A missing source and a source the user may not read give the same answer, so the check
+// does not tell which sources exist.
+func ValidateSecretMappingsAccess(tx gitSourceStore, userContext source.UserContext, mappings []portainer.StackSecretMapping) *httperror.HandlerError {
 	for _, mapping := range mappings {
-		if slices.ContainsFunc(stored, func(s portainer.StackSecretMapping) bool { return sameSecret(s, mapping) }) {
-			continue
+		if mapping.SourceID == 0 {
+			msg := "A Vault source is required for every secret mapping"
+			return httperror.BadRequest(msg, errors.New(msg))
 		}
 
 		src, err := tx.Source().Read(userContext, mapping.SourceID)
@@ -69,10 +65,4 @@ func ValidateSecretMappingsAccess(tx gitSourceStore, userContext source.UserCont
 	}
 
 	return nil
-}
-
-// sameSecret reports whether two mappings read the same Vault value. The variable name does not
-// matter: renaming a stored mapping exposes nothing new.
-func sameSecret(a, b portainer.StackSecretMapping) bool {
-	return a.SourceID == b.SourceID && a.Path == b.Path && a.Key == b.Key
 }

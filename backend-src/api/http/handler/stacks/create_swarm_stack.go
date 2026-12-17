@@ -80,7 +80,7 @@ func (handler *Handler) createSwarmStackFromFileContent(w http.ResponseWriter, r
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
-	if httpErr := handler.checkSecretMappingsAccess(r, payload.SecretMappings, nil); httpErr != nil {
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
 		return httpErr
 	}
 
@@ -223,7 +223,7 @@ func (handler *Handler) createSwarmStackFromGitRepository(w http.ResponseWriter,
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
-	if httpErr := handler.checkSecretMappingsAccess(r, payload.SecretMappings, nil); httpErr != nil {
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
 		return httpErr
 	}
 

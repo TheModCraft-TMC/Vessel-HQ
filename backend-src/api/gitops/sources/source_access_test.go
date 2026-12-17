@@ -68,7 +68,6 @@ func TestValidateSecretMappingsAccess(t *testing.T) {
 		name     string
 		user     source.UserContext
 		mappings []portainer.StackSecretMapping
-		stored   []portainer.StackSecretMapping
 		status   int
 	}{
 		{name: "no mappings", user: user},
@@ -81,35 +80,15 @@ func TestValidateSecretMappingsAccess(t *testing.T) {
 		{name: "admin-only source is refused for a user", user: user, mappings: []portainer.StackSecretMapping{mapping(adminOnly)}, status: http.StatusForbidden},
 		{name: "team access does not cover other users", user: user, mappings: []portainer.StackSecretMapping{mapping(sharedWithTeam)}, status: http.StatusForbidden},
 		{name: "missing source looks like a refused one", user: user, mappings: []portainer.StackSecretMapping{mapping(999)}, status: http.StatusForbidden},
+		{name: "mapping without a source", user: adminUserContext, mappings: []portainer.StackSecretMapping{mapping(0)}, status: http.StatusBadRequest},
 		{name: "git source is not a secret source", user: adminUserContext, mappings: []portainer.StackSecretMapping{mapping(gitSrc.ID)}, status: http.StatusBadRequest},
-		{name: "stored mapping is kept", user: user, mappings: []portainer.StackSecretMapping{mapping(private)}, stored: []portainer.StackSecretMapping{mapping(private)}},
-		{
-			name:     "renamed stored mapping is kept",
-			user:     user,
-			mappings: []portainer.StackSecretMapping{{Name: "OTHER", SourceID: private, Path: "kv/app", Key: "token"}},
-			stored:   []portainer.StackSecretMapping{mapping(private)},
-		},
-		{
-			name:     "other path on a stored source is refused",
-			user:     user,
-			mappings: []portainer.StackSecretMapping{{Name: "TOKEN", SourceID: private, Path: "kv/other", Key: "token"}},
-			stored:   []portainer.StackSecretMapping{mapping(private)},
-			status:   http.StatusForbidden,
-		},
-		{
-			name:     "other key on a stored path is refused",
-			user:     user,
-			mappings: []portainer.StackSecretMapping{{Name: "TOKEN", SourceID: private, Path: "kv/app"}},
-			stored:   []portainer.StackSecretMapping{mapping(private)},
-			status:   http.StatusForbidden,
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			httpErr := ValidateSecretMappingsAccess(store, tc.user, tc.mappings, tc.stored)
+			httpErr := ValidateSecretMappingsAccess(store, tc.user, tc.mappings)
 			if tc.status == 0 {
 				assert.Nil(t, httpErr)
 				return
@@ -121,8 +100,8 @@ func TestValidateSecretMappingsAccess(t *testing.T) {
 	}
 
 	// A refused and a missing source give the same message
-	refused := ValidateSecretMappingsAccess(store, user, []portainer.StackSecretMapping{{SourceID: private}}, nil)
-	missing := ValidateSecretMappingsAccess(store, user, []portainer.StackSecretMapping{{SourceID: private + 1000}}, nil)
+	refused := ValidateSecretMappingsAccess(store, user, []portainer.StackSecretMapping{{SourceID: private}})
+	missing := ValidateSecretMappingsAccess(store, user, []portainer.StackSecretMapping{{SourceID: private + 1000}})
 	require.NotNil(t, refused)
 	require.NotNil(t, missing)
 	assert.Equal(t, strings.ReplaceAll(refused.Message, strconv.Itoa(int(private)), "N"), strings.ReplaceAll(missing.Message, strconv.Itoa(int(private+1000)), "N"))
