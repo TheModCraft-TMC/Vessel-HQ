@@ -264,12 +264,15 @@ func envFileOwnerOf(path string, stack *portainer.Stack) (envFileOwner, error) {
 	}
 
 	marked, err := hasGeneratedEnvFileMarker(path)
-	if err != nil || marked {
-		return envFileVessel, err
+	if err != nil {
+		return envFileNone, err
+	} else if marked {
+		return envFileVessel, nil
 	}
 
-	if stack == nil || stack.Type != portainer.DockerComposeStack || IsRelativePathStack(stack) {
-		// Older versions wrote it only for local Compose deployments of a known stack
+	if stack == nil || stack.Type != portainer.DockerComposeStack {
+		// Older versions wrote it only for Compose stacks. Relative-path stacks are included:
+		// their image pull ran here with the resolved values.
 		return envFileProject, nil
 	}
 
