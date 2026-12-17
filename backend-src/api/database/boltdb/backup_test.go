@@ -186,6 +186,15 @@ func TestRewriteDatabaseFile(t *testing.T) {
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 
+	t.Run("plain with a stray rewritten file", func(t *testing.T) {
+		t.Parallel()
+		path := copyOf(t, nil)
+		require.NoError(t, os.WriteFile(path+".rewritten", []byte("stray"), 0o600))
+
+		require.NoError(t, (&DbConnection{}).RewriteDatabaseFile(path, removeTokens))
+		require.Equal(t, "removed", readToken(t, path, nil, rewriteBucketName, 1))
+	})
+
 	t.Run("encrypted", func(t *testing.T) {
 		t.Parallel()
 		path := copyOf(t, testKey)

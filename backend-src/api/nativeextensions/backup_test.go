@@ -113,3 +113,19 @@ func TestRemoveStackNotificationsClearsTheNeedsConfigurationFlag(t *testing.T) {
 	require.True(t, record.RemoveStackNotifications(1, 2))
 	require.False(t, record.ImageSchedule(1, 2).NotifyNeedsConfiguration)
 }
+
+func TestStripNotificationTargetsMarksSchedulesByTheirTarget(t *testing.T) {
+	t.Parallel()
+
+	// notifyConfigured is false here, so only the stored target marks the schedule.
+	value := []byte(`{"imageAutomations":[{"environmentId":1,"stackId":2,"notifyConfigured":false},{"environmentId":1,"stackId":3}],"imageNotifications":[{"environmentId":1,"stackId":2,"webhookUrl":"https://hooks.example.com/` + backupSecret + `"},{"environmentId":1,"stackId":3}]}`)
+
+	out, changed, err := StripNotificationTargets(value)
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	var stripped Record
+	require.NoError(t, json.Unmarshal(out, &stripped))
+	require.True(t, stripped.ImageSchedule(1, 2).NotifyNeedsConfiguration)
+	require.False(t, stripped.ImageSchedule(1, 3).NotifyNeedsConfiguration, "an entry without a target marks nothing")
+}

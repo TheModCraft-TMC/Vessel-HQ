@@ -89,6 +89,10 @@ func (connection *DbConnection) RewriteDatabaseFile(path string, rewrites portai
 	}
 
 	rewritten := path + ".rewritten"
+	if err := removeIfExists(rewritten); err != nil {
+		return fmt.Errorf("failed to remove an earlier rewritten database: %w", err)
+	}
+
 	if err := rewriteAndCompact(path, rewritten, gcm, rewrites); err != nil {
 		return errors.Join(err, removeIfExists(rewritten))
 	}
