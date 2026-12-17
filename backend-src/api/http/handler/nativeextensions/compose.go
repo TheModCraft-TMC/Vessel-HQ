@@ -27,7 +27,7 @@ import (
 // ComposeStacks is the stack handler surface extension Compose writes use.
 type ComposeStacks interface {
 	ResolveExtensionComposeTarget(ctx context.Context, environmentID, stackID int, name string, owner portainer.StackExtensionOwner) (stacks.ExtensionComposeTarget, *httperror.HandlerError)
-	CheckExtensionVolumes(ctx context.Context, environmentID int, projectName string, names []string, create bool) *httperror.HandlerError
+	CheckExtensionResources(ctx context.Context, environmentID int, projectName string, volumes, networks []string, create bool) *httperror.HandlerError
 	DeployComposeFromExtension(r *http.Request, req stacks.ExtensionComposeRequest) (int, *httperror.HandlerError)
 }
 
@@ -183,6 +183,11 @@ func (h *Handler) invokeCompose(w http.ResponseWriter, r *http.Request, p invoke
 	if h.ComposeStacks == nil {
 		return httperror.NewError(503, "Stack adapter unavailable", nil)
 	}
+	// Refused writes count too, so a looping page cannot fill the Activity log.
+	if !dryRun && !h.composeWrites.allow(record.ID, time.Now()) {
+		w.Header().Set("Retry-After", "60")
+		return httperror.NewError(http.StatusTooManyRequests, "Too many Compose deployments; wait a minute", nil)
+	}
 	plan, env, content, httpErr := h.planCompose(r.Context(), *record, *grant, p, dryRun)
 	if httpErr != nil {
 		if !dryRun {
@@ -198,10 +203,6 @@ func (h *Handler) invokeCompose(w http.ResponseWriter, r *http.Request, p invoke
 	}
 	if p.StackID > 0 && p.Version != plan.Version {
 		return httperror.Conflict("Stack changed; refresh before deploying", nil)
-	}
-	if !h.composeWrites.allow(record.ID, time.Now()) {
-		w.Header().Set("Retry-After", "60")
-		return httperror.NewError(http.StatusTooManyRequests, "Too many Compose deployments; wait a minute", nil)
 	}
 	if err := h.auditCompose(r, *record, user.User.Username, p, plan, "requested"); err != nil {
 		return httperror.InternalServerError("Cannot audit deployment request", nil)
@@ -248,6 +249,7 @@ func (h *Handler) planCompose(ctx context.Context, record domain.Record, grant d
 	declared := map[string]bool{}
 	values := map[string]string{}
 	interpolation := map[string]string{}
+	unset := []string{}
 	for _, entry := range input.Env {
 		if declared[entry.Name] {
 			return plan, nil, nil, httperror.BadRequest("Duplicate variable "+entry.Name, nil)
@@ -274,16 +276,20 @@ func (h *Handler) planCompose(ctx context.Context, record domain.Record, grant d
 				return plan, nil, nil, httperror.BadRequest("The stored value of "+entry.Name+" is not allowed here; send a new value", nil)
 			}
 			values[entry.Name] = stored[entry.Name]
-		default:
-			plan.Missing = append(plan.Missing, entry.Name)
-		}
-		interpolation[entry.Name] = values[entry.Name]
-		if _, ok := values[entry.Name]; !ok && dryRun {
+		case dryRun:
+			// The plan reports below which of these the file requires.
 			interpolation[entry.Name] = composeDryRunPlaceholder
+			unset = append(unset, entry.Name)
+		default:
+			// Left out of stack.env, so the file's own default applies.
+			unset = append(unset, entry.Name)
+		}
+		if value, ok := values[entry.Name]; ok {
+			interpolation[entry.Name] = value
 		}
 		plan.Variables = append(plan.Variables, variable)
 	}
-	summary, err := composepolicy.Check(ctx, content, interpolation, composepolicy.Options{ProjectName: target.ProjectName, LabelPrefixes: grant.LabelPrefixes, PublishPorts: grant.PublishPorts})
+	summary, err := composepolicy.Check(ctx, content, interpolation, composepolicy.Options{ProjectName: target.ProjectName, LabelPrefixes: grant.LabelPrefixes, PublishPorts: grant.PublishPorts, Unset: unsetFor(dryRun, unset)})
 	if err != nil {
 		if errors.Is(err, composepolicy.ErrPolicy) {
 			return plan, nil, nil, httperror.BadRequest(err.Error(), nil)
@@ -294,7 +300,12 @@ func (h *Handler) planCompose(ctx context.Context, record domain.Record, grant d
 	for i := range plan.Variables {
 		plan.Variables[i].Referenced = slices.Contains(summary.Variables, plan.Variables[i].Name)
 	}
-	if httpErr := h.ComposeStacks.CheckExtensionVolumes(ctx, p.EnvironmentID, target.ProjectName, summary.Volumes, p.StackID == 0); httpErr != nil {
+	for _, name := range unset {
+		if slices.Contains(summary.Required, name) {
+			plan.Missing = append(plan.Missing, name)
+		}
+	}
+	if httpErr := h.ComposeStacks.CheckExtensionResources(ctx, p.EnvironmentID, target.ProjectName, summary.Volumes, summary.Networks, p.StackID == 0); httpErr != nil {
 		return plan, nil, nil, httpErr
 	}
 	env := make([]portainer.Pair, 0, len(values))
@@ -304,6 +315,15 @@ func (h *Handler) planCompose(ctx context.Context, record domain.Record, grant d
 		}
 	}
 	return plan, env, content, nil
+}
+
+// unsetFor leaves dry runs to the placeholder values, so a plan can list what
+// is missing instead of refusing.
+func unsetFor(dryRun bool, unset []string) []string {
+	if dryRun {
+		return nil
+	}
+	return unset
 }
 
 func (h *Handler) listOwned(w http.ResponseWriter, r *http.Request, record domain.Record, userID int) *httperror.HandlerError {

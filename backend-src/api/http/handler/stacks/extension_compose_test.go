@@ -1,10 +1,15 @@
 package stacks
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/datastore"
+	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/internal/testhelpers"
 	"github.com/stretchr/testify/require"
 )
@@ -47,4 +52,39 @@ func TestExtensionComposeTargetNeverReplacesStacks(t *testing.T) {
 	require.NotNil(t, err)
 	_, err = handler.ResolveExtensionComposeTarget(ctx, 1, 4, "", owner)
 	require.Equal(t, 409, err.StatusCode, "stacks switched to Git are edited in Vessel")
+}
+
+func TestExtensionResourcesStayInTheirProject(t *testing.T) {
+	_, store := datastore.MustNewTestStore(t, true, false)
+	engine := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/_ping":
+			w.Header().Set("API-Version", "1.44")
+			_, _ = io.WriteString(w, "OK")
+		case strings.HasSuffix(r.URL.Path, "/volumes/shop_data"):
+			_, _ = io.WriteString(w, `{"Name":"shop_data","Labels":{"com.docker.compose.project":"shop"}}`)
+		case strings.HasSuffix(r.URL.Path, "/networks/shop_web"):
+			_, _ = io.WriteString(w, `{"Name":"shop_web","Id":"n1","Labels":{"com.docker.compose.project":"shop"}}`)
+		case strings.HasSuffix(r.URL.Path, "/networks/my_app_default"):
+			_, _ = io.WriteString(w, `{"Name":"my_app_default","Id":"n2","Labels":{"com.docker.compose.project":"my_app"}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message":"not found"}`)
+		}
+	}))
+	defer engine.Close()
+	require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{ID: 1, Type: portainer.DockerEnvironment, URL: engine.URL}))
+	handler := NewHandler(testhelpers.NewTestRequestBouncer(), nil)
+	handler.DataStore = store
+	handler.DockerClientFactory = dockerclient.NewClientFactory(nil, nil)
+	ctx := t.Context()
+
+	require.Nil(t, handler.CheckExtensionResources(ctx, 1, "shop", []string{"shop_data"}, []string{"shop_web", "shop_new"}, false), "an update reuses its own volume and network")
+	err := handler.CheckExtensionResources(ctx, 1, "shop", []string{"shop_data"}, nil, true)
+	require.NotNil(t, err)
+	require.Equal(t, 409, err.StatusCode, "a new stack refuses a volume left behind")
+	err = handler.CheckExtensionResources(ctx, 1, "my", nil, []string{"my_app_default"}, true)
+	require.NotNil(t, err)
+	require.Equal(t, 409, err.StatusCode, "a stack cannot join another project's network")
 }

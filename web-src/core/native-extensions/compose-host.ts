@@ -124,6 +124,7 @@ export function createComposeHost(
           stored: planned.variables.some(
             (variable) => variable.name === entry.name && variable.stored
           ),
+          required: planned.missing.includes(entry.name),
         }));
       const values = await review(registration.name, planned, secrets);
       if (!values) return undefined;

@@ -26,13 +26,14 @@ const plan: ComposePlan = {
     volumes: ['shop_data'],
     networks: [],
     variables: ['API_TOKEN', 'DB_PASSWORD'],
+    required: ['API_TOKEN', 'DB_PASSWORD'],
   },
   variables: [],
   missing: [],
 };
 const secrets = [
-  { name: 'API_TOKEN', stored: false },
-  { name: 'DB_PASSWORD', stored: true },
+  { name: 'API_TOKEN', stored: false, required: true },
+  { name: 'DB_PASSWORD', stored: true, required: false },
 ];
 
 it('shows the host summary and needs every new secret before confirming', async () => {
@@ -59,6 +60,25 @@ it('shows the host summary and needs every new secret before confirming', async 
 
   // The stored secret left empty is omitted, so the host keeps it.
   expect(onSubmit).toHaveBeenCalledWith({ API_TOKEN: 'secret-1' });
+});
+
+it('lets a variable with a default stay empty', async () => {
+  const onSubmit = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <ComposeReviewDialog
+      extensionName="Release deployer"
+      plan={plan}
+      secrets={[{ name: 'LOG_LEVEL', stored: false, required: false }]}
+      onSubmit={onSubmit}
+    />
+  );
+  expect(screen.getByLabelText('LOG_LEVEL')).toHaveAttribute(
+    'placeholder',
+    "Optional: leave empty to use the file's default"
+  );
+  await user.click(screen.getByRole('button', { name: /deploy/i }));
+  expect(onSubmit).toHaveBeenCalledWith({});
 });
 
 it('cancels without values', async () => {

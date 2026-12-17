@@ -32,7 +32,7 @@ export interface ComposeDeployInput {
   environmentId: number;
   /** Set to update a stack this extension created; omit to create one. */
   stackId?: number;
-  /** The `version` from the last plan or owned-stack read, required for updates. */
+  /** The `version` from the last plan (`compose.plan`), required for updates. */
   version?: string;
   /** Stack name for a new stack. */
   name: string;
@@ -59,6 +59,8 @@ export interface ComposePlan {
     volumes: string[];
     networks: string[];
     variables: string[];
+    /** Variables a `?` form needs; the others may stay unset. */
+    required: string[];
   };
   variables: {
     name: string;

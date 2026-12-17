@@ -15,6 +15,15 @@ export interface ComposeReviewSecret {
   description?: string;
   /** The stack already stores a value; leaving the field empty keeps it. */
   stored: boolean;
+  /** The file has no default for it, so a value is needed. */
+  required: boolean;
+}
+
+function placeholder(secret: ComposeReviewSecret) {
+  if (secret.stored) return 'Leave empty to keep the stored value';
+  if (!secret.required)
+    return "Optional: leave empty to use the file's default";
+  return '';
 }
 
 /**
@@ -34,7 +43,7 @@ export function ComposeReviewDialog({
 }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const missing = secrets.filter(
-    (secret) => !secret.stored && !values[secret.name]
+    (secret) => secret.required && !secret.stored && !values[secret.name]
   );
   const { summary } = plan;
   return (
@@ -103,9 +112,7 @@ export function ComposeReviewDialog({
                   autoComplete="new-password"
                   aria-label={secret.name}
                   data-cy={`compose-review-secret-${secret.name}`}
-                  placeholder={
-                    secret.stored ? 'Leave empty to keep the stored value' : ''
-                  }
+                  placeholder={placeholder(secret)}
                   value={values[secret.name] || ''}
                   onChange={(event) =>
                     setValues((previous) => ({

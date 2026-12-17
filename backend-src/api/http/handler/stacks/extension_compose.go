@@ -97,11 +97,12 @@ func (h *Handler) ResolveExtensionComposeTarget(ctx context.Context, environment
 	return target, nil
 }
 
-// CheckExtensionVolumes refuses any existing volume for a new stack, and a
-// volume of another Compose project for an update, so a stack cannot mount
-// another application's data.
-func (h *Handler) CheckExtensionVolumes(ctx context.Context, environmentID int, projectName string, names []string, create bool) *httperror.HandlerError {
-	if len(names) == 0 || h.DockerClientFactory == nil {
+// CheckExtensionResources refuses any existing volume for a new stack, a
+// volume of another Compose project for an update, and a network of another
+// Compose project, so a stack cannot mount another application's data or
+// join its network.
+func (h *Handler) CheckExtensionResources(ctx context.Context, environmentID int, projectName string, volumes, networks []string, create bool) *httperror.HandlerError {
+	if (len(volumes) == 0 && len(networks) == 0) || h.DockerClientFactory == nil {
 		return nil
 	}
 	endpoint, err := h.DataStore.Endpoint().Endpoint(portainer.EndpointID(environmentID))
@@ -113,7 +114,7 @@ func (h *Handler) CheckExtensionVolumes(ctx context.Context, environmentID int, 
 		return httperror.InternalServerError("Unable to reach the environment", nil)
 	}
 	defer logs.CloseAndLogErr(cli)
-	for _, name := range names {
+	for _, name := range volumes {
 		volume, err := cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
 		if cerrdefs.IsNotFound(err) {
 			continue
@@ -128,6 +129,19 @@ func (h *Handler) CheckExtensionVolumes(ctx context.Context, environmentID int, 
 		}
 		if volume.Volume.Labels["com.docker.compose.project"] != projectName {
 			return httperror.Conflict("Volume "+name+" already exists and belongs to another project", nil)
+		}
+	}
+	// Compose reuses a network of the same name, whoever created it.
+	for _, name := range networks {
+		network, err := cli.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+		if cerrdefs.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return httperror.InternalServerError("Unable to inspect networks", nil)
+		}
+		if network.Network.Labels["com.docker.compose.project"] != projectName {
+			return httperror.Conflict("Network "+name+" already exists and belongs to another project", nil)
 		}
 	}
 	return nil

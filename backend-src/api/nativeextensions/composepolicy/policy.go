@@ -51,6 +51,9 @@ type Options struct {
 	LabelPrefixes []string
 	// PublishPorts allows `ports:` on services.
 	PublishPorts bool
+	// Unset are declared variables that will have no value. They are allowed
+	// unless the file requires them with a `?` form.
+	Unset []string
 }
 
 // Service is the host-authored summary of one service.
@@ -70,14 +73,66 @@ type Summary struct {
 	Networks []string `json:"networks"`
 	// Variables are the variables the file references, sorted.
 	Variables []string `json:"variables"`
+	// Required are the variables a `${NAME?...}` or `${NAME:?...}` form
+	// needs, sorted. The others may stay unset and use the file's default.
+	Required []string `json:"required"`
 }
 
 var (
-	envName     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
-	keyName     = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
-	labelPrefix = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*\.$`)
-	variableRef = regexp.MustCompile(`\$(\$|\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_]*))`)
+	envName       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	keyName       = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	restartPolicy = regexp.MustCompile(`^(no|always|unless-stopped|on-failure(:[0-9]{1,3})?)$`)
+	labelPrefix   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*\.$`)
 )
+
+// variableRefs lists every name a `$` in value can look up, at any depth:
+// `$NAME`, `${NAME}` and `${NAME<op>...}`, including those inside defaults.
+// `$$` is a literal dollar sign. A name is required when a `?` form uses it.
+// This reads more names than Compose may use, never fewer.
+func variableRefs(value string) (map[string]bool, error) {
+	refs := map[string]bool{}
+	add := func(name string, required bool) { refs[name] = refs[name] || required }
+	isStart := func(c byte) bool { return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+	isPart := func(c byte) bool { return isStart(c) || (c >= '0' && c <= '9') }
+	for i := 0; i < len(value); i++ {
+		if value[i] != '$' || i+1 >= len(value) {
+			continue
+		}
+		next := value[i+1]
+		switch {
+		case next == '$':
+			i++
+		case isStart(next):
+			j := i + 1
+			for j < len(value) && isPart(value[j]) {
+				j++
+			}
+			add(value[i+1:j], false)
+			i = j - 1
+		case next == '{':
+			j := i + 2
+			for j < len(value) && isPart(value[j]) {
+				j++
+			}
+			name := value[i+2 : j]
+			if !envName.MatchString(name) || j >= len(value) {
+				return nil, ErrPolicy
+			}
+			op := value[j:]
+			switch {
+			case op[0] == '}' || strings.HasPrefix(op, ":-") || strings.HasPrefix(op, ":+") || op[0] == '-' || op[0] == '+':
+				add(name, false)
+			case strings.HasPrefix(op, ":?") || op[0] == '?':
+				add(name, true)
+			default:
+				return nil, ErrPolicy
+			}
+			// Keep scanning inside the default: it may hold more references.
+			i = j - 1
+		}
+	}
+	return refs, nil
+}
 
 var reservedEnvPrefixes = []string{"COMPOSE_", "DOCKER_", "BUILDKIT_", "PORTAINER_", "VESSEL_"}
 
@@ -240,13 +295,24 @@ func Check(ctx context.Context, content []byte, env map[string]string, opts Opti
 	if labelCount > maxLabelsTotal {
 		return summary, refuse("too many labels")
 	}
-	for name := range references {
+	unset := map[string]bool{}
+	for _, name := range opts.Unset {
+		unset[name] = true
+	}
+	missing := []string{}
+	for _, name := range sortedKeys(references) {
 		if err := ValidateEnvName(name); err != nil {
 			return summary, err
 		}
-		if _, ok := env[name]; !ok {
+		if _, ok := env[name]; !ok && !unset[name] {
 			return summary, refuse("variable %s is referenced but not declared", name)
 		}
+		if unset[name] && references[name] {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		return summary, refuse("values are required for: %s", strings.Join(missing, ", "))
 	}
 	return load(ctx, content, env, opts, volumes, references)
 }
@@ -313,7 +379,7 @@ func checkService(name string, node *yaml.Node, volumes, networks map[string]boo
 			}
 		}
 	}
-	if restart := fields["restart"]; restart != nil && !slices.Contains([]string{"no", "always", "on-failure", "unless-stopped"}, restart.Value) {
+	if restart := fields["restart"]; restart != nil && !restartPolicy.MatchString(restart.Value) {
 		return 0, refuse("service %s: restart policy not allowed", name)
 	}
 	return checkLabels("service "+name, fields["labels"], opts.LabelPrefixes)
@@ -345,26 +411,14 @@ func checkResources(service string, node *yaml.Node) error {
 }
 
 func checkEnvironment(service string, node *yaml.Node, references map[string]bool) error {
+	// references maps each name to whether a `?` form requires it.
 	addRefs := func(value string) error {
-		for _, match := range variableRef.FindAllStringSubmatch(value, -1) {
-			if match[1] == "$" {
-				continue
-			}
-			name := match[3]
-			if name == "" {
-				// A default or message cannot hold another expression.
-				if strings.ContainsAny(match[2], "${") {
-					return refuse("service %s: nested variable expressions are not allowed", service)
-				}
-				name = match[2]
-				if i := strings.IndexAny(name, ":?-+"); i >= 0 {
-					name = name[:i]
-				}
-			}
-			if !envName.MatchString(name) {
-				return refuse("service %s: environment contains an unsupported variable expression", service)
-			}
-			references[name] = true
+		refs, err := variableRefs(value)
+		if err != nil {
+			return refuse("service %s: environment contains an unsupported variable expression", service)
+		}
+		for name, required := range refs {
+			references[name] = references[name] || required
 		}
 		return nil
 	}
@@ -624,10 +678,12 @@ func checkLabels(where string, node *yaml.Node, prefixes []string) (int, error) 
 // load runs the Compose loader on the same bytes as a second, typed check and
 // builds the summary.
 func load(ctx context.Context, content []byte, env map[string]string, opts Options, declaredVolumes, references map[string]bool) (Summary, error) {
-	summary := Summary{Services: []Service{}, Volumes: []string{}, Networks: []string{}, Variables: []string{}}
+	summary := Summary{Services: []Service{}, Volumes: []string{}, Networks: []string{}, Variables: []string{}, Required: []string{}}
 	interpolation := map[string]string{}
 	for name := range references {
-		interpolation[name] = env[name]
+		if value, ok := env[name]; ok {
+			interpolation[name] = value
+		}
 	}
 	details := composetypes.ConfigDetails{
 		ConfigFiles: []composetypes.ConfigFile{{Filename: "compose.yaml", Content: content}},
@@ -653,7 +709,7 @@ func load(ctx context.Context, content []byte, env map[string]string, opts Optio
 		}
 		item := Service{Name: name, Image: service.Image, Ports: []string{}, Volumes: []string{}, Labels: []string{}}
 		for _, port := range service.Ports {
-			item.Ports = append(item.Ports, fmt.Sprintf("%s:%s->%d/%s", port.HostIP, port.Published, port.Target, port.Protocol))
+			item.Ports = append(item.Ports, portText(port))
 		}
 		for _, mount := range service.Volumes {
 			if mount.Type != composetypes.VolumeTypeVolume || !declaredVolumes[mount.Source] {
@@ -682,7 +738,26 @@ func load(ctx context.Context, content []byte, env map[string]string, opts Optio
 	sort.Strings(summary.Volumes)
 	sort.Strings(summary.Networks)
 	summary.Variables = sortedKeys(references)
+	for _, name := range summary.Variables {
+		if references[name] {
+			summary.Required = append(summary.Required, name)
+		}
+	}
 	return summary, nil
+}
+
+// portText writes a port the way `docker ps` does, such as
+// 127.0.0.1:8080->80/tcp, or 80/tcp when nothing is published.
+func portText(port composetypes.ServicePortConfig) string {
+	text := fmt.Sprintf("%d/%s", port.Target, port.Protocol)
+	if port.Published == "" {
+		return text
+	}
+	text = port.Published + "->" + text
+	if port.HostIP != "" {
+		text = port.HostIP + ":" + text
+	}
+	return text
 }
 
 // Tags the Compose loader reads the same way as this check.
@@ -714,10 +789,9 @@ func rejectAliases(node *yaml.Node) error {
 
 func literalOnly(node *yaml.Node) error {
 	if node.Kind == yaml.ScalarNode {
-		for _, match := range variableRef.FindAllStringSubmatch(node.Value, -1) {
-			if match[1] != "$" {
-				return ErrPolicy
-			}
+		refs, err := variableRefs(node.Value)
+		if err != nil || len(refs) > 0 {
+			return ErrPolicy
 		}
 		return nil
 	}

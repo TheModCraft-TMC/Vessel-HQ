@@ -12,21 +12,13 @@
     },
     {
       "capability": "stacks.network.read",
-      "environmentIds": [
-        1
-      ],
-      "stackIds": [
-        1
-      ]
+      "environmentIds": [1],
+      "stackIds": [1]
     },
     {
       "capability": "stacks.traffic.read",
-      "environmentIds": [
-        1
-      ],
-      "stackIds": [
-        1
-      ]
+      "environmentIds": [1],
+      "stackIds": [1]
     }
   ],
   "ui": {

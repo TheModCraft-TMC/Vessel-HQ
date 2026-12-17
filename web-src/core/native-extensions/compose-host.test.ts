@@ -46,6 +46,7 @@ function plan(overrides: Partial<ComposePlan> = {}): ComposePlan {
       volumes: [],
       networks: [],
       variables: ['DB_PASSWORD'],
+      required: ['DB_PASSWORD'],
     },
     variables: [
       { name: 'DB_PASSWORD', referenced: true, stored: false, provided: false },
@@ -81,7 +82,12 @@ it('never sends secret values from the extension, only the ones typed in the hos
     binding
   );
   expect(review).toHaveBeenCalledWith('Release deployer', plan(), [
-    { name: 'DB_PASSWORD', description: undefined, stored: false },
+    {
+      name: 'DB_PASSWORD',
+      description: undefined,
+      stored: false,
+      required: true,
+    },
   ]);
   expect(invokeExtensionCompose).toHaveBeenNthCalledWith(
     2,
@@ -142,7 +148,12 @@ it('updates with the reviewed version and keeps stored secrets left empty', asyn
   await host.deploy({ ...input, stackId: 9 });
 
   expect(review.mock.calls[0][2]).toEqual([
-    { name: 'DB_PASSWORD', description: undefined, stored: true },
+    {
+      name: 'DB_PASSWORD',
+      description: undefined,
+      stored: true,
+      required: false,
+    },
   ]);
   expect(invokeExtensionCompose).toHaveBeenLastCalledWith(
     7,
@@ -238,6 +249,11 @@ it('asks in the host dialog for a variable the extension left empty', async () =
     binding
   );
   expect(review).toHaveBeenCalledWith('Release deployer', expect.anything(), [
-    { name: 'API_TOKEN', description: undefined, stored: false },
+    {
+      name: 'API_TOKEN',
+      description: undefined,
+      stored: false,
+      required: true,
+    },
   ]);
 });

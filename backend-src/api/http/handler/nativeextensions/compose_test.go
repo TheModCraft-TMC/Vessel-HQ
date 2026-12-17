@@ -41,7 +41,7 @@ func (f *fakeComposeStacks) ResolveExtensionComposeTarget(_ context.Context, env
 	return stacks.ExtensionComposeTarget{EnvironmentID: env, StackID: stack, ProjectName: "shop", Version: f.version, StoredEnv: f.stored}, nil
 }
 
-func (f *fakeComposeStacks) CheckExtensionVolumes(_ context.Context, _ int, _ string, _ []string, create bool) *httperror.HandlerError {
+func (f *fakeComposeStacks) CheckExtensionResources(_ context.Context, _ int, _ string, _, _ []string, create bool) *httperror.HandlerError {
 	f.creates = append(f.creates, create)
 	if f.volumeErr {
 		return httperror.Conflict("Volume belongs to another project", nil)
@@ -173,6 +173,30 @@ func TestComposeDeployCreatesAndUpdatesOwnedStacks(t *testing.T) {
 	require.True(t, found, "accepted writes are audited")
 }
 
+func TestComposeOptionalVariablesStayUnset(t *testing.T) {
+	permissions := []domain.Permission{{Capability: "ui.native"}, {Capability: domain.ComposeDeployCapability, EnvironmentIDs: []int{1}, LabelPrefixes: []string{"example."}}}
+	_, fake, call, token, _, record := composeHarness(t, permissions)
+	file := strings.Replace(composeFile, "    labels:", "      LOG_LEVEL: '${LOG_LEVEL:-info}'\n    labels:", 1)
+	p := invokePayload{Revision: 1, PackageDigest: record.Manifest.PackageDigest, EnvironmentID: 1, Operation: "stacks.compose.validate", Compose: &composeInput{Name: "shop", StackFileContent: file, Env: []composeEnv{{Name: "SESSION_SECRET"}, {Name: "LOG_LEVEL"}}}}
+
+	dry := call(token, p)
+	require.Equal(t, 200, dry.Code, dry.Body.String())
+	var plan composePlan
+	require.NoError(t, json.Unmarshal(dry.Body.Bytes(), &plan))
+	require.Equal(t, []string{"SESSION_SECRET"}, plan.Missing, "a variable with a default is not missing")
+	require.Equal(t, []string{"SESSION_SECRET"}, plan.Summary.Required)
+
+	p.Operation = domain.ComposeDeployCapability
+	refused := call(token, p)
+	require.Equal(t, 400, refused.Code)
+	require.Contains(t, refused.Body.String(), "SESSION_SECRET", "the refusal names the missing variable")
+
+	p.Compose.Env = []composeEnv{{Name: "SESSION_SECRET", Value: strptr("Zq9secret")}, {Name: "LOG_LEVEL"}}
+	created := call(token, p)
+	require.Equal(t, 200, created.Code, created.Body.String())
+	require.Equal(t, []portainer.Pair{{Name: "SESSION_SECRET", Value: "Zq9secret"}}, fake.deployed[0].Env, "an unset optional variable is left out of stack.env")
+}
+
 func TestComposeDeployRefusals(t *testing.T) {
 	permissions := []domain.Permission{{Capability: "ui.native"}, {Capability: domain.ComposeDeployCapability, EnvironmentIDs: []int{1}, LabelPrefixes: []string{"example."}}}
 	_, fake, call, token, _, record := composeHarness(t, permissions)
@@ -197,6 +221,29 @@ func TestComposeDeployRefusals(t *testing.T) {
 	fake.volumeErr = true
 	require.Equal(t, 409, call(token, payload(composeFile, secret)).Code, "foreign volumes are refused")
 	require.Empty(t, fake.deployed)
+}
+
+func TestComposeRefusalsCountAgainstTheWriteBudget(t *testing.T) {
+	permissions := []domain.Permission{{Capability: "ui.native"}, {Capability: domain.ComposeDeployCapability, EnvironmentIDs: []int{1}, LabelPrefixes: []string{"example."}}}
+	h, _, call, token, _, record := composeHarness(t, permissions)
+	privileged := strings.Replace(composeFile, "    expose:", "    privileged: true\n    expose:", 1)
+	p := invokePayload{Revision: 1, PackageDigest: record.Manifest.PackageDigest, EnvironmentID: 1, Operation: domain.ComposeDeployCapability, Compose: &composeInput{Name: "shop", StackFileContent: privileged, Env: []composeEnv{{Name: "SESSION_SECRET", Value: strptr("Zq9secret")}}}}
+	for range 6 {
+		require.Equal(t, 400, call(token, p).Code)
+	}
+	limited := call(token, p)
+	require.Equal(t, 429, limited.Code)
+	require.Equal(t, "60", limited.Header().Get("Retry-After"))
+
+	logs, err := h.DataStore.ActivityLog().ReadAll()
+	require.NoError(t, err)
+	refused := 0
+	for _, entry := range logs {
+		if entry.Action == "extension.compose.refused" {
+			refused++
+		}
+	}
+	require.Equal(t, 6, refused, "calls over the budget are not logged")
 }
 
 func TestComposeDeployUsesTheCurrentGrant(t *testing.T) {
