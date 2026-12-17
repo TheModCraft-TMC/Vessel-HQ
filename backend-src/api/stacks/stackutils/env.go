@@ -7,8 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
-	"strings"
+	"strconv"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
@@ -157,15 +156,15 @@ func GeneratedEnvFilePath(stack *portainer.Stack) string {
 	return filesystem.JoinPaths(stack.ProjectPath, generatedEnvFileName)
 }
 
-// HasGeneratedEnvFile reports whether the stack.env in the stack's project folder is one Vessel
-// wrote: always for a Compose stack from the editor, and for a Git Compose stack with variables or
-// secret mappings. A Git repository may ship its own stack.env, which is kept.
-func HasGeneratedEnvFile(stack *portainer.Stack) bool {
-	if stack.Type != portainer.DockerComposeStack || stack.ProjectPath == "" {
-		return false
-	}
+// GeneratedEnvFileMarker is the first line of every stack.env Vessel writes, so cleanup can tell
+// it from a stack.env a Git repository ships. Compose reads it as a comment.
+const GeneratedEnvFileMarker = "# Written by Vessel for one Compose operation and removed when it ends\n"
 
-	return stack.WorkflowID == 0 || len(stack.Env) > 0 || len(stack.SecretMappings) > 0
+// wroteEnvFileBeforeMarker reports whether an older version, which left stack.env without the
+// marker, wrote this stack's file: it did for every Compose stack with variables or secret
+// mappings (overwriting a file a repository shipped).
+func wroteEnvFileBeforeMarker(stack *portainer.Stack) bool {
+	return stack.Type == portainer.DockerComposeStack && (len(stack.Env) > 0 || len(stack.SecretMappings) > 0)
 }
 
 // RemoveGeneratedEnvFile removes an env file a Compose operation wrote. A missing file is fine.
@@ -175,28 +174,53 @@ func RemoveGeneratedEnvFile(path string) {
 	}
 }
 
-// RemoveGeneratedEnvFiles removes the stack.env files Vessel wrote for these stacks from a copy
-// of the data folder. Project paths start with dataPath; copyRoot holds the copy (dataPath itself
-// for the live data, the backup folder for a backup). Earlier versions left the files, with
-// resolved Vault values, in the project folders.
-func RemoveGeneratedEnvFiles(stacks []portainer.Stack, dataPath, copyRoot string) error {
+// RemoveGeneratedEnvFiles removes the stack.env files Vessel wrote from a copy of the data folder:
+// dataRoot itself for the live data, or a backup folder. It looks in each Compose stack's project
+// folder, found from the stack ID so a moved or restored data folder works, and in the previous
+// Git checkout next to it. A file with the marker is always Vessel's; a file without it is
+// removed only when an older version wrote it.
+func RemoveGeneratedEnvFiles(stacks []portainer.Stack, dataRoot string) error {
 	var errs []error
 	for i := range stacks {
-		if !HasGeneratedEnvFile(&stacks[i]) {
+		stack := &stacks[i]
+		if stack.Type != portainer.DockerComposeStack {
 			continue
 		}
 
-		rel, err := filepath.Rel(dataPath, stacks[i].ProjectPath)
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			continue
-		}
+		folder := strconv.Itoa(int(stack.ID))
+		for _, dir := range []string{folder, folder + "-old"} {
+			path := filesystem.JoinPaths(dataRoot, filesystem.ComposeStorePath, dir, generatedEnvFileName)
 
-		if err := removeIfExists(filesystem.JoinPaths(copyRoot, rel, generatedEnvFileName)); err != nil {
-			errs = append(errs, fmt.Errorf("stack %d: %w", stacks[i].ID, err))
+			generated, err := isGeneratedEnvFile(path, stack)
+			if err == nil && generated {
+				err = removeIfExists(path)
+			}
+
+			if err != nil {
+				errs = append(errs, fmt.Errorf("stack %d: %w", stack.ID, err))
+			}
 		}
 	}
 
 	return errors.Join(errs...)
+}
+
+func isGeneratedEnvFile(path string, stack *portainer.Stack) (bool, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	defer logs.CloseAndLogErr(f)
+
+	head := make([]byte, len(GeneratedEnvFileMarker))
+	n, _ := io.ReadFull(f, head)
+	if string(head[:n]) == GeneratedEnvFileMarker {
+		return true, nil
+	}
+
+	return wroteEnvFileBeforeMarker(stack), nil
 }
 
 func removeIfExists(path string) error {

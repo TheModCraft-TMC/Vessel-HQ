@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/portainer/portainer/api/internal/testhelpers"
+	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/pkg/fips"
 
 	"github.com/stretchr/testify/require"
@@ -310,6 +312,7 @@ func TestCreateBackupArchive_LeavesOutGeneratedStackEnv(t *testing.T) {
 
 	writeProject := func(stack *portainer.Stack, envContent string) {
 		stack.ProjectPath = filesystem.JoinPaths(storePath, "compose", strconv.Itoa(int(stack.ID)))
+		envContent = strings.ReplaceAll(envContent, "MARK\n", stackutils.GeneratedEnvFileMarker)
 		require.NoError(t, os.MkdirAll(stack.ProjectPath, 0o700))
 		require.NoError(t, os.WriteFile(filesystem.JoinPaths(stack.ProjectPath, "docker-compose.yml"), []byte("services: {}\n"), 0o600))
 		require.NoError(t, os.WriteFile(filesystem.JoinPaths(stack.ProjectPath, "stack.env"), []byte(envContent), 0o600))
@@ -317,7 +320,7 @@ func TestCreateBackupArchive_LeavesOutGeneratedStackEnv(t *testing.T) {
 	}
 
 	editor := &portainer.Stack{ID: 1, Name: "editor", Type: portainer.DockerComposeStack, Env: []portainer.Pair{{Name: "TOKEN", Value: "x"}}}
-	writeProject(editor, "TOKEN=fake-resolved-value\n")
+	writeProject(editor, "MARK\nTOKEN=fake-resolved-value\n")
 	repo := &portainer.Stack{ID: 2, Name: "repo", Type: portainer.DockerComposeStack, WorkflowID: 1}
 	writeProject(repo, "FROM_REPO=1\n")
 

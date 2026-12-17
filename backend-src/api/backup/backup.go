@@ -111,7 +111,7 @@ func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore datase
 		return "", errors.Wrap(err, "Failed to read stacks")
 	}
 
-	if err := stackutils.RemoveGeneratedEnvFiles(stacks, filestorePath, backupDirPath); err != nil {
+	if err := stackutils.RemoveGeneratedEnvFiles(stacks, backupDirPath); err != nil {
 		return "", errors.Wrap(err, "Failed to leave stack env files out of the backup")
 	}
 

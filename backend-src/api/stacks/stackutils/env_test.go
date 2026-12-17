@@ -3,7 +3,6 @@ package stackutils
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
@@ -125,45 +124,39 @@ func TestBuildEnvMap_InvalidStackEnv_ReturnsError(t *testing.T) {
 func TestRemoveGeneratedEnvFiles(t *testing.T) {
 	t.Parallel()
 
-	dataPath := t.TempDir()
-	copyRoot := t.TempDir()
-
-	project := func(id portainer.StackID) string {
-		return filesystem.JoinPaths(dataPath, "compose", strconv.Itoa(int(id)))
-	}
-	writeCopy := func(id portainer.StackID) string {
-		path := filesystem.JoinPaths(copyRoot, "compose", strconv.Itoa(int(id)), "stack.env")
+	dataRoot := t.TempDir()
+	write := func(dir, content string) string {
+		path := filesystem.JoinPaths(dataRoot, "compose", dir, "stack.env")
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-		require.NoError(t, os.WriteFile(path, []byte("A=1\n"), 0o600))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 		return path
 	}
 
+	marked := GeneratedEnvFileMarker + "A=1\n"
+	vars := []portainer.Pair{{Name: "A", Value: "1"}}
+
+	// Project paths point to another data folder, as after a move or a restore: the folder is
+	// found from the stack ID
+	elsewhere := filesystem.JoinPaths(t.TempDir(), "compose")
 	stacks := []portainer.Stack{
-		{ID: 1, Type: portainer.DockerComposeStack, ProjectPath: project(1)},
-		{ID: 2, Type: portainer.DockerComposeStack, ProjectPath: project(2), WorkflowID: 1, Env: []portainer.Pair{{Name: "A", Value: "1"}}},
-		{ID: 3, Type: portainer.DockerComposeStack, ProjectPath: project(3), WorkflowID: 1, SecretMappings: []portainer.StackSecretMapping{{SourceID: 1}}},
-		{ID: 4, Type: portainer.DockerComposeStack, ProjectPath: project(4), WorkflowID: 1},
-		{ID: 5, Type: portainer.DockerSwarmStack, ProjectPath: project(5)},
-		{ID: 6, Type: portainer.DockerComposeStack, ProjectPath: filesystem.JoinPaths(t.TempDir(), "elsewhere")},
-		{ID: 7, Type: portainer.DockerComposeStack, ProjectPath: project(7)},
+		{ID: 1, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/1"},                                                                               // marked, no variables left
+		{ID: 2, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/2", WorkflowID: 1, Env: vars},                                                     // older version's file
+		{ID: 3, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/3", WorkflowID: 1, SecretMappings: []portainer.StackSecretMapping{{SourceID: 1}}}, // older version's file
+		{ID: 4, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/4", WorkflowID: 1},                                                                // repository's file
+		{ID: 5, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/5"},                                                                               // editor stack, no variables: not Vessel's
+		{ID: 6, Type: portainer.DockerSwarmStack, ProjectPath: elsewhere + "/6", Env: vars},                                                                      // Swarm writes none
+		{ID: 7, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/7", Env: vars},                                                                    // no file
 	}
 
-	paths := map[portainer.StackID]string{}
-	for _, id := range []portainer.StackID{1, 2, 3, 4, 5} {
-		paths[id] = writeCopy(id)
-	}
-	// Stack 6 points outside the data folder; its file under the copy must stay
-	outside := filesystem.JoinPaths(copyRoot, "elsewhere", "stack.env")
-	require.NoError(t, os.MkdirAll(filepath.Dir(outside), 0o700))
-	require.NoError(t, os.WriteFile(outside, []byte("A=1\n"), 0o600))
+	removed := []string{write("1", marked), write("2", "A=1\n"), write("3", "A=1\n"), write("2-old", marked)}
+	kept := []string{write("4", "FROM_REPO=1\n"), write("5", "FROM_USER=1\n"), write("6", "A=1\n"), write("4-old", "FROM_REPO=1\n")}
 
-	// Stack 7 has no file: that is fine
-	require.NoError(t, RemoveGeneratedEnvFiles(stacks, dataPath, copyRoot))
+	require.NoError(t, RemoveGeneratedEnvFiles(stacks, dataRoot))
 
-	for _, id := range []portainer.StackID{1, 2, 3} {
-		assert.NoFileExists(t, paths[id], "Vessel wrote the stack.env of stack %d", id)
+	for _, path := range removed {
+		assert.NoFileExists(t, path)
 	}
-	assert.FileExists(t, paths[4], "a Git stack without variables keeps the repository's stack.env")
-	assert.FileExists(t, paths[5], "Swarm stacks do not get a stack.env")
-	assert.FileExists(t, outside)
+	for _, path := range kept {
+		assert.FileExists(t, path)
+	}
 }

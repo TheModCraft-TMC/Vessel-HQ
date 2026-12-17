@@ -10,6 +10,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
+	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/pkg/libstack"
 
 	"github.com/stretchr/testify/assert"
@@ -51,7 +52,7 @@ func Test_createEnvFile(t *testing.T) {
 					{Name: "var2", Value: "value2"},
 				},
 			},
-			expected: "var1=value1\nvar2=value2\n",
+			expected: stackutils.GeneratedEnvFileMarker + "var1=value1\nvar2=value2\n",
 		},
 	}
 
@@ -100,17 +101,22 @@ func Test_createEnvFile_mergesDefultAndInplaceEnvVars(t *testing.T) {
 	content, err := io.ReadAll(f)
 	require.NoError(t, err)
 
-	assert.Equal(t, []byte("VAR1=VAL1\nVAR2=VAL2\n\nVAR1=NEW_VAL1\nVAR3=VAL3\n"), content)
+	assert.Equal(t, stackutils.GeneratedEnvFileMarker+"VAR1=VAL1\nVAR2=VAL2\n\nVAR1=NEW_VAL1\nVAR3=VAL3\n", string(content))
 }
 
 // envFileCheckingDeployer records whether stack.env, with its value, was there while Compose ran
 type envFileCheckingDeployer struct {
 	libstack.Deployer
 
-	seen []string
+	seen  []string
+	check func()
 }
 
 func (d *envFileCheckingDeployer) record(options libstack.Options) {
+	if d.check != nil {
+		d.check()
+	}
+
 	content, err := os.ReadFile(options.EnvFilePath)
 	if err != nil {
 		d.seen = append(d.seen, "missing")
@@ -150,6 +156,14 @@ func TestComposeStackManagerRemovesStackEnvAfterEachOperation(t *testing.T) {
 	manager := NewComposeStackManager(deployer, nil)
 	envFile := filesystem.JoinPaths(dir, "stack.env")
 
+	// A file already there, such as one a repository ships, is replaced by a private one
+	require.NoError(t, os.WriteFile(envFile, []byte("OLD=1\n"), 0o644))
+	deployer.check = func() {
+		info, err := os.Stat(envFile)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	}
+
 	require.NoError(t, manager.Up(t.Context(), stack, endpoint, portainer.ComposeUpOptions{}))
 	assert.NoFileExists(t, envFile)
 
@@ -159,7 +173,8 @@ func TestComposeStackManagerRemovesStackEnvAfterEachOperation(t *testing.T) {
 	require.NoError(t, manager.Run(t.Context(), stack, endpoint, "web", portainer.ComposeRunOptions{}))
 	assert.NoFileExists(t, envFile)
 
-	assert.Equal(t, []string{"TOKEN=fake-resolved-value\n", "TOKEN=fake-resolved-value\n", "TOKEN=fake-resolved-value\n"}, deployer.seen)
+	want := stackutils.GeneratedEnvFileMarker + "TOKEN=fake-resolved-value\n"
+	assert.Equal(t, []string{want, want, want}, deployer.seen)
 }
 
 func Test_portainerRegistriesToAuthConfigs(t *testing.T) {

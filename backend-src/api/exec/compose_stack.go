@@ -3,6 +3,7 @@ package exec
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 
 	portainer "github.com/portainer/portainer/api"
@@ -176,13 +177,18 @@ func createEnvFile(stack *portainer.Stack) (string, func(), error) {
 	envFilePath := stackutils.GeneratedEnvFilePath(stack)
 	remove := func() { stackutils.RemoveGeneratedEnvFile(envFilePath) }
 
-	envfile, err := os.OpenFile(envFilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	// A new private file: an existing one (or a link) could keep wider permissions
+	stackutils.RemoveGeneratedEnvFile(envFilePath)
+	envfile, err := os.OpenFile(envFilePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", nil, err
 	}
 
-	// Validation reads the same content (see stackutils.BuildEnvMap)
-	err = stackutils.WriteStackEnvFile(envfile, stack)
+	// Validation reads the same variables (see stackutils.BuildEnvMap)
+	_, err = io.WriteString(envfile, stackutils.GeneratedEnvFileMarker)
+	if err == nil {
+		err = stackutils.WriteStackEnvFile(envfile, stack)
+	}
 	if closeErr := envfile.Close(); err == nil {
 		err = closeErr
 	}
