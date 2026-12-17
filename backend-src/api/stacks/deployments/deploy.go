@@ -147,6 +147,13 @@ func redeployWhenChangedSecondStage(
 	endpoint *portainer.Endpoint,
 	trigger portainer.ImageUpdateTrigger,
 ) error {
+	// Held until the stack is marked as deploying, and taken before the check
+	// below: a manual redeploy that holds it marks the stack as deploying before it
+	// lets go, and one waiting for it then sees this deployment. Deployments that
+	// start meanwhile keep no copy of files being replaced.
+	unlockCheckout := checkoutlock.Lock(stack.ID)
+	defer unlockCheckout()
+
 	var (
 		teamMemberships []portainer.TeamMembership
 		networkAccess   *stackutils.NetworkAccess
@@ -199,12 +206,6 @@ func redeployWhenChangedSecondStage(
 	}
 
 	var gitCommitChangedOrForceUpdate bool
-
-	// Held until the stack is marked as deploying: a manual redeploy waiting for it
-	// then sees this deployment, and deployments that start meanwhile keep no copy
-	// of files being replaced
-	unlockCheckout := checkoutlock.Lock(stack.ID)
-	defer unlockCheckout()
 
 	if !stack.FromAppTemplate {
 

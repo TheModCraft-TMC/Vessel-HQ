@@ -52,7 +52,10 @@ migrate, image rollback, webhook, GitOps polling and Kubernetes deployments.
   deployment starts, the entry keeps the commit but no copy, so the files and
   the commit never mismatch. A per-stack lock (`stacks/checkoutlock`) covers the
   GitOps fetch, the manual redeploy clone and the restore of a previous
-  checkout.
+  checkout. Both fetchers hold it until the stack is marked as deploying, so a
+  GitOps fetch and a manual redeploy that meet wait for each other and the
+  second one is refused. Kubernetes stacks are never marked as deploying, so a
+  GitOps fetch can still start during a Kubernetes manual redeploy.
 
 ## API
 
