@@ -51,7 +51,15 @@ function savedSelection(extension: ExtensionRecord) {
     const grant = extension.grants.find(
       (item) => item.capability === permission.capability
     );
-    if (!grant) return [];
+    // Saving sends the requested label prefixes, so a grant saved with fewer
+    // prefixes is not preselected: saving it unchanged would widen it.
+    const samePrefixes =
+      (grant?.labelPrefixes ?? []).length ===
+        (permission.labelPrefixes ?? []).length &&
+      (permission.labelPrefixes ?? []).every((prefix) =>
+        grant?.labelPrefixes?.includes(prefix)
+      );
+    if (!grant || !samePrefixes) return [];
     const { capability } = permission;
     if (unscoped.includes(capability)) return [capability];
     return [
@@ -77,8 +85,8 @@ function savedSelection(extension: ExtensionRecord) {
     serviceReadEnabled:
       selected.some((key) => key.startsWith('environments.read:')) &&
       !!extension.serviceReadEnabled,
-    composeAccepted: extension.grants.some(
-      (grant) => grant.capability === composeDeploy
+    composeAccepted: selected.some((key) =>
+      key.startsWith(`${composeDeploy}:`)
     ),
   };
 }

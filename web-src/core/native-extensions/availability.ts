@@ -45,6 +45,8 @@ export interface NativeUIAvailability {
   reasons: string[];
   /** Stacks the card is limited to, for example `stack 1 in environment 1`. */
   stackScopes: string[];
+  /** Limits that do not stop the rest of the UI, such as a page without stack cards. */
+  notes: string[];
 }
 
 /**
@@ -60,7 +62,8 @@ export function nativeUIAvailability(
   registrations: NativeExtensionRegistration[] = nativeExtensionRegistrations
 ): NativeUIAvailability {
   const { manifest } = record;
-  if (!manifest.ui) return { state: 'none', reasons: [], stackScopes: [] };
+  if (!manifest.ui)
+    return { state: 'none', reasons: [], stackScopes: [], notes: [] };
   const reasons: string[] = [];
   const compiled = registrations.find((item) => item.id === manifest.id);
   if (!compiled) {
@@ -105,18 +108,23 @@ export function nativeUIAvailability(
       (grant) =>
         `${grant.stackIds!.length === 1 ? 'stack' : 'stacks'} ${grant.stackIds!.join(', ')} in ${grant.environmentIds.length === 1 ? 'environment' : 'environments'} ${grant.environmentIds.join(', ')}`
     );
+  const notes: string[] = [];
   if (
     record.status === 'approved' &&
     manifest.ui.slots.some((slot) => slot.slot === stackActionSlot) &&
     !stackScopes.length
-  )
-    reasons.push(
-      `No stack has a ${stackCardCapability} grant, so the stack card shows on no stack.`
-    );
+  ) {
+    const missing = `No stack has a ${stackCardCapability} grant, so the stack card shows on no stack.`;
+    // A package with its own page still runs without a stack grant.
+    if (manifest.ui.slots.every((slot) => slot.slot === stackActionSlot))
+      reasons.push(missing);
+    else notes.push(missing);
+  }
 
   return {
     state: reasons.length ? 'inactive' : 'active',
     reasons,
     stackScopes,
+    notes,
   };
 }

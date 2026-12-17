@@ -696,3 +696,53 @@ it.each(['pending_approval', 'disabled'] as const)(
     expect(screen.getByText(/Nothing is selected automatically/)).toBeVisible();
   }
 );
+
+it('does not preselect a grant saved with fewer label prefixes than requested', async () => {
+  const onApprove = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(
+    <PermissionReview
+      extension={{
+        ...extension,
+        status: 'approved',
+        manifest: {
+          ...extension.manifest,
+          permissions: [
+            {
+              capability: 'stacks.labels.read',
+              environmentIds: [1],
+              stackIds: [1],
+              labelPrefixes: ['team.', 'billing.'],
+            },
+            {
+              capability: 'stacks.compose.deploy',
+              environmentIds: [1],
+              labelPrefixes: ['team.'],
+            },
+          ],
+        },
+        grants: [
+          {
+            capability: 'stacks.labels.read',
+            environmentIds: [1],
+            stackIds: [1],
+            labelPrefixes: ['team.'],
+          },
+          { capability: 'stacks.compose.deploy', environmentIds: [1] },
+        ],
+      }}
+      busy={false}
+      onCancel={vi.fn()}
+      onApprove={onApprove}
+    />
+  );
+
+  for (const checkbox of screen.getAllByRole('checkbox'))
+    expect(checkbox).not.toBeChecked();
+  await user.click(
+    screen.getByRole('button', { name: 'Save permission approval' })
+  );
+  expect(onApprove).toHaveBeenCalledWith(
+    expect.objectContaining({ grants: [] })
+  );
+});

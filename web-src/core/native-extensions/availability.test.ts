@@ -45,6 +45,7 @@ it('is active when the console build has the approved package and a stack grant'
     state: 'active',
     reasons: [],
     stackScopes: ['stack 1 in environment 1'],
+    notes: [],
   });
 });
 
@@ -130,4 +131,27 @@ it('reports packages without console UI', () => {
       [built]
     ).state
   ).toBe('none');
+});
+
+it('keeps a package with its own page active without a stack grant', () => {
+  const pageSlot = {
+    id: 'page',
+    title: 'Page',
+    slot: 'extension.page' as const,
+  };
+  const result = nativeUIAvailability(
+    {
+      ...record,
+      manifest: {
+        ...record.manifest,
+        ui: { entry: 'ui/index.tsx', slots: [pageSlot, slot] },
+      },
+      grants: record.grants.slice(0, 1),
+    },
+    [{ ...built, slots: [pageSlot, slot] }]
+  );
+  expect(result.state).toBe('active');
+  expect(result.notes).toEqual([
+    'No stack has a stacks.network.read grant, so the stack card shows on no stack.',
+  ]);
 });

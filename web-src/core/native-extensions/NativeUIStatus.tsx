@@ -10,7 +10,7 @@ export function NativeUIStatus({ extensionId }: { extensionId: string }) {
   const query = useNativeExtensions();
   const record = query.data?.find((item) => item.manifest.id === extensionId);
   if (!record?.manifest.ui) return null;
-  const { state, reasons, stackScopes } = nativeUIAvailability(record);
+  const { state, reasons, stackScopes, notes } = nativeUIAvailability(record);
   const stackCard = record.manifest.ui.slots.some(
     (slot) => slot.slot === stackActionSlot
   );
@@ -23,6 +23,9 @@ export function NativeUIStatus({ extensionId }: { extensionId: string }) {
       <Alert color="success" title="Console UI active">
         This console build contains the approved package.
         {scopes}
+        {notes.map((note) => (
+          <p key={note}>{note}</p>
+        ))}
       </Alert>
     );
   return (
