@@ -30,12 +30,11 @@ export function NativeUIStatus({ extensionId }: { extensionId: string }) {
     );
   return (
     <Alert color="warn" title="Console UI not active">
-      <ul className="mb-0 pl-4">
+      <ul className="mb-0 [overflow-wrap:anywhere]">
         {reasons.map((reason, index) => (
           <li key={index}>{reason}</li>
         ))}
       </ul>
-      {scopes}
     </Alert>
   );
 }
