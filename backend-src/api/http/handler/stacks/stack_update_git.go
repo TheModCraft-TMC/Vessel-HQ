@@ -274,6 +274,11 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 
 	var resp *stackResponse
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		// Access to a mapped source may have been removed while the repository was checked
+		if httpErr := checkSecretMappingsAccess(tx, r, stack.SecretMappings); httpErr != nil {
+			return httpErr
+		}
+
 		// Pins set or cleared while the repository was checked stay as they are
 		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
 			return err

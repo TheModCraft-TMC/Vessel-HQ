@@ -57,6 +57,9 @@ func TestValidateSecretMappingsAccess(t *testing.T) {
 	gitSrc := &portainer.Source{Type: portainer.SourceTypeGit, Public: true, Git: &gittypes.GitSource{URL: "https://example.test/repo.git"}}
 	require.NoError(t, store.Source().Create(adminUserContext, gitSrc))
 
+	privateGit := &portainer.Source{Type: portainer.SourceTypeGit, Git: &gittypes.GitSource{URL: "https://example.test/private.git"}}
+	require.NoError(t, store.Source().Create(adminUserContext, privateGit))
+
 	user := source.NewUserContext(&portainer.User{ID: 2, Role: portainer.StandardUserRole}, nil)
 	teamMember := source.NewUserContext(&portainer.User{ID: 3, Role: portainer.StandardUserRole}, []portainer.TeamMembership{{UserID: 3, TeamID: 7}})
 
@@ -81,6 +84,7 @@ func TestValidateSecretMappingsAccess(t *testing.T) {
 		{name: "team access does not cover other users", user: user, mappings: []portainer.StackSecretMapping{mapping(sharedWithTeam)}, status: http.StatusForbidden},
 		{name: "missing source looks like a refused one", user: user, mappings: []portainer.StackSecretMapping{mapping(999)}, status: http.StatusForbidden},
 		{name: "mapping without a source", user: adminUserContext, mappings: []portainer.StackSecretMapping{mapping(0)}, status: http.StatusBadRequest},
+		{name: "unreadable git source looks like a refused one", user: user, mappings: []portainer.StackSecretMapping{mapping(privateGit.ID)}, status: http.StatusForbidden},
 		{name: "git source is not a secret source", user: adminUserContext, mappings: []portainer.StackSecretMapping{mapping(gitSrc.ID)}, status: http.StatusBadRequest},
 	}
 
