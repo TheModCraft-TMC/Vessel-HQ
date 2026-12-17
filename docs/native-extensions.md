@@ -525,6 +525,12 @@ the URL again or removes the webhook (`""`). Saving the schedule without a URL
 keeps the flag. Digests notified before the backup may be notified once more
 after the URL is entered again.
 
+Because a restore rewrites the backup's database before installing it, a backup
+of an encrypted database (`portainer.edb`) restores only on a server that runs
+with the same encryption key; otherwise the restore is refused and the running
+server is left as it was. While a backup is written, the data folder needs free
+space for two extra copies of the database.
+
 When a scheduled check (monitor-only or automatic) finds a registry digest that
 a workload does not run, Vessel sends one `POST` per schedule, repository and new
 digest; tags that resolve to the same digest share one notification. The JSON
