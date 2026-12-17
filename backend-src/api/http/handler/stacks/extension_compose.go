@@ -131,7 +131,7 @@ func (h *Handler) CheckExtensionResources(ctx context.Context, environmentID, st
 		return httperror.InternalServerError("Unable to check stack resources", nil)
 	}
 	own := portainer.StackExtensionResources{}
-	claimed := map[string]bool{}
+	claimedVolumes, claimedNetworks := map[string]bool{}, map[string]bool{}
 	for _, stack := range stacks {
 		if int(stack.EndpointID) != environmentID || stack.ExtensionResources == nil {
 			continue
@@ -140,13 +140,21 @@ func (h *Handler) CheckExtensionResources(ctx context.Context, environmentID, st
 			own = *stack.ExtensionResources
 			continue
 		}
-		for _, name := range append(slices.Clone(stack.ExtensionResources.Volumes), stack.ExtensionResources.Networks...) {
-			claimed[name] = true
+		for _, name := range stack.ExtensionResources.Volumes {
+			claimedVolumes[name] = true
+		}
+		for _, name := range stack.ExtensionResources.Networks {
+			claimedNetworks[name] = true
 		}
 	}
-	for _, name := range append(slices.Clone(volumes), networks...) {
-		if claimed[name] {
-			return httperror.Conflict(name+" is used by another extension stack", nil)
+	for _, name := range volumes {
+		if claimedVolumes[name] {
+			return httperror.Conflict("Volume "+name+" is used by another extension stack", nil)
+		}
+	}
+	for _, name := range networks {
+		if claimedNetworks[name] {
+			return httperror.Conflict("Network "+name+" is used by another extension stack", nil)
 		}
 	}
 	if h.DockerClientFactory == nil {

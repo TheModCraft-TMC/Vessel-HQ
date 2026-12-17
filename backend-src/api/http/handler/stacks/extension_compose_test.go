@@ -105,6 +105,7 @@ func TestExtensionResourcesStayInTheirProject(t *testing.T) {
 	conflict(handler.CheckExtensionResources(ctx, 1, 0, "my", nil, []string{"my_app_default"}), "another project's network")
 	conflict(handler.CheckExtensionResources(ctx, 1, 0, "a", nil, []string{"a_b_default"}), "a name another extension stack claimed, even before Docker has it")
 	conflict(handler.CheckExtensionResources(ctx, 1, 1, "shop", []string{"claimed_data"}, nil), "a volume another extension stack claimed")
+	require.Nil(t, handler.CheckExtensionResources(ctx, 1, 0, "c", []string{"a_b_default"}, nil), "volumes and networks are separate name spaces")
 }
 
 func TestExtensionUpdateClaimsJoinTheStackUpdate(t *testing.T) {
