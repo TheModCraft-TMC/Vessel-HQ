@@ -11,6 +11,7 @@ import (
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/logs"
 
 	"github.com/rs/zerolog/log"
@@ -39,12 +40,12 @@ func (connection *DbConnection) BackupTo(w io.Writer, rewrites portainer.BackupR
 		}
 	}()
 
-	snapshot := filepath.Join(dir, "snapshot.db")
+	snapshot := filesystem.JoinPaths(dir, "snapshot.db")
 	if err := connection.snapshotTo(snapshot); err != nil {
 		return err
 	}
 
-	compacted := filepath.Join(dir, "compacted.db")
+	compacted := filesystem.JoinPaths(dir, "compacted.db")
 	if err := rewriteAndCompact(snapshot, compacted, connection.gcm, rewrites); err != nil {
 		return err
 	}

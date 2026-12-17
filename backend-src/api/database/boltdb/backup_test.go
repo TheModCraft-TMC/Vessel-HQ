@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/filesystem"
 
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
@@ -78,7 +79,7 @@ func writeBackup(t *testing.T, connection *DbConnection) string {
 	var backup bytes.Buffer
 	require.NoError(t, connection.BackupTo(&backup, removeTokens))
 
-	path := filepath.Join(t.TempDir(), connection.GetDatabaseFileName())
+	path := filesystem.JoinPaths(t.TempDir(), connection.GetDatabaseFileName())
 	require.NoError(t, os.WriteFile(path, backup.Bytes(), 0o600))
 
 	return path
@@ -162,7 +163,7 @@ func TestRewriteDatabaseFile(t *testing.T) {
 		seed(t, source)
 		require.NoError(t, source.Close())
 
-		path := filepath.Join(t.TempDir(), source.GetDatabaseFileName())
+		path := filesystem.JoinPaths(t.TempDir(), source.GetDatabaseFileName())
 		content, err := os.ReadFile(source.GetDatabaseFilePath())
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(path, content, 0o600))
