@@ -207,6 +207,14 @@ func TestRewriteDatabaseFile(t *testing.T) {
 		require.Equal(t, before, after)
 	})
 
+	t.Run("encrypted with another key and nothing to rewrite", func(t *testing.T) {
+		t.Parallel()
+		path := copyOf(t, testKey)
+
+		err := (&DbConnection{EncryptionKey: []byte("another-passphrase-of-32-bytes!!")}).RewriteDatabaseFile(path, portainer.BackupRewrites{"missing": removeTokens[rewriteBucketName]})
+		require.ErrorIs(t, err, ErrDecryptionFailed, "the key is checked even when no record is rewritten")
+	})
+
 	t.Run("encrypted with another key", func(t *testing.T) {
 		t.Parallel()
 		path := copyOf(t, testKey)
@@ -222,4 +230,23 @@ func TestRewriteDatabaseFile(t *testing.T) {
 		_, err = os.Stat(path + ".rewritten")
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
+}
+
+func TestOpenRemovesUnfinishedBackups(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	leftover := filesystem.JoinPaths(dir, backupDirPrefix+"123")
+	require.NoError(t, os.MkdirAll(leftover, 0o700))
+	require.NoError(t, os.WriteFile(filesystem.JoinPaths(leftover, "snapshot.db"), []byte(secretPrefix), 0o600))
+	other := filesystem.JoinPaths(dir, "backup")
+	require.NoError(t, os.MkdirAll(other, 0o700))
+
+	connection := openTestConnection(t, dir, nil)
+	defer func() { require.NoError(t, connection.Close()) }()
+
+	_, err := os.Stat(leftover)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	_, err = os.Stat(other)
+	require.NoError(t, err, "other folders are kept")
 }

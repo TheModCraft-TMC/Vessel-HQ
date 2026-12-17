@@ -184,6 +184,35 @@ func TestRestoreStripsWebhookTargetsFromOlderBackups(t *testing.T) {
 	}
 }
 
+func TestRestoreOfAnEncryptedBackupWithAnotherKeyKeepsTheServerRunning(t *testing.T) {
+	t.Parallel()
+
+	// No native extensions: the key is still checked.
+	_, source := datastore.MustNewTestStore(t, true, true)
+	gate := offlinegate.NewOfflineGate()
+	archivePath, err := CreateBackupArchive("", gate, source, source.GetConnection().GetStorePath())
+	require.NoError(t, err)
+	archiveData, err := os.ReadFile(archivePath)
+	require.NoError(t, err)
+
+	targetPath := t.TempDir()
+	connection, err := database.NewDatabase("boltdb", targetPath, []byte("another-passphrase-of-32-bytes!!"), false)
+	require.NoError(t, err)
+	fileService, err := filesystem.NewService(targetPath, "")
+	require.NoError(t, err)
+	target := datastore.NewStore(&portainer.CLIFlags{}, fileService, connection)
+	_, err = target.Open()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, target.Close()) })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	err = RestoreArchive(bytes.NewReader(archiveData), "", targetPath, gate, target, cancel)
+	require.ErrorContains(t, err, "encrypted with a key this server does not have")
+	require.NoError(t, ctx.Err(), "no shutdown")
+	_, err = target.User().ReadAll()
+	require.NoError(t, err, "the running database was not closed")
+}
+
 func TestRestoreOfAnEncryptedBackupWithoutTheKeyKeepsTheServerRunning(t *testing.T) {
 	t.Parallel()
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
@@ -17,6 +18,9 @@ import (
 	"github.com/rs/zerolog/log"
 	bolt "go.etcd.io/bbolt"
 )
+
+// backupDirPrefix names the working folders of BackupTo in the data folder.
+const backupDirPrefix = ".backup-"
 
 // ErrNoEncryptionKey is returned when an encrypted database copy must be
 // rewritten but this server has no encryption key.
@@ -30,7 +34,7 @@ var ErrNoEncryptionKey = errors.New("the database is encrypted, but this server 
 func (connection *DbConnection) BackupTo(w io.Writer, rewrites portainer.BackupRewrites) error {
 	// The working copies stay next to the live database, never in a folder
 	// that is archived.
-	dir, err := os.MkdirTemp(connection.Path, ".backup-")
+	dir, err := os.MkdirTemp(connection.Path, backupDirPrefix)
 	if err != nil {
 		return fmt.Errorf("failed to create the database backup folder: %w", err)
 	}
@@ -96,6 +100,24 @@ func (connection *DbConnection) RewriteDatabaseFile(path string, rewrites portai
 	return nil
 }
 
+// removeBackupLeftovers removes the working folders of backups that did not
+// finish, for example because the server stopped. They hold a full database
+// copy.
+func (connection *DbConnection) removeBackupLeftovers() {
+	entries, err := os.ReadDir(connection.Path)
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), backupDirPrefix) {
+			if err := os.RemoveAll(filesystem.JoinPaths(connection.Path, entry.Name())); err != nil {
+				log.Warn().Err(err).Str("folder", entry.Name()).Msg("failed to remove an unfinished database backup")
+			}
+		}
+	}
+}
+
 func (connection *DbConnection) snapshotTo(path string) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -126,6 +148,10 @@ func rewriteAndCompact(src, dst string, gcm cipher.AEAD, rewrites portainer.Back
 	defer logs.CloseAndLogErr(srcDB)
 
 	if err := srcDB.Update(func(tx *bolt.Tx) error {
+		if err := checkKey(tx, gcm); err != nil {
+			return err
+		}
+
 		for bucket, rewrite := range rewrites {
 			if err := rewriteBucket(tx.Bucket([]byte(bucket)), gcm, rewrite); err != nil {
 				return fmt.Errorf("failed to rewrite bucket %s: %w", bucket, err)
@@ -151,6 +177,33 @@ func rewriteAndCompact(src, dst string, gcm cipher.AEAD, rewrites portainer.Back
 	}
 
 	return nil
+}
+
+// checkKey decrypts the first stored value, so a copy encrypted with another
+// key is refused even when no rewritten bucket holds a record.
+func checkKey(tx *bolt.Tx, gcm cipher.AEAD) error {
+	if gcm == nil {
+		return nil
+	}
+
+	errFound := errors.New("found")
+	err := tx.ForEach(func(_ []byte, bucket *bolt.Bucket) error {
+		return bucket.ForEach(func(_, v []byte) error {
+			if v == nil || string(v) == "false" {
+				return nil
+			}
+			if _, err := decrypt(v, gcm); err != nil {
+				return err
+			}
+
+			return errFound
+		})
+	})
+	if errors.Is(err, errFound) {
+		return nil
+	}
+
+	return err
 }
 
 func rewriteBucket(bucket *bolt.Bucket, gcm cipher.AEAD, rewrite portainer.BackupRewrite) error {

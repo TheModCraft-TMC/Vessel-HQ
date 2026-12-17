@@ -176,6 +176,8 @@ func (connection *DbConnection) Open() error {
 	db.MaxBatchDelay = connection.MaxBatchDelay
 	connection.DB = db
 
+	connection.removeBackupLeftovers()
+
 	if connection.Compact {
 		log.Info().Msg("compacting database")
 		if err := connection.compact(); err != nil {
