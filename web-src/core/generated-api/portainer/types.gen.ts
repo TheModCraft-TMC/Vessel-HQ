@@ -4408,7 +4408,7 @@ export type RegistriesKubernetesSecretSync = {
   EndpointId?: number;
   EndpointName?: string;
   /**
-   * Why the last attempt in this request failed. Not set when listing.
+   * Why the attempt made by this request failed. Not set when listing.
    */
   Error?: string;
   /**

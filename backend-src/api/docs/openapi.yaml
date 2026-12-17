@@ -19081,7 +19081,7 @@ components:
           example: production
           type: string
         Error:
-          description: Why the last attempt in this request failed. Not set when listing.
+          description: Why the attempt made by this request failed. Not set when listing.
           example: "dial tcp: connect: no route to host"
           type: string
         Namespaces:
