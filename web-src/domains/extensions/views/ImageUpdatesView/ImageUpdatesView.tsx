@@ -319,10 +319,20 @@ function SelectedStack({
           }}
         />
       ) : (
-        <p>
-          This approval allows image checks. Editing schedules requires a
-          schedule configuration grant.
-        </p>
+        <>
+          {data.automation?.notifyNeedsConfiguration &&
+            !data.automation.notifyConfigured && (
+              <Alert color="warn" title="Alerts need configuration">
+                This schedule sent webhook alerts, but its URL is not kept in
+                backups. No alerts are sent until the webhook URL is entered
+                again.
+              </Alert>
+            )}
+          <p>
+            This approval allows image checks. Editing schedules requires a
+            schedule configuration grant.
+          </p>
+        </>
       )}
     </div>
   );

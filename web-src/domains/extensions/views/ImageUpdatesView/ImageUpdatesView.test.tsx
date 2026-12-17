@@ -16,6 +16,7 @@ vi.mock('@/domains/stacks', () => ({
     data: [
       { Id: 2, Name: 'Storefront', EndpointId: 1 },
       { Id: 3, Name: 'Unapproved stack', EndpointId: 1 },
+      { Id: 4, Name: 'Read only', EndpointId: 1 },
     ],
   }),
 }));
@@ -33,11 +34,17 @@ vi.mock('../../queries/useExtensions', () => ({
           'stacks.images.read',
           'stacks.images.configure',
           'stacks.images.auto-update',
-        ].map((capability) => ({
-          capability,
-          environmentIds: [1],
-          stackIds: [2],
-        })),
+        ]
+          .map((capability) => ({
+            capability,
+            environmentIds: [1],
+            stackIds: [2],
+          }))
+          .concat({
+            capability: 'stacks.images.read',
+            environmentIds: [1],
+            stackIds: [4],
+          }),
       },
     ],
   }),
@@ -299,6 +306,38 @@ test('asks for the webhook URL again after a restore', async () => {
     )
   );
   expect(screen.queryByText('Alerts need configuration')).toBeNull();
+});
+
+test('shows that alerts need configuration without the configure grant', async () => {
+  invoke.mockReset();
+  invoke.mockResolvedValueOnce({
+    environmentId: 1,
+    stackId: 4,
+    name: 'Read only',
+    images: [],
+    version: 'stack-revision',
+    automation: {
+      version: 2,
+      enabled: true,
+      mode: 'monitor-only',
+      intervalMinutes: 30,
+      environmentId: 1,
+      stackId: 4,
+      lastCheck: 0,
+      lastOutcome: '',
+      notifyConfigured: false,
+      notifyNeedsConfiguration: true,
+    },
+  });
+  const user = userEvent.setup();
+  const View = withTestQueryProvider(StackImageSchedules);
+  render(<View environmentId={1} />);
+
+  await user.selectOptions(screen.getByLabelText('Stack'), '4');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Alerts need configuration'
+  );
+  expect(screen.queryByLabelText('Notification webhook')).toBeNull();
 });
 
 test('explains a rejected webhook URL', async () => {
