@@ -170,6 +170,10 @@ func (handler *Handler) createKubernetesStackFromFileContent(w http.ResponseWrit
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
+		return httpErr
+	}
+
 	user, err := handler.DataStore.User().Read(userID)
 	if err != nil {
 		return httperror.InternalServerError("Unable to load user information from the database", err)
@@ -229,6 +233,10 @@ func (handler *Handler) createKubernetesStackFromGitRepository(w http.ResponseWr
 	var payload kubernetesGitDeploymentPayload
 	if err := request.DecodeAndValidateJSONPayload(r, &payload); err != nil {
 		return httperror.BadRequest("Invalid request payload", err)
+	}
+
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
+		return httpErr
 	}
 
 	user, err := handler.DataStore.User().Read(userID)

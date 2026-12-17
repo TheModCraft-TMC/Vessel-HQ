@@ -131,6 +131,11 @@ func (handler *Handler) stackMigrate(w http.ResponseWriter, r *http.Request) *ht
 		return httperror.Forbidden(errMsg, errors.New(errMsg))
 	}
 
+	// The stack deploys its mapped values on the target environment
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, stack.SecretMappings); httpErr != nil {
+		return httpErr
+	}
+
 	stack.EndpointID = portainer.EndpointID(payload.EndpointID)
 	// Extension ownership and resource claims belong to one environment and
 	// project name; a moved stack is edited in Vessel from now on.

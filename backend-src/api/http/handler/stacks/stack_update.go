@@ -218,6 +218,10 @@ func (handler *Handler) updateStackInTx(tx dataservices.DataStoreTx, r *http.Req
 		return nil, nil, nil, httperror.Forbidden(errMsg, errors.New(errMsg))
 	}
 
+	if httpErr := checkSecretMappingsAccess(tx, r, stack.SecretMappings); httpErr != nil {
+		return nil, nil, nil, httpErr
+	}
+
 	if expected := r.Header.Get("If-Match"); expected != "" {
 		snapshot, err := projectfiles.Read(r.Context(), stack.ProjectPath, stack.EntryPoint, stack.AdditionalFiles)
 		if err != nil || expected != `"`+snapshot.Revision+`"` {
