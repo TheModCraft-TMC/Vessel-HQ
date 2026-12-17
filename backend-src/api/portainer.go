@@ -861,6 +861,79 @@ type (
 		Message string `json:"message,omitempty"`
 	}
 
+	// StackDeploymentID identifies a stack deployment history entry
+	StackDeploymentID int
+
+	// StackDeploymentAction is what a deployment attempt did to its stack
+	StackDeploymentAction string
+
+	// StackDeploymentTrigger is what started a deployment attempt
+	StackDeploymentTrigger string
+
+	// StackDeploymentOutcome is the result of a deployment attempt
+	StackDeploymentOutcome string
+
+	// StackDeployment records one deployment attempt of a stack: what started it, the
+	// Git commit and the stack files it deployed, and how it ended. A copy of the files
+	// is kept separately as StackDeploymentFiles. It never holds environment values,
+	// credentials or deployment error text.
+	StackDeployment struct {
+		ID            StackDeploymentID      `json:"id" example:"1"`
+		StackID       StackID                `json:"stackId" example:"2"`
+		StackName     string                 `json:"stackName" example:"web"`
+		StackType     StackType              `json:"stackType" example:"2"`
+		EnvironmentID EndpointID             `json:"environmentId" example:"1"`
+		Action        StackDeploymentAction  `json:"action" example:"redeploy" enums:"create,update,redeploy,start,migrate,rollback,deploy"`
+		Trigger       StackDeploymentTrigger `json:"trigger" example:"gitops" enums:"manual,gitops,webhook,extension,schedule,unknown"`
+		// ActorUserID is the user who started the deployment, 0 for the system
+		ActorUserID UserID                 `json:"actorUserId,omitempty" example:"1"`
+		Actor       string                 `json:"actor" example:"admin"`
+		StartedAt   int64                  `json:"startedAt" example:"1765100000"`
+		FinishedAt  int64                  `json:"finishedAt,omitempty" example:"1765100030"`
+		Outcome     StackDeploymentOutcome `json:"outcome" example:"success" enums:"pending,success,failed,unknown"`
+		// Message is a short, secret-free explanation, e.g. why the outcome is unknown
+		Message string `json:"message,omitempty"`
+		// RepositoryURL is the Git repository of a Git stack, without credentials
+		RepositoryURL string `json:"repositoryUrl,omitempty" example:"https://github.com/example/stacks.git"`
+		ReferenceName string `json:"referenceName,omitempty" example:"refs/heads/main"`
+		// Commit is the Git commit of the deployed files
+		Commit     string `json:"commit,omitempty" example:"bc4c183d756879ea4d173315338110b31004b8e0"`
+		EntryPoint string `json:"entryPoint" example:"docker-compose.yml"`
+		// FilesHash identifies the deployed stack files, like the Revision of the stack file endpoint
+		FilesHash string                    `json:"filesHash,omitempty" example:"sha256:4f2c..."`
+		Files     []StackDeploymentFileInfo `json:"files,omitempty"`
+		// FilesStored tells whether a copy of the files is kept for this entry
+		FilesStored bool `json:"filesStored" example:"true"`
+		// FilesNote explains why no copy of the files is kept
+		FilesNote string `json:"filesNote,omitempty"`
+		// Repeats counts the later automated deployments of the same files with the same
+		// result that this entry stands for, so they do not push out older entries
+		Repeats int `json:"repeats,omitempty" example:"3"`
+		// LastFinishedAt is when the last of the repeated deployments finished
+		LastFinishedAt int64 `json:"lastFinishedAt,omitempty" example:"1765103600"`
+	}
+
+	// StackDeploymentFileInfo describes one deployed stack file
+	StackDeploymentFileInfo struct {
+		Path   string `json:"path" example:"docker-compose.yml"`
+		SHA256 string `json:"sha256" example:"4f2c..."`
+		Size   int64  `json:"size" example:"512"`
+	}
+
+	// StackDeploymentFiles is a stored copy of the files of a stack. Entries of the
+	// stack with the same FilesHash share it.
+	StackDeploymentFiles struct {
+		StackID   StackID               `json:"stackId"`
+		FilesHash string                `json:"filesHash"`
+		Files     []StackDeploymentFile `json:"files"`
+	}
+
+	// StackDeploymentFile is the exact content of one deployed stack file
+	StackDeploymentFile struct {
+		Path    string `json:"path"`
+		Content []byte `json:"content"`
+	}
+
 	HelmUserRepositoryID int
 
 	// HelmUserRepositories stores a Helm repository URL for the given user
@@ -2313,6 +2386,34 @@ const (
 	// ImageUpdateOutcomeUnknown is an update whose result could not be established,
 	// e.g. Swarm was still replacing tasks or a later update replaced it
 	ImageUpdateOutcomeUnknown ImageUpdateOutcome = "unknown"
+)
+
+const (
+	StackDeploymentActionCreate   StackDeploymentAction = "create"
+	StackDeploymentActionUpdate   StackDeploymentAction = "update"
+	StackDeploymentActionRedeploy StackDeploymentAction = "redeploy"
+	StackDeploymentActionStart    StackDeploymentAction = "start"
+	StackDeploymentActionMigrate  StackDeploymentAction = "migrate"
+	StackDeploymentActionRollback StackDeploymentAction = "rollback"
+	// StackDeploymentActionDeploy is a deployment whose caller did not name what it did
+	StackDeploymentActionDeploy StackDeploymentAction = "deploy"
+)
+
+const (
+	StackDeploymentTriggerManual    StackDeploymentTrigger = "manual"
+	StackDeploymentTriggerGitOps    StackDeploymentTrigger = "gitops"
+	StackDeploymentTriggerWebhook   StackDeploymentTrigger = "webhook"
+	StackDeploymentTriggerExtension StackDeploymentTrigger = "extension"
+	StackDeploymentTriggerSchedule  StackDeploymentTrigger = "schedule"
+	StackDeploymentTriggerUnknown   StackDeploymentTrigger = "unknown"
+)
+
+const (
+	StackDeploymentOutcomePending StackDeploymentOutcome = "pending"
+	StackDeploymentOutcomeSuccess StackDeploymentOutcome = "success"
+	StackDeploymentOutcomeFailed  StackDeploymentOutcome = "failed"
+	// StackDeploymentOutcomeUnknown is a deployment whose result is not known, e.g. after a server restart
+	StackDeploymentOutcomeUnknown StackDeploymentOutcome = "unknown"
 )
 
 const (

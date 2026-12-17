@@ -143,8 +143,13 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 	// The resolved copy is never persisted.
 	handler.normalizeStackName(stack)
 
+	// The history entry covers resolution and validation too
+	history := handler.DeployHistory.Begin(r.Context(), stack, handler.requestAttempt(r, portainer.StackDeploymentActionStart))
+	defer history.Release()
+
 	resolvedStack, err := handler.StackDeployer.ResolveStackSecrets(r.Context(), stack)
 	if err != nil {
+		history.Finish(err)
 		return httperror.InternalServerError("Unable to resolve stack secret mappings", err)
 	}
 
@@ -152,10 +157,12 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 	redactor := deployments.NewSecretRedactor(stack, resolvedStack)
 
 	if err := deployments.ValidateStackForUser(r.Context(), resolvedStack, endpoint, securityContext.User, networkAccess, handler.StackDeployer, handler.FileService); err != nil {
+		history.Finish(err)
 		return httperror.Forbidden("Stack files are not allowed for this user", redactor.Redact(err))
 	}
 
 	if err := stackutils.ValidateComposeURLs(r.Context(), resolvedStack, handler.FileService); err != nil {
+		history.Finish(err)
 		return httperror.Forbidden("Stack files contain a URL blocked by the SSRF policy", redactor.Redact(err))
 	}
 
@@ -166,6 +173,7 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 	defer run.Release(startCtx)
 	startErr := redactor.Redact(handler.startStack(startCtx, securityContext.UserID, resolvedStack, endpoint, securityContext))
 	run.Finish(startCtx, startErr)
+	history.Finish(startErr)
 	if err := startErr; err != nil {
 		stack.Status = portainer.StackStatusError
 		stack.DeploymentStatus = append(stack.DeploymentStatus, portainer.StackDeploymentStatus{

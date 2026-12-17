@@ -115,6 +115,10 @@ func (s *service) DeleteRecords(tx dataservices.DataStoreTx, stack *portainer.St
 		return fmt.Errorf("unable to remove the image update history of the stack: %w", err)
 	}
 
+	if err := tx.StackDeployment().DeleteByStack(stack.ID); err != nil {
+		return fmt.Errorf("unable to remove the deployment history of the stack: %w", err)
+	}
+
 	if err := deleteImageNotifications(tx, stack); err != nil {
 		return fmt.Errorf("unable to remove the image update notifications of the stack: %w", err)
 	}

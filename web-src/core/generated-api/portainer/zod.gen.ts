@@ -1509,6 +1509,22 @@ export const zPortainerSourceType = z.union([
   z.literal(4),
 ]);
 
+export const zPortainerStackDeploymentAction = z.enum([
+  'create',
+  'update',
+  'redeploy',
+  'start',
+  'migrate',
+  'rollback',
+  'deploy',
+]);
+
+export const zPortainerStackDeploymentFileInfo = z.object({
+  path: z.string().optional(),
+  sha256: z.string().optional(),
+  size: z.int().optional(),
+});
+
 export const zPortainerStackDeploymentInfo = z.object({
   AdditionalFiles: z.array(z.string()).optional(),
   ConfigFilePath: z.string().optional(),
@@ -1546,6 +1562,22 @@ export const zPortainerEdgeStack = z.object({
   UseManifestNamespaces: z.boolean().optional(),
   Version: z.int().optional(),
 });
+
+export const zPortainerStackDeploymentOutcome = z.enum([
+  'pending',
+  'success',
+  'failed',
+  'unknown',
+]);
+
+export const zPortainerStackDeploymentTrigger = z.enum([
+  'manual',
+  'gitops',
+  'webhook',
+  'extension',
+  'schedule',
+  'unknown',
+]);
 
 export const zPortainerStackImagePin = z.object({
   digest: z.string().optional(),
@@ -1602,6 +1634,44 @@ export const zImagesImageUsageResponse = z.object({
   imageId: z.string(),
   nodeName: z.string().optional(),
   workloads: z.array(zImagesImageWorkload),
+});
+
+export const zPortainerStackDeployment = z.object({
+  action: z
+    .enum([
+      'create',
+      'update',
+      'redeploy',
+      'start',
+      'migrate',
+      'rollback',
+      'deploy',
+    ])
+    .optional(),
+  actor: z.string().optional(),
+  actorUserId: z.int().optional(),
+  commit: z.string().optional(),
+  entryPoint: z.string().optional(),
+  environmentId: z.int().optional(),
+  files: z.array(zPortainerStackDeploymentFileInfo).optional(),
+  filesHash: z.string().optional(),
+  filesNote: z.string().optional(),
+  filesStored: z.boolean().optional(),
+  finishedAt: z.int().optional(),
+  id: z.int().optional(),
+  lastFinishedAt: z.int().optional(),
+  message: z.string().optional(),
+  outcome: z.enum(['pending', 'success', 'failed', 'unknown']).optional(),
+  referenceName: z.string().optional(),
+  repeats: z.int().optional(),
+  repositoryUrl: z.string().optional(),
+  stackId: z.int().optional(),
+  stackName: z.string().optional(),
+  stackType: zPortainerStackType.optional(),
+  startedAt: z.int().optional(),
+  trigger: z
+    .enum(['manual', 'gitops', 'webhook', 'extension', 'schedule', 'unknown'])
+    .optional(),
 });
 
 export const zPortainerTlsConfiguration = z.object({
@@ -2583,6 +2653,18 @@ export const zStacksProjectArchiveResponse = z.object({
   archiveDigest: z.string().optional(),
   files: z.record(z.string(), z.string()).optional(),
   manifest: zProjectfilesManifest.optional(),
+});
+
+export const zStacksStackDeploymentFile = z.object({
+  content: z.string().optional(),
+  encoding: z.enum(['base64']).optional(),
+  path: z.string().optional(),
+});
+
+export const zStacksStackDeploymentFilesResponse = z.object({
+  entryId: z.int().optional(),
+  files: z.array(zStacksStackDeploymentFile).optional(),
+  filesHash: z.string().optional(),
 });
 
 export const zStacksStackFileResponse = z.object({
@@ -7827,6 +7909,28 @@ export const zStackAssociateQuery = z.object({
  * Success
  */
 export const zStackAssociateResponse = zPortainerStack;
+
+export const zStackDeploymentHistoryPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zStackDeploymentHistoryResponse = z.array(
+  zPortainerStackDeployment
+);
+
+export const zStackDeploymentHistoryFilesPath = z.object({
+  id: z.int(),
+  entryId: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zStackDeploymentHistoryFilesResponse =
+  zStacksStackDeploymentFilesResponse;
 
 export const zStackFileInspectPath = z.object({
   id: z.int(),

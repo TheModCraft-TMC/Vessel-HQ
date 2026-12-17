@@ -68,6 +68,10 @@ func removeStacks(tx dataservices.DataStoreTx, endpointID portainer.EndpointID, 
 		if err := tx.Stack().Delete(s.ID); err != nil {
 			return fmt.Errorf("failed to delete stack %d: %w", s.ID, err)
 		}
+
+		if err := tx.StackDeployment().DeleteByStack(s.ID); err != nil {
+			return fmt.Errorf("failed to delete the deployment history of stack %d: %w", s.ID, err)
+		}
 	}
 
 	return nil

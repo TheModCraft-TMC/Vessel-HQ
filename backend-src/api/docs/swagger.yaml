@@ -5216,6 +5216,146 @@ definitions:
           this stack.
         type: integer
     type: object
+  portainer.StackDeployment:
+    properties:
+      action:
+        allOf:
+        - $ref: '#/definitions/portainer.StackDeploymentAction'
+        enum:
+        - create
+        - update
+        - redeploy
+        - start
+        - migrate
+        - rollback
+        - deploy
+        example: redeploy
+      actor:
+        example: admin
+        type: string
+      actorUserId:
+        description: ActorUserID is the user who started the deployment, 0 for the
+          system
+        example: 1
+        type: integer
+      commit:
+        description: Commit is the Git commit of the deployed files
+        example: bc4c183d756879ea4d173315338110b31004b8e0
+        type: string
+      entryPoint:
+        example: docker-compose.yml
+        type: string
+      environmentId:
+        example: 1
+        type: integer
+      files:
+        items:
+          $ref: '#/definitions/portainer.StackDeploymentFileInfo'
+        type: array
+      filesHash:
+        description: FilesHash identifies the deployed stack files, like the Revision
+          of the stack file endpoint
+        example: sha256:4f2c...
+        type: string
+      filesNote:
+        description: FilesNote explains why no copy of the files is kept
+        type: string
+      filesStored:
+        description: FilesStored tells whether a copy of the files is kept for this
+          entry
+        example: true
+        type: boolean
+      finishedAt:
+        example: 1765100030
+        type: integer
+      id:
+        example: 1
+        type: integer
+      lastFinishedAt:
+        description: LastFinishedAt is when the last of the repeated deployments finished
+        example: 1765103600
+        type: integer
+      message:
+        description: Message is a short, secret-free explanation, e.g. why the outcome
+          is unknown
+        type: string
+      outcome:
+        allOf:
+        - $ref: '#/definitions/portainer.StackDeploymentOutcome'
+        enum:
+        - pending
+        - success
+        - failed
+        - unknown
+        example: success
+      referenceName:
+        example: refs/heads/main
+        type: string
+      repeats:
+        description: |-
+          Repeats counts the later automated deployments of the same files with the same
+          result that this entry stands for, so they do not push out older entries
+        example: 3
+        type: integer
+      repositoryUrl:
+        description: RepositoryURL is the Git repository of a Git stack, without credentials
+        example: https://github.com/example/stacks.git
+        type: string
+      stackId:
+        example: 2
+        type: integer
+      stackName:
+        example: web
+        type: string
+      stackType:
+        allOf:
+        - $ref: '#/definitions/portainer.StackType'
+        example: 2
+      startedAt:
+        example: 1765100000
+        type: integer
+      trigger:
+        allOf:
+        - $ref: '#/definitions/portainer.StackDeploymentTrigger'
+        enum:
+        - manual
+        - gitops
+        - webhook
+        - extension
+        - schedule
+        - unknown
+        example: gitops
+    type: object
+  portainer.StackDeploymentAction:
+    enum:
+    - create
+    - update
+    - redeploy
+    - start
+    - migrate
+    - rollback
+    - deploy
+    type: string
+    x-enum-varnames:
+    - StackDeploymentActionCreate
+    - StackDeploymentActionUpdate
+    - StackDeploymentActionRedeploy
+    - StackDeploymentActionStart
+    - StackDeploymentActionMigrate
+    - StackDeploymentActionRollback
+    - StackDeploymentActionDeploy
+  portainer.StackDeploymentFileInfo:
+    properties:
+      path:
+        example: docker-compose.yml
+        type: string
+      sha256:
+        example: 4f2c...
+        type: string
+      size:
+        example: 512
+        type: integer
+    type: object
   portainer.StackDeploymentInfo:
     properties:
       AdditionalFiles:
@@ -5252,6 +5392,18 @@ definitions:
           version in edge agent
         type: integer
     type: object
+  portainer.StackDeploymentOutcome:
+    enum:
+    - pending
+    - success
+    - failed
+    - unknown
+    type: string
+    x-enum-varnames:
+    - StackDeploymentOutcomePending
+    - StackDeploymentOutcomeSuccess
+    - StackDeploymentOutcomeFailed
+    - StackDeploymentOutcomeUnknown
   portainer.StackDeploymentStatus:
     properties:
       Message:
@@ -5262,6 +5414,22 @@ definitions:
       Time:
         type: integer
     type: object
+  portainer.StackDeploymentTrigger:
+    enum:
+    - manual
+    - gitops
+    - webhook
+    - extension
+    - schedule
+    - unknown
+    type: string
+    x-enum-varnames:
+    - StackDeploymentTriggerManual
+    - StackDeploymentTriggerGitOps
+    - StackDeploymentTriggerWebhook
+    - StackDeploymentTriggerExtension
+    - StackDeploymentTriggerSchedule
+    - StackDeploymentTriggerUnknown
   portainer.StackImagePin:
     properties:
       digest:
@@ -7280,6 +7448,40 @@ definitions:
         type: object
       manifest:
         $ref: '#/definitions/projectfiles.Manifest'
+    type: object
+  stacks.stackDeploymentFile:
+    properties:
+      content:
+        description: Content of the file as deployed, in the given encoding
+        example: |-
+          services:
+            web:
+              image: nginx
+        type: string
+      encoding:
+        description: Encoding is "base64" for content that is not valid UTF-8, empty
+          otherwise
+        enum:
+        - base64
+        example: base64
+        type: string
+      path:
+        description: Path of the file relative to the stack project
+        example: docker-compose.yml
+        type: string
+    type: object
+  stacks.stackDeploymentFilesResponse:
+    properties:
+      entryId:
+        example: 3
+        type: integer
+      files:
+        items:
+          $ref: '#/definitions/stacks.stackDeploymentFile'
+        type: array
+      filesHash:
+        example: sha256:4f2c...
+        type: string
     type: object
   stacks.stackFileResponse:
     properties:
@@ -26061,6 +26263,84 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: Associate an orphaned stack to a new environment(endpoint)
+      tags:
+      - stacks
+  /stacks/{id}/deployment_history:
+    get:
+      description: |-
+        List the recorded deployment attempts of a stack, newest first: what started each one, who
+        started it, the Git commit and the hash of the declared stack files it deployed, and how it ended.
+        At most 20 finished entries are kept per stack. Automated deployments that repeat the newest
+        entry (same commit, files and result) are counted in its "repeats" instead of adding entries.
+        The history follows the stack when it is migrated to another environment.
+        **Access policy**: restricted
+      operationId: StackDeploymentHistory
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            items:
+              $ref: '#/definitions/portainer.StackDeployment'
+            type: array
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: List the deployment history of a stack
+      tags:
+      - stacks
+  /stacks/{id}/deployment_history/{entryId}/files:
+    get:
+      description: |-
+        Get the declared stack files of one deployment history entry, as they were deployed.
+        Files the stack files reference, such as .env, env_file, include or build contexts, are not part of the copy.
+        **Access policy**: restricted, the same as reading the stack file
+      operationId: StackDeploymentHistoryFiles
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Deployment history entry identifier
+        in: path
+        name: entryId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/stacks.stackDeploymentFilesResponse'
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack, entry or stored copy not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Retrieve the stored copy of the files a stack deployment used
       tags:
       - stacks
   /stacks/{id}/file:
