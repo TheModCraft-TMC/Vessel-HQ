@@ -22,7 +22,9 @@ import {
 } from '@/domains/extensions';
 import { ButtonWithRef } from '@/ui/components/buttons';
 import { Widget, WidgetBody, WidgetTitle } from '@/ui/components/Widget';
+import { Alert } from '@/ui/components/feedback/Alert';
 
+import { findRegistration, isSlotBuilt, stackActionSlot } from './availability';
 import { nativeExtensionRegistrations } from './generated/registrations';
 import type { NativeExtensionRegistration } from './types';
 import type {
@@ -35,8 +37,6 @@ import { useRuntimeWatchdog } from './useRuntimeWatchdog';
 import type { RuntimeWatchdog } from './runtime-watchdog';
 import { createComposeHost } from './compose-host';
 
-const actionSlot = 'docker.stack.detail.action';
-
 /** Slot metadata comes from the authenticated host, never the extension bundle. */
 export function StackDetailExtensionActions({
   context,
@@ -46,40 +46,46 @@ export function StackDetailExtensionActions({
   const query = useExtensionSlots(context.environmentId, context.stackId);
   const data = useVerifiedExtensionData(query);
   if (!data?.length) return null;
-  const actions = data.flatMap((record) => {
-    const registration = nativeExtensionRegistrations.find(
-      (item) =>
-        item.id === record.manifest.id &&
-        item.packageDigest === record.manifest.packageDigest &&
-        item.uiEntry === record.manifest.ui.entry
+  const cards = data.flatMap((record) => {
+    const registration = findRegistration(
+      record.manifest,
+      nativeExtensionRegistrations
     );
-    if (!registration) return [];
     return record.manifest.ui.slots
-      .filter(
-        (slot) =>
-          slot.slot === actionSlot &&
-          registration.slots?.some(
-            (built) =>
-              built.id === slot.id &&
-              built.slot === actionSlot &&
-              built.title === slot.title
-          )
-      )
-      .map((slot) => (
-        <ExtensionAction
-          key={`${record.id}:${record.revision}:${slot.id}:${context.environmentId}:${context.stackId}`}
-          record={record}
-          registration={registration}
-          slotId={slot.id}
-          title={slot.title}
-          context={context}
-        />
-      ));
+      .filter((slot) => slot.slot === stackActionSlot)
+      .map((slot) => {
+        const key = `${record.id}:${record.revision}:${slot.id}:${context.environmentId}:${context.stackId}`;
+        // The server approved this card, but this console cannot run the
+        // exact package. Say so instead of hiding the card.
+        if (!registration || !isSlotBuilt(registration, slot))
+          return (
+            <Alert
+              key={key}
+              color="warn"
+              title={`${slot.title} is not available`}
+            >
+              {record.manifest.name} is approved for this stack, but this
+              console build does not include the approved package. An
+              administrator can see the reason in Extensions →{' '}
+              {record.manifest.name} → Settings.
+            </Alert>
+          );
+        return (
+          <ExtensionAction
+            key={key}
+            record={record}
+            registration={registration}
+            slotId={slot.id}
+            title={slot.title}
+            context={context}
+          />
+        );
+      });
   });
-  if (!actions.length) return null;
+  if (!cards.length) return null;
   return (
     <div className="row">
-      <div className="col-sm-12 space-y-4">{actions}</div>
+      <div className="col-sm-12 space-y-4">{cards}</div>
     </div>
   );
 }

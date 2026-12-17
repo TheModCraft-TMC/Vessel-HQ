@@ -67,7 +67,10 @@ beforeEach(() => {
 
 function renderView() {
   const View = withTestQueryProvider(() => (
-    <ExtensionDetailsView extensionId="org.example.inspector">
+    <ExtensionDetailsView
+      extensionId="org.example.inspector"
+      uiStatus={<p>Injected console UI status</p>}
+    >
       <p>Native host content</p>
     </ExtensionDetailsView>
   ));
@@ -92,7 +95,7 @@ it('shows an extension header and injected native host without importing the hos
   );
 });
 
-it('opens gear settings with real configuration values and unchecked permissions without mutations', async () => {
+it('opens gear settings with real configuration values and the saved approval without mutations', async () => {
   renderView();
   const dialog = await openSettings();
   expect(
@@ -104,8 +107,15 @@ it('opens gear settings with real configuration values and unchecked permissions
   expect(within(dialog).getByText('linux-amd64')).not.toBeVisible();
   await userEvent.click(within(dialog).getByText('Package details'));
   expect(within(dialog).getByText('linux-amd64')).toBeVisible();
-  for (const checkbox of within(dialog).getAllByRole('checkbox'))
-    expect(checkbox).not.toBeChecked();
+  expect(within(dialog).getByLabelText('Run native UI code')).toBeChecked();
+  expect(
+    within(dialog).getByLabelText(
+      'I trust this package to run code inside the Vessel console.'
+    )
+  ).toBeChecked();
+  expect(
+    within(dialog).getByLabelText('environments.read — environment 1')
+  ).not.toBeChecked();
   expect(approveExtension).not.toHaveBeenCalled();
   expect(disableExtension).not.toHaveBeenCalled();
   expect(removeExtension).not.toHaveBeenCalled();
@@ -118,6 +128,17 @@ it('opens gear settings with real configuration values and unchecked permissions
 });
 
 it('requires a fresh explicit native trust acknowledgement before saving settings', async () => {
+  const [approved] = await vi.mocked(getExtensions)();
+  vi.mocked(getExtensions).mockResolvedValue([
+    {
+      ...approved,
+      revision: 4,
+      status: 'pending_approval',
+      grants: [],
+      trustedNativeUI: false,
+      serviceReadEnabled: false,
+    },
+  ]);
   renderView();
   const dialog = await openSettings();
   await userEvent.click(within(dialog).getByLabelText('Run native UI code'));
@@ -134,7 +155,7 @@ it('requires a fresh explicit native trust acknowledgement before saving setting
   );
   await waitFor(() =>
     expect(approveExtension).toHaveBeenCalledWith(7, {
-      revision: 3,
+      revision: 4,
       trustedNativeUI: true,
       serviceReadEnabled: false,
       grants: [{ capability: 'ui.native', environmentIds: [] }],
@@ -171,4 +192,11 @@ it('requires confirmation before removal and allows cancellation', async () => {
     within(dialog).getByRole('button', { name: 'Confirm removal' })
   );
   await waitFor(() => expect(removeExtension).toHaveBeenCalledWith(7));
+});
+
+it('shows the injected console UI status inside the settings', async () => {
+  renderView();
+  const dialog = await openSettings();
+  expect(within(dialog).getByText('Injected console UI status')).toBeVisible();
+  expect(within(dialog).queryByText('UI activation')).not.toBeInTheDocument();
 });

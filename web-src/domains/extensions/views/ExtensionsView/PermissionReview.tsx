@@ -24,6 +24,64 @@ const stackScoped: ExtensionPermission['capability'][] = [
   'stacks.labels.read',
 ];
 const composeDeploy = 'stacks.compose.deploy';
+/** Capabilities granted without environment scopes. */
+const unscoped: ExtensionPermission['capability'][] = [
+  'ui.native',
+  'storage.read',
+  'storage.write',
+  'storage.service.read',
+  'storage.service.write',
+  'settings.service.read',
+  'settings.service.secrets.read',
+];
+
+/**
+ * The checkbox keys of the saved approval, limited to what this revision
+ * requests. A new revision has no grants, so it starts with a fresh review.
+ */
+function savedSelection(extension: ExtensionRecord) {
+  if (extension.status !== 'approved')
+    return {
+      selected: [],
+      trusted: false,
+      serviceReadEnabled: false,
+      composeAccepted: false,
+    };
+  const selected = extension.manifest.permissions.flatMap((permission) => {
+    const grant = extension.grants.find(
+      (item) => item.capability === permission.capability
+    );
+    if (!grant) return [];
+    const { capability } = permission;
+    if (unscoped.includes(capability)) return [capability];
+    return [
+      ...permission.environmentIds
+        .filter((id) => grant.environmentIds.includes(id))
+        .map((id) => `${capability}:${id}`),
+      ...(permission.stackIds ?? [])
+        .filter((id) => grant.stackIds?.includes(id))
+        .map((id) => `${capability}:stack:${id}`),
+      ...(permission.ownedStacks && grant.ownedStacks
+        ? [`${capability}:owned`]
+        : []),
+      ...(capability === composeDeploy &&
+      permission.publishPorts &&
+      grant.publishPorts
+        ? [`${composeDeploy}:ports`]
+        : []),
+    ];
+  });
+  return {
+    selected,
+    trusted: selected.includes('ui.native') && extension.trustedNativeUI,
+    serviceReadEnabled:
+      selected.some((key) => key.startsWith('environments.read:')) &&
+      !!extension.serviceReadEnabled,
+    composeAccepted: extension.grants.some(
+      (grant) => grant.capability === composeDeploy
+    ),
+  };
+}
 
 export function PermissionReview({
   extension,
@@ -36,10 +94,13 @@ export function PermissionReview({
   onCancel: () => void;
   onApprove: (approval: ExtensionApproval) => Promise<unknown>;
 }) {
-  const [selected, setSelected] = useState<string[]>([]);
-  const [trusted, setTrusted] = useState(false);
-  const [serviceReadEnabled, setServiceReadEnabled] = useState(false);
-  const [composeAccepted, setComposeAccepted] = useState(false);
+  const saved = savedSelection(extension);
+  const [selected, setSelected] = useState<string[]>(saved.selected);
+  const [trusted, setTrusted] = useState(saved.trusted);
+  const [serviceReadEnabled, setServiceReadEnabled] = useState(
+    saved.serviceReadEnabled
+  );
+  const [composeAccepted, setComposeAccepted] = useState(saved.composeAccepted);
   const requestsNativeUI = extension.manifest.permissions.some(
     (permission) => permission.capability === 'ui.native'
   );
@@ -69,17 +130,7 @@ export function PermissionReview({
   function submit() {
     const grants = extension.manifest.permissions.flatMap<ExtensionPermission>(
       (permission) => {
-        if (
-          [
-            'ui.native',
-            'storage.read',
-            'storage.write',
-            'storage.service.read',
-            'storage.service.write',
-            'settings.service.read',
-            'settings.service.secrets.read',
-          ].includes(permission.capability)
-        ) {
+        if (unscoped.includes(permission.capability)) {
           return selected.includes(permission.capability)
             ? [{ capability: permission.capability, environmentIds: [] }]
             : [];
@@ -147,8 +198,9 @@ export function PermissionReview({
       />
       <Widget.Body>
         <p>
-          Revision {extension.revision}. Nothing is selected automatically.
-          Select only the capabilities, environments, and stacks you approve.
+          {extension.status === 'approved'
+            ? `Revision ${extension.revision}. The saved approval is selected. Change it and save to update the approval.`
+            : `Revision ${extension.revision}. Nothing is selected automatically. Select only the capabilities, environments, and stacks you approve.`}
         </p>
         {requestsNativeUI && (
           <Alert color="warn" title="Native UI is trusted code">
