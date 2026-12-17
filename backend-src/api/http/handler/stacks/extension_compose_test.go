@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,6 @@ import (
 	"github.com/portainer/portainer/api/datastore"
 	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/internal/testhelpers"
-	"github.com/portainer/portainer/api/nativeextensions/delivery"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/stretchr/testify/require"
 )
@@ -23,7 +23,7 @@ func TestExtensionComposeTargetNeverReplacesStacks(t *testing.T) {
 	require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{ID: 1, Name: "local", Type: portainer.DockerEnvironment}))
 	owner := portainer.StackExtensionOwner{RegistrationID: 3, ExtensionID: "org.example.release"}
 	require.NoError(t, store.Stack().Create(&portainer.Stack{ID: 1, Name: "shop", EndpointID: 1, Type: portainer.DockerSwarmStack}))
-	require.NoError(t, store.Stack().Create(&portainer.Stack{ID: 2, Name: "mine", EndpointID: 1, Type: portainer.DockerComposeStack, ExtensionOwner: &owner, Env: []portainer.Pair{{Name: "A", Value: "b"}}}))
+	require.NoError(t, store.Stack().Create(&portainer.Stack{ID: 2, Name: "mine", EndpointID: 1, Type: portainer.DockerComposeStack, ExtensionOwner: &owner, ProjectPath: t.TempDir(), EntryPoint: "docker-compose.yml", Env: []portainer.Pair{{Name: "A", Value: "b"}}}))
 	require.NoError(t, store.Stack().Create(&portainer.Stack{ID: 3, Name: "theirs", EndpointID: 1, Type: portainer.DockerComposeStack}))
 	require.NoError(t, store.Stack().Create(&portainer.Stack{ID: 4, Name: "git", EndpointID: 1, Type: portainer.DockerComposeStack, ExtensionOwner: &owner, WorkflowID: 9}))
 
@@ -107,31 +107,15 @@ func TestExtensionResourcesStayInTheirProject(t *testing.T) {
 	conflict(handler.CheckExtensionResources(ctx, 1, 1, "shop", []string{"claimed_data"}, nil), "a volume another extension stack claimed")
 }
 
-func TestExtensionUpdateClaimsResourcesUnderTheReviewedVersion(t *testing.T) {
-	_, store := datastore.MustNewTestStore(t, true, false)
-	require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{ID: 1, Type: portainer.DockerEnvironment}))
-	owner := portainer.StackExtensionOwner{RegistrationID: 3, ExtensionID: "org.example.release"}
-	stack := &portainer.Stack{ID: 1, Name: "shop", EndpointID: 1, Type: portainer.DockerComposeStack, ExtensionOwner: &owner, ExtensionResources: &portainer.StackExtensionResources{Volumes: []string{"shop_data"}}}
-	require.NoError(t, store.Stack().Create(stack))
-	handler := NewHandler(testhelpers.NewTestRequestBouncer(), nil)
-	handler.DataStore = store
-	review, err := delivery.Read(t.Context(), store, 1, 1)
-	require.NoError(t, err)
+func TestExtensionUpdateClaimsJoinTheStackUpdate(t *testing.T) {
+	stack := &portainer.Stack{ExtensionResources: &portainer.StackExtensionResources{Volumes: []string{"shop_data"}}}
+	plain := httptest.NewRequest(http.MethodPut, "/stacks/1", nil)
+	addExtensionClaims(plain, stack)
+	require.Equal(t, []string{"shop_data"}, stack.ExtensionResources.Volumes, "an ordinary update records nothing")
 
-	req := ExtensionComposeRequest{Target: ExtensionComposeTarget{EnvironmentID: 1, StackID: 1, Version: "stale"}, Volumes: []string{"shop_cache"}, Networks: []string{"shop_default"}}
-	_, httpErr := handler.claimExtensionResources(req)
-	require.NotNil(t, httpErr)
-	require.Equal(t, 409, httpErr.StatusCode)
-
-	req.Target.Version = review.Version
-	version, httpErr := handler.claimExtensionResources(req)
-	require.Nil(t, httpErr)
-	require.NotEqual(t, review.Version, version)
-	saved, err := store.Stack().Read(1)
-	require.NoError(t, err)
-	require.Equal(t, []string{"shop_cache", "shop_data"}, saved.ExtensionResources.Volumes, "earlier claims are kept")
-	require.Equal(t, []string{"shop_default"}, saved.ExtensionResources.Networks)
-	after, err := delivery.Read(t.Context(), store, 1, 1)
-	require.NoError(t, err)
-	require.Equal(t, after.Version, version, "the update is checked against the version after the claim")
+	claim := portainer.StackExtensionResources{Volumes: []string{"shop_cache"}, Networks: []string{"shop_default"}}
+	extension := plain.WithContext(context.WithValue(plain.Context(), extensionClaimKey{}, claim))
+	addExtensionClaims(extension, stack)
+	require.Equal(t, []string{"shop_cache", "shop_data"}, stack.ExtensionResources.Volumes, "earlier claims are kept")
+	require.Equal(t, []string{"shop_default"}, stack.ExtensionResources.Networks)
 }

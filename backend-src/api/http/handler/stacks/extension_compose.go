@@ -16,7 +16,6 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/moby/moby/client"
 	portainer "github.com/portainer/portainer/api"
-	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/logs"
@@ -96,8 +95,13 @@ func (h *Handler) ResolveExtensionComposeTarget(ctx context.Context, environment
 	}
 	// Vessel adds a .env file next to the stack file to its environment, which
 	// would decide what unset variables become.
+	if stack.ProjectPath == "" {
+		return target, httperror.Conflict("The stack has no project folder; edit it in Vessel instead", nil)
+	}
 	if _, err := os.Stat(filesystem.JoinPaths(stack.ProjectPath, path.Dir(stack.EntryPoint), ".env")); err == nil {
 		return target, httperror.Conflict("The stack folder holds a .env file; edit the stack in Vessel instead", nil)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return target, httperror.InternalServerError("Cannot check the stack folder", nil)
 	}
 	if stack.Status == portainer.StackStatusDeploying {
 		return target, httperror.Conflict("Stack deployment already in progress", nil)
@@ -215,15 +219,13 @@ func (h *Handler) DeployComposeFromExtension(r *http.Request, req ExtensionCompo
 		return int(stack.ID), nil
 	}
 
-	version, httpErr := h.claimExtensionResources(req)
-	if httpErr != nil {
-		return req.Target.StackID, httpErr
-	}
 	body, err := json.Marshal(updateComposeStackPayload{StackFileContent: string(req.Content), Env: req.Env, Prune: false})
 	if err != nil {
 		return 0, httperror.InternalServerError("Cannot prepare deployment", nil)
 	}
-	request := r.Clone(context.WithValue(r.Context(), extensionReviewKey{}, version))
+	ctx := context.WithValue(r.Context(), extensionReviewKey{}, req.Target.Version)
+	ctx = context.WithValue(ctx, extensionClaimKey{}, portainer.StackExtensionResources{Volumes: req.Volumes, Networks: req.Networks})
+	request := r.Clone(ctx)
 	request.Method = http.MethodPut
 	request.URL.Path = "/stacks/" + strconv.Itoa(req.Target.StackID)
 	request.URL.RawQuery = "endpointId=" + strconv.Itoa(req.Target.EnvironmentID)
@@ -241,46 +243,26 @@ func (h *Handler) DeployComposeFromExtension(r *http.Request, req ExtensionCompo
 	return req.Target.StackID, nil
 }
 
-// claimExtensionResources adds the names an update declares to the stack's
-// claims before it deploys. It checks the reviewed version first and returns
-// the version after the change, which the update then checks.
-func (h *Handler) claimExtensionResources(req ExtensionComposeRequest) (string, *httperror.HandlerError) {
-	var version string
-	var httpErr *httperror.HandlerError
-	err := h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		stack, err := tx.Stack().Read(portainer.StackID(req.Target.StackID))
-		if err != nil {
-			httpErr = httperror.NotFound("Stack unavailable", nil)
-			return err
-		}
-		current, err := delivery.ReviewVersionTx(tx, stack)
-		if err != nil {
-			return err
-		}
-		if current != req.Target.Version {
-			httpErr = httperror.Conflict("Stack changed; refresh before deploying", nil)
-			return errors.New("stack changed")
-		}
-		resources := portainer.StackExtensionResources{}
-		if stack.ExtensionResources != nil {
-			resources = *stack.ExtensionResources
-		}
-		resources.Volumes = union(resources.Volumes, req.Volumes)
-		resources.Networks = union(resources.Networks, req.Networks)
-		stack.ExtensionResources = &resources
-		if err := tx.Stack().Update(stack.ID, stack); err != nil {
-			return err
-		}
-		version, err = delivery.ReviewVersionTx(tx, stack)
-		return err
-	})
-	if httpErr != nil {
-		return "", httpErr
+// extensionClaimKey carries the volume and network names an extension update
+// declares into the stack update, which records them in its own transaction.
+type extensionClaimKey struct{}
+
+// addExtensionClaims records the names an extension update declared on the
+// stack. The update handler calls it in the transaction that saves the stack,
+// after its review and authorization checks, so a refused or failed update
+// records nothing.
+func addExtensionClaims(r *http.Request, stack *portainer.Stack) {
+	claim, ok := r.Context().Value(extensionClaimKey{}).(portainer.StackExtensionResources)
+	if !ok {
+		return
 	}
-	if err != nil {
-		return "", httperror.InternalServerError("Cannot record stack resources", nil)
+	resources := portainer.StackExtensionResources{}
+	if stack.ExtensionResources != nil {
+		resources = *stack.ExtensionResources
 	}
-	return version, nil
+	resources.Volumes = union(resources.Volumes, claim.Volumes)
+	resources.Networks = union(resources.Networks, claim.Networks)
+	stack.ExtensionResources = &resources
 }
 
 func union(a, b []string) []string {

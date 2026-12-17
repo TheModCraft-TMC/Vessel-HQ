@@ -132,6 +132,10 @@ func (handler *Handler) stackMigrate(w http.ResponseWriter, r *http.Request) *ht
 	}
 
 	stack.EndpointID = portainer.EndpointID(payload.EndpointID)
+	// Extension ownership and resource claims belong to one environment and
+	// project name; a moved stack is edited in Vessel from now on.
+	stack.ExtensionOwner = nil
+	stack.ExtensionResources = nil
 	if payload.SwarmID != "" {
 		stack.SwarmID = payload.SwarmID
 	}

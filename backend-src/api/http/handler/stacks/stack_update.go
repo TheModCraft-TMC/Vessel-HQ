@@ -241,6 +241,7 @@ func (handler *Handler) updateStackInTx(tx dataservices.DataStoreTx, r *http.Req
 	userContext := source.NewUserContext(securityContext.User, securityContext.UserMemberships)
 
 	stackutils.PrepareStackStatusForDeployment(stack)
+	addExtensionClaims(r, stack)
 
 	if err := tx.Stack().Update(stack.ID, stack); err != nil {
 		return nil, nil, nil, httperror.InternalServerError("Unable to persist the stack changes inside the database", err)
