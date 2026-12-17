@@ -96,6 +96,20 @@ func (service *Service) ReadFiles(stackID portainer.StackID, filesHash string) (
 	return files, err
 }
 
+// HasFiles tells whether a copy of a stack's files with the given hash is stored.
+func (service *Service) HasFiles(stackID portainer.StackID, filesHash string) (bool, error) {
+	var exists bool
+
+	err := service.Connection.ViewTx(func(tx portainer.Transaction) error {
+		var err error
+		exists, err = service.Tx(tx).HasFiles(stackID, filesHash)
+
+		return err
+	})
+
+	return exists, err
+}
+
 // ReadAllFiles returns every stored file copy, for exports.
 func (service *Service) ReadAllFiles() ([]portainer.StackDeploymentFiles, error) {
 	var files []portainer.StackDeploymentFiles

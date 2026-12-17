@@ -11,6 +11,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
+	"github.com/portainer/portainer/api/dataservices/stackdeployment"
 	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/filesystem"
 	gittypes "github.com/portainer/portainer/api/git/types"
@@ -347,3 +348,136 @@ type fakeDeployment struct{ err error }
 func (d *fakeDeployment) Deploy(context.Context) error   { return d.err }
 func (d *fakeDeployment) Undeploy(context.Context) error { return nil }
 func (d *fakeDeployment) GetResponse() string            { return "" }
+
+func TestFilesKeepTheirDeclaredOrder(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	for _, name := range []string{"b.yml", "a.yml"} {
+		require.NoError(t, os.WriteFile(filesystem.JoinPaths(f.stack.ProjectPath, name), []byte("services: {}\n"), 0o600))
+	}
+
+	f.stack.AdditionalFiles = []string{"b.yml", "a.yml"}
+	f.deploy(t, manual, nil)
+	f.stack.AdditionalFiles = []string{"a.yml", "b.yml"}
+	f.deploy(t, manual, nil)
+
+	entries := f.entries(t)
+	require.Equal(t, []string{"docker-compose.yml", "a.yml", "b.yml"}, filePaths(entries[0].Files))
+	require.Equal(t, []string{"docker-compose.yml", "b.yml", "a.yml"}, filePaths(entries[1].Files))
+	require.NotEqual(t, entries[0].FilesHash, entries[1].FilesHash, "the order is part of the hash")
+
+	files, err := f.store.StackDeployment().ReadFiles(f.stack.ID, entries[1].FilesHash)
+	require.NoError(t, err)
+	require.Equal(t, "b.yml", files.Files[1].Path)
+}
+
+func filePaths(files []portainer.StackDeploymentFileInfo) []string {
+	paths := make([]string, 0, len(files))
+	for _, file := range files {
+		paths = append(paths, file.Path)
+	}
+
+	return paths
+}
+
+func gitFixture(t *testing.T, artifactHash string) *fixture {
+	t.Helper()
+
+	f := newFixture(t)
+	src := &portainer.Source{Type: portainer.SourceTypeGit, Git: &gittypes.GitSource{URL: "https://git.example.com/org/stacks"}}
+	require.NoError(t, f.store.Source().Create(source.InsecureNewAdminContext(), src))
+	workflow := &portainer.Workflow{Artifacts: []portainer.Artifact{{StackID: f.stack.ID, Files: []portainer.ArtifactFile{{SourceID: src.ID, Path: "docker-compose.yml", Ref: "refs/heads/main", Hash: artifactHash}}}}}
+	require.NoError(t, f.store.Workflow().Create(workflow))
+	f.stack.WorkflowID = workflow.ID
+	require.NoError(t, f.store.Stack().Update(f.stack.ID, f.stack))
+
+	return f
+}
+
+func TestTheDeploymentRecordNamesTheAttemptedReference(t *testing.T) {
+	t.Parallel()
+
+	f := gitFixture(t, "")
+	f.stack.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{RepositoryURL: "https://git.example.com/org/stacks", ReferenceName: "refs/heads/changed"}
+
+	f.deploy(t, manual, nil)
+
+	require.Equal(t, "refs/heads/changed", f.entries(t)[0].ReferenceName)
+}
+
+func TestLegacyGitStacksFallBackToTheSourceCommit(t *testing.T) {
+	t.Parallel()
+
+	f := gitFixture(t, strings.Repeat("c", 40))
+
+	f.deploy(t, Attempt{Action: portainer.StackDeploymentActionStart}, nil)
+
+	require.Equal(t, strings.Repeat("c", 40), f.entries(t)[0].Commit)
+}
+
+func TestAFetchDuringTheReadKeepsNoCopy(t *testing.T) {
+	t.Parallel()
+
+	f := gitFixture(t, "")
+
+	run := f.recorder.newRun(f.stack, manual)
+	run.capture(context.Background(), f.stack)
+	require.NotEmpty(t, run.entry.FilesHash)
+
+	// A fetch replaces the checkout after the files were read
+	stored := *f.stack
+	stored.GitCheckoutCommit = strings.Repeat("d", 40)
+	require.NoError(t, f.store.Stack().Update(f.stack.ID, &stored))
+
+	run.begin(f.stack)
+	run.Finish(nil)
+
+	entry := f.entries(t)[0]
+	require.False(t, entry.FilesStored)
+	require.Empty(t, entry.FilesHash)
+	require.Equal(t, changedNote, entry.FilesNote)
+	require.Equal(t, strings.Repeat("d", 40), entry.Commit)
+
+	f.deploy(t, manual, nil)
+	require.True(t, f.entries(t)[0].FilesStored, "an unchanged checkout keeps its copy")
+}
+
+func TestFailedFetchesAreRecordedWithoutFiles(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.recorder.Failed(f.stack, manual, "https://user:token@git.example.com/org/stacks.git", "refs/heads/next")
+
+	entry := f.entries(t)[0]
+	require.Equal(t, portainer.StackDeploymentOutcomeFailed, entry.Outcome)
+	require.Equal(t, "https://git.example.com/org/stacks.git", entry.RepositoryURL)
+	require.Equal(t, "refs/heads/next", entry.ReferenceName)
+	require.Empty(t, entry.FilesHash)
+	require.Equal(t, notFetchedNote, entry.FilesNote)
+}
+
+func TestRepeatedAutomatedFailuresAndUnreadableFilesFoldToo(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.deploy(t, manual, nil)
+	for range stackdeployment.RetainedPerStack + 5 {
+		f.deploy(t, gitOps, errors.New("pull access denied"))
+	}
+
+	entries := f.entries(t)
+	require.Len(t, entries, 2, "the user's deployment stays")
+	require.Equal(t, portainer.StackDeploymentOutcomeFailed, entries[0].Outcome)
+	require.Equal(t, stackdeployment.RetainedPerStack+4, entries[0].Repeats)
+
+	f.stack.AdditionalFiles = []string{"missing.yml"}
+	for range 3 {
+		f.deploy(t, gitOps, nil)
+	}
+
+	entries = f.entries(t)
+	require.Len(t, entries, 3)
+	require.Equal(t, unreadableNote, entries[0].FilesNote)
+	require.Equal(t, 2, entries[0].Repeats)
+}

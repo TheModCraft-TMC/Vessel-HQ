@@ -20687,11 +20687,18 @@ components:
     stacks.stackDeploymentFile:
       properties:
         content:
-          description: Content of the file as deployed
+          description: Content of the file as deployed, in the given encoding
           example: |-
             services:
               web:
                 image: nginx
+          type: string
+        encoding:
+          description: Encoding is "base64" for content that is not valid UTF-8, empty
+            otherwise
+          enum:
+            - base64
+          example: base64
           type: string
         path:
           description: Path of the file relative to the stack project

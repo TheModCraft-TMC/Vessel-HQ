@@ -5633,9 +5633,13 @@ export type StacksProjectArchiveResponse = {
 
 export type StacksStackDeploymentFile = {
   /**
-   * Content of the file as deployed
+   * Content of the file as deployed, in the given encoding
    */
   content?: string;
+  /**
+   * Encoding is "base64" for content that is not valid UTF-8, empty otherwise
+   */
+  encoding?: 'base64';
   /**
    * Path of the file relative to the stack project
    */

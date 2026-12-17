@@ -85,8 +85,8 @@ type Content struct {
 	Content []byte
 }
 
-// ReadAll returns every declared file, sorted by path, and the revision Read
-// returns, from the same read.
+// ReadAll returns every declared file in declaration order, the order Compose
+// applies them in, and the revision Read returns, from the same read.
 func ReadAll(ctx context.Context, directory, entryPoint string, additional []string) ([]Content, string, error) {
 	project, err := readProject(ctx, directory, entryPoint, additional, nil)
 	if err != nil {
@@ -96,9 +96,13 @@ func ReadAll(ctx context.Context, directory, entryPoint string, additional []str
 	if err != nil {
 		return nil, "", err
 	}
-	files := make([]Content, 0, len(project.files))
+	byName := make(map[string]Content, len(project.files))
 	for i, file := range project.files {
-		files = append(files, Content{Path: file.name, SHA256: project.manifest.Files[i].SHA256, Content: file.content})
+		byName[file.name] = Content{Path: file.name, SHA256: project.manifest.Files[i].SHA256, Content: file.content}
+	}
+	files := make([]Content, 0, len(project.files))
+	for _, name := range project.manifest.ComposeFiles {
+		files = append(files, byName[name])
 	}
 	return files, revision, nil
 }

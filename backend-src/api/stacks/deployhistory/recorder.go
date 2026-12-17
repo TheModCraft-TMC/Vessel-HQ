@@ -4,6 +4,7 @@
 package deployhistory
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -35,6 +36,8 @@ const (
 	unreadableNote     = "The stack files could not be read, so no copy was kept"
 	tooLargeNote       = "The stack files are larger than 256 KiB, so no copy was kept"
 	generatedNote      = "The stack declares a file Vessel generates, so no copy was kept"
+	changedNote        = "The Git checkout changed while the files were read, so no copy was kept"
+	notFetchedNote     = "The repository could not be fetched, so no files were deployed"
 	readTimeout        = 30 * time.Second
 )
 
@@ -108,6 +111,8 @@ type Run struct {
 	mu    sync.Mutex
 	entry portainer.StackDeployment
 	files *portainer.StackDeploymentFiles
+	// checkout is the stored checkout commit when the files were read
+	checkout string
 	// written is set once the entry is stored; an attempt for a stack that is not
 	// saved yet, such as a Kubernetes stack being created, is stored when it ends
 	written  bool
@@ -123,6 +128,47 @@ func (r *Recorder) Begin(ctx context.Context, stack *portainer.Stack, attempt At
 		return nil
 	}
 
+	run := r.newRun(stack, attempt)
+	run.capture(ctx, stack)
+	run.begin(stack)
+
+	return run
+}
+
+// begin writes the pending entry, unless the stack is not saved yet.
+func (run *Run) begin(stack *portainer.Stack) {
+	if err := run.recorder.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stored, err := tx.Stack().Read(stack.ID)
+		if tx.IsErrObjectNotFound(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+
+		if stack.WorkflowID != 0 && stored.GitCheckoutCommit != run.checkout {
+			// A fetch replaced the checkout while the files were read: they may
+			// belong to either commit, so keep neither the copy nor the hash
+			run.dropFiles(changedNote)
+			run.entry.Commit = cmp.Or(stored.GitCheckoutCommit, run.entry.Commit)
+		}
+
+		if err := run.saveFilesTx(tx); err != nil {
+			return err
+		}
+
+		if err := tx.StackDeployment().Create(&run.entry); err != nil {
+			return err
+		}
+		run.written = true
+
+		return nil
+	}); err != nil {
+		log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to record the stack deployment")
+	}
+}
+
+// newRun starts an entry for the attempt without reading anything.
+func (r *Recorder) newRun(stack *portainer.Stack, attempt Attempt) *Run {
 	if attempt.Action == "" {
 		attempt.Action = portainer.StackDeploymentActionDeploy
 	}
@@ -150,60 +196,30 @@ func (r *Recorder) Begin(ctx context.Context, stack *portainer.Stack, attempt At
 		},
 	}
 
-	run.capture(ctx, stack)
-
-	if err := r.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		stored, err := tx.Stack().Read(stack.ID)
-		if tx.IsErrObjectNotFound(err) {
-			return nil
-		} else if err != nil {
-			return err
-		}
-
-		if stack.WorkflowID != 0 && stored.GitCheckoutCommit != "" {
-			// The commit recorded with the checkout, which a concurrent fetch updates with the files
-			run.entry.Commit = stored.GitCheckoutCommit
-		}
-
-		if err := run.saveFilesTx(tx); err != nil {
-			return err
-		}
-
-		if err := tx.StackDeployment().Create(&run.entry); err != nil {
-			return err
-		}
-		run.written = true
-
-		return nil
-	}); err != nil {
-		log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to record the stack deployment")
-	}
-
 	return run
 }
+
+// Failed records an attempt that failed before it deployed anything, such as a
+// redeploy whose repository could not be fetched. No files are read or stored.
+func (r *Recorder) Failed(stack *portainer.Stack, attempt Attempt, repositoryURL, referenceName string) {
+	if r == nil || r.store == nil || r.store.StackDeployment() == nil || stack == nil {
+		return
+	}
+
+	run := r.newRun(stack, attempt)
+	run.entry.RepositoryURL = RedactURL(repositoryURL)
+	run.entry.ReferenceName = referenceName
+	run.entry.FilesNote = notFetchedNote
+	run.Finish(errNotFetched)
+}
+
+var errNotFetched = errors.New("the repository could not be fetched")
 
 // capture reads the Git details and the declared stack files. Failing to read them
 // never fails the deployment: the entry then says why it has no copy.
 func (run *Run) capture(ctx context.Context, stack *portainer.Stack) {
 	if stack.WorkflowID != 0 {
-		run.entry.Commit = stack.GitCheckoutCommit
-		if run.entry.Commit == "" && stack.CurrentDeploymentInfo != nil {
-			run.entry.Commit = stack.CurrentDeploymentInfo.ConfigHash
-		}
-
-		_ = run.recorder.store.ViewTx(func(tx dataservices.DataStoreTx) error {
-			src, file, err := workflows.GitSourceAndArtifactForStack(tx, source.InsecureNewAdminContext(), stack.WorkflowID, stack.ID)
-			if err != nil || src == nil || src.Git == nil {
-				return err
-			}
-
-			run.entry.RepositoryURL = RedactURL(src.Git.URL)
-			if file != nil {
-				run.entry.ReferenceName = file.Ref
-			}
-
-			return nil
-		})
+		run.captureGit(stack)
 	}
 
 	if slices.ContainsFunc(append([]string{stack.EntryPoint}, stack.AdditionalFiles...), declaresGeneratedFile) {
@@ -243,10 +259,54 @@ func (run *Run) capture(ctx context.Context, stack *portainer.Stack) {
 	run.files = &portainer.StackDeploymentFiles{StackID: stack.ID, FilesHash: revision, Files: files}
 }
 
+// captureGit records the repository, reference and commit of a Git stack. The
+// deployment record of the stack names what is being deployed, such as a new
+// reference a redeploy saves only afterwards; the Git source names it otherwise.
+// The commit falls back like the remote deployer's: checkout, deployment, source.
+func (run *Run) captureGit(stack *portainer.Stack) {
+	deployment := stack.CurrentDeploymentInfo
+	if deployment == nil {
+		deployment = &portainer.StackDeploymentInfo{}
+	}
+
+	run.entry.Commit = cmp.Or(stack.GitCheckoutCommit, deployment.ConfigHash)
+	run.entry.RepositoryURL = RedactURL(deployment.RepositoryURL)
+	run.entry.ReferenceName = deployment.ReferenceName
+
+	_ = run.recorder.store.ViewTx(func(tx dataservices.DataStoreTx) error {
+		if stored, err := tx.Stack().Read(stack.ID); err == nil {
+			// The commit recorded with the checkout, which a fetch updates with the files
+			run.checkout = stored.GitCheckoutCommit
+			run.entry.Commit = cmp.Or(stored.GitCheckoutCommit, run.entry.Commit)
+		}
+
+		src, file, err := workflows.GitSourceAndArtifactForStack(tx, source.InsecureNewAdminContext(), stack.WorkflowID, stack.ID)
+		if err != nil || src == nil || src.Git == nil {
+			return err
+		}
+
+		run.entry.RepositoryURL = cmp.Or(run.entry.RepositoryURL, RedactURL(src.Git.URL))
+		if file != nil {
+			run.entry.ReferenceName = cmp.Or(run.entry.ReferenceName, file.Ref)
+			run.entry.Commit = cmp.Or(run.entry.Commit, file.Hash)
+		}
+
+		return nil
+	})
+}
+
 // declaresGeneratedFile tells a declared path that names the env file Vessel
 // writes into the project folder, whatever its case on case-insensitive disks.
 func declaresGeneratedFile(name string) bool {
 	return strings.EqualFold(strings.TrimPrefix(name, "./"), generatedEnvFile)
+}
+
+// dropFiles forgets the files read for the entry.
+func (run *Run) dropFiles(note string) {
+	run.files = nil
+	run.entry.Files = nil
+	run.entry.FilesHash = ""
+	run.entry.FilesNote = note
 }
 
 // saveFilesTx stores the run's file copy unless the stack already has one with that hash.
@@ -255,15 +315,15 @@ func (run *Run) saveFilesTx(tx dataservices.DataStoreTx) error {
 		return nil
 	}
 
-	existing, err := tx.StackDeployment().ReadFiles(run.files.StackID, run.files.FilesHash)
-	switch {
-	case err == nil && existing != nil:
-	case tx.IsErrObjectNotFound(err):
+	exists, err := tx.StackDeployment().HasFiles(run.files.StackID, run.files.FilesHash)
+	if err != nil {
+		return err
+	}
+
+	if !exists {
 		if err := tx.StackDeployment().SaveFiles(run.files); err != nil {
 			return err
 		}
-	default:
-		return err
 	}
 
 	run.entry.FilesStored = true
@@ -316,14 +376,14 @@ func (run *Run) Finish(deployErr error) {
 			return err
 		}
 
+		if merged, err := run.mergeRepeatTx(tx); err != nil || merged {
+			return err
+		}
+
 		if !run.written {
 			if err := run.saveFilesTx(tx); err != nil {
 				return err
 			}
-		}
-
-		if merged, err := run.mergeRepeatTx(tx); err != nil || merged {
-			return err
 		}
 
 		if run.written {
@@ -336,13 +396,13 @@ func (run *Run) Finish(deployErr error) {
 	}
 }
 
-// mergeRepeatTx folds an automated deployment that changed nothing into the newest
-// entry of the stack when that one deployed the same commit and files the same way
-// and succeeded too. Polling with forced redeploys would otherwise push every
-// real change out of the bounded history within hours.
+// mergeRepeatTx folds an automated deployment into the newest entry of the stack
+// when that one ran the same way on the same commit and files and ended the same,
+// success or failure. Polling with forced redeploys would otherwise push every
+// real change out of the bounded history within hours, also while it keeps failing.
 func (run *Run) mergeRepeatTx(tx dataservices.DataStoreTx) (bool, error) {
 	entry := &run.entry
-	if entry.Outcome != portainer.StackDeploymentOutcomeSuccess || entry.FilesHash == "" || !automated(entry.Trigger) {
+	if !automated(entry.Trigger) {
 		return false, nil
 	}
 
@@ -356,9 +416,7 @@ func (run *Run) mergeRepeatTx(tx dataservices.DataStoreTx) (bool, error) {
 			continue
 		}
 
-		if previous.Outcome != portainer.StackDeploymentOutcomeSuccess || previous.Action != entry.Action ||
-			previous.Trigger != entry.Trigger || previous.Commit != entry.Commit || previous.FilesHash != entry.FilesHash ||
-			previous.EnvironmentID != entry.EnvironmentID {
+		if !sameRun(previous, *entry) {
 			return false, nil
 		}
 
@@ -378,6 +436,13 @@ func (run *Run) mergeRepeatTx(tx dataservices.DataStoreTx) (bool, error) {
 	}
 
 	return false, nil
+}
+
+// sameRun tells two finished entries apart only by when they ran.
+func sameRun(a, b portainer.StackDeployment) bool {
+	return a.Outcome == b.Outcome && a.Message == b.Message && a.Action == b.Action && a.Trigger == b.Trigger &&
+		a.Commit == b.Commit && a.FilesHash == b.FilesHash && a.FilesNote == b.FilesNote &&
+		a.EnvironmentID == b.EnvironmentID && a.ReferenceName == b.ReferenceName
 }
 
 func automated(trigger portainer.StackDeploymentTrigger) bool {

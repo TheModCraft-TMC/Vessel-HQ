@@ -110,6 +110,8 @@ type (
 		SaveFiles(files *portainer.StackDeploymentFiles) error
 		// ReadFiles returns the stored copy of a stack's files with the given hash
 		ReadFiles(stackID portainer.StackID, filesHash string) (*portainer.StackDeploymentFiles, error)
+		// HasFiles tells whether a copy of a stack's files with the given hash is stored
+		HasFiles(stackID portainer.StackID, filesHash string) (bool, error)
 		// ReadAllFiles returns every stored file copy
 		ReadAllFiles() ([]portainer.StackDeploymentFiles, error)
 		// DeleteByStack removes the history of a deleted stack

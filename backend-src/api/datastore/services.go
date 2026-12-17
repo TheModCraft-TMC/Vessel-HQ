@@ -514,20 +514,24 @@ func (store *Store) Export(filename string) (err error) {
 		backup.ImageUpdateHistory = entries
 	}
 
-	if entries, err := store.StackDeployment().ReadAll(); err != nil {
-		if !store.IsErrObjectNotFound(err) {
-			log.Error().Err(err).Msg("exporting Stack Deployment History")
+	// Entries and file copies from one read, so a deployment ending meanwhile
+	// cannot leave an exported entry without its copy
+	if err := store.ViewTx(func(tx dataservices.DataStoreTx) error {
+		entries, err := tx.StackDeployment().ReadAll()
+		if err != nil {
+			return err
 		}
-	} else {
-		backup.StackDeployment = entries
-	}
 
-	if files, err := store.StackDeployment().ReadAllFiles(); err != nil {
-		if !store.IsErrObjectNotFound(err) {
-			log.Error().Err(err).Msg("exporting Stack Deployment Files")
+		files, err := tx.StackDeployment().ReadAllFiles()
+		if err != nil {
+			return err
 		}
-	} else {
-		backup.StackDeploymentFiles = files
+
+		backup.StackDeployment, backup.StackDeploymentFiles = entries, files
+
+		return nil
+	}); err != nil && !store.IsErrObjectNotFound(err) {
+		log.Error().Err(err).Msg("exporting Stack Deployment History")
 	}
 
 	if c, err := store.CustomTemplate().ReadAll(); err != nil {

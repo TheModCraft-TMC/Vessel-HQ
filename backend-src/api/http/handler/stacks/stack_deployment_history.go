@@ -1,7 +1,9 @@
 package stacks
 
 import (
+	"encoding/base64"
 	"net/http"
+	"unicode/utf8"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -50,14 +52,18 @@ func (handler *Handler) stackDeploymentHistory(w http.ResponseWriter, r *http.Re
 		entries = []portainer.StackDeployment{}
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
+
 	return response.JSON(w, entries)
 }
 
 type stackDeploymentFile struct {
 	// Path of the file relative to the stack project
 	Path string `json:"path" example:"docker-compose.yml"`
-	// Content of the file as deployed
+	// Content of the file as deployed, in the given encoding
 	Content string `json:"content" example:"services:\n  web:\n    image: nginx"`
+	// Encoding is "base64" for content that is not valid UTF-8, empty otherwise
+	Encoding string `json:"encoding,omitempty" example:"base64" enums:"base64"`
 }
 
 type stackDeploymentFilesResponse struct {
@@ -123,8 +129,16 @@ func (handler *Handler) stackDeploymentHistoryFiles(w http.ResponseWriter, r *ht
 
 	result := stackDeploymentFilesResponse{EntryID: entry.ID, FilesHash: files.FilesHash, Files: make([]stackDeploymentFile, 0, len(files.Files))}
 	for _, file := range files.Files {
-		result.Files = append(result.Files, stackDeploymentFile{Path: file.Path, Content: string(file.Content)})
+		item := stackDeploymentFile{Path: file.Path, Content: string(file.Content)}
+		if !utf8.Valid(file.Content) {
+			// JSON strings would replace the invalid bytes; keep them exact
+			item.Content, item.Encoding = base64.StdEncoding.EncodeToString(file.Content), "base64"
+		}
+		result.Files = append(result.Files, item)
 	}
+
+	// Stack files can hold literal credentials
+	w.Header().Set("Cache-Control", "no-store")
 
 	return response.JSON(w, result)
 }

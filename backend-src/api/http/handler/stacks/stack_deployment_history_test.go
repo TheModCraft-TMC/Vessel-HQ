@@ -84,6 +84,9 @@ func TestStackDeploymentHistoryIsScopedToReadableStacks(t *testing.T) {
 	stored := &portainer.StackDeployment{StackID: 1, EnvironmentID: 1, StartedAt: 10, Outcome: portainer.StackDeploymentOutcomeSuccess, FilesHash: "sha256:a", FilesStored: true}
 	// Recorded before the stack was migrated: the history follows the stack
 	migrated := &portainer.StackDeployment{StackID: 1, EnvironmentID: 2, StartedAt: 20, Outcome: portainer.StackDeploymentOutcomeFailed}
+	require.NoError(t, store.StackDeployment().SaveFiles(&portainer.StackDeploymentFiles{StackID: 1, FilesHash: "sha256:bin", Files: []portainer.StackDeploymentFile{{Path: "blob", Content: []byte{0xff, 0x00}}}}))
+	binary := &portainer.StackDeployment{StackID: 1, EnvironmentID: 1, StartedAt: 5, Outcome: portainer.StackDeploymentOutcomeSuccess, FilesHash: "sha256:bin", FilesStored: true}
+	require.NoError(t, store.StackDeployment().Create(binary))
 	other := &portainer.StackDeployment{StackID: 2, EnvironmentID: 1, StartedAt: 30, Outcome: portainer.StackDeploymentOutcomeSuccess, FilesHash: "sha256:a", FilesStored: true}
 	for _, entry := range []*portainer.StackDeployment{stored, migrated, other} {
 		require.NoError(t, store.StackDeployment().Create(entry))
@@ -102,15 +105,22 @@ func TestStackDeploymentHistoryIsScopedToReadableStacks(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var entries []portainer.StackDeployment
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &entries))
-	require.Len(t, entries, 2)
+	require.Len(t, entries, 3)
 	require.Equal(t, migrated.ID, entries[0].ID, "newest first")
+	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 
 	rec = serve(mockCreateStackRequestWithSecurityContext(http.MethodGet, fmt.Sprintf("/stacks/1/deployment_history/%d/files", stored.ID), nil))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var files stackDeploymentFilesResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &files))
 	require.Equal(t, "sha256:a", files.FilesHash)
+	require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	require.Equal(t, []stackDeploymentFile{{Path: "docker-compose.yml", Content: "services: {}\n"}}, files.Files)
+
+	rec = serve(mockCreateStackRequestWithSecurityContext(http.MethodGet, fmt.Sprintf("/stacks/1/deployment_history/%d/files", binary.ID), nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &files))
+	require.Equal(t, []stackDeploymentFile{{Path: "blob", Content: "/wA=", Encoding: "base64"}}, files.Files, "bytes that are not UTF-8 stay exact")
 
 	// Another stack's entry is not reachable through this stack, even with the same files
 	rec = serve(mockCreateStackRequestWithSecurityContext(http.MethodGet, fmt.Sprintf("/stacks/1/deployment_history/%d/files", other.ID), nil))

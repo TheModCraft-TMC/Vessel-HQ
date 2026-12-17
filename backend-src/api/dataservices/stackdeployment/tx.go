@@ -129,8 +129,19 @@ func (service ServiceTx) DeleteByStack(stackID portainer.StackID) error {
 		return err
 	}
 
+	hashes := map[string]bool{}
 	for _, entry := range entries {
-		if err := service.Delete(entry.ID); err != nil {
+		if err := service.BaseDataServiceTx.Delete(entry.ID); err != nil {
+			return err
+		}
+
+		if entry.FilesStored {
+			hashes[entry.FilesHash] = true
+		}
+	}
+
+	for hash := range hashes {
+		if err := service.deleteFiles(stackID, hash); err != nil {
 			return err
 		}
 	}

@@ -2612,6 +2612,7 @@ export const zStacksProjectArchiveResponse = z.object({
 
 export const zStacksStackDeploymentFile = z.object({
   content: z.string().optional(),
+  encoding: z.enum(['base64']).optional(),
   path: z.string().optional(),
 });
 
