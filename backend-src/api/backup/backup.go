@@ -63,7 +63,7 @@ func CreateBackupArchive(password string, gate *offlinegate.OfflineGate, datasto
 	return archivePath, nil
 }
 
-func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore dataservices.DataStore, filestorePath string) (string, error) {
+func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore dataservices.DataStore, filestorePath string) (_ string, err error) {
 	unlock := gate.Lock()
 	defer unlock()
 
@@ -71,6 +71,15 @@ func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore datase
 	if err := os.MkdirAll(backupDirPath, rwxr__r__); err != nil {
 		return "", errors.Wrap(err, "Failed to create backup dir")
 	}
+
+	// A failed backup leaves no copy of the database or the stack files behind
+	defer func() {
+		if err != nil {
+			if removeErr := os.RemoveAll(backupDirPath); removeErr != nil {
+				log.Warn().Err(removeErr).Msg("unable to remove the incomplete backup folder")
+			}
+		}
+	}()
 
 	// new export
 	exportFilename := filesystem.JoinPaths(backupDirPath, fmt.Sprintf("export-%d.json", time.Now().Unix()))

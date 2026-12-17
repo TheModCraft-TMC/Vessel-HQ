@@ -187,7 +187,7 @@ func RemoveGeneratedEnvFiles(stacks []portainer.Stack, dataPath, copyRoot string
 		}
 
 		rel, err := filepath.Rel(dataPath, stacks[i].ProjectPath)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
 
