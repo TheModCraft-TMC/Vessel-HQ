@@ -255,6 +255,12 @@ func TestRegistryUpdate_SlowClusterDoesNotHoldTheRequest(t *testing.T) {
 	require.Len(t, resp.PendingKubernetesSecretSync, 1)
 	assert.Equal(t, offlineEndpointID, resp.PendingKubernetesSecretSync[0].EndpointID)
 	assert.Contains(t, resp.PendingKubernetesSecretSync[0].Error, "did not answer in time")
+
+	// The sync goes on in the background and clears the queue when it is done
+	require.Eventually(t, func() bool {
+		return len(f.queuedSyncs(t)) == 0
+	}, 5*time.Second, 20*time.Millisecond)
+	assert.Equal(t, "new-token", f.offline.password(t, f.registry.ID, "jobs"))
 }
 
 func TestRegistryUpdate_AllReachableLeavesNothingQueued(t *testing.T) {

@@ -72,9 +72,16 @@ func (kcl *KubeClient) UpsertRegistrySecret(ctx context.Context, registry *porta
 		_, err = secrets.Create(ctx, secret, metav1.CreateOptions{})
 	}
 
-	if k8serrors.IsNotFound(err) && kcl.namespaceIsGone(ctx, namespace) {
-		// A namespace removed outside Vessel HQ has no secret left to update
-		return nil
+	if k8serrors.IsNotFound(err) {
+		gone, listErr := kcl.namespaceIsGone(ctx, namespace)
+		if listErr != nil {
+			return errors.Wrap(listErr, "failed checking namespace")
+		}
+
+		if gone {
+			// A namespace removed outside Vessel HQ has no secret left to update
+			return nil
+		}
 	}
 
 	if err != nil {
@@ -87,15 +94,15 @@ func (kcl *KubeClient) UpsertRegistrySecret(ctx context.Context, registry *porta
 // namespaceIsGone reports whether the cluster answered a namespace list
 // without the namespace. A 404 from something in front of the cluster, which
 // can answer every path that way, does not count.
-func (kcl *KubeClient) namespaceIsGone(ctx context.Context, namespace string) bool {
+func (kcl *KubeClient) namespaceIsGone(ctx context.Context, namespace string) (bool, error) {
 	list, err := kcl.cli.CoreV1().Namespaces().List(ctx, metav1.ListOptions{
 		FieldSelector: fields.OneTermEqualSelector("metadata.name", namespace).String(),
 	})
 	if err != nil {
-		return false
+		return false, err
 	}
 
-	return !slices.ContainsFunc(list.Items, func(ns v1.Namespace) bool { return ns.Name == namespace })
+	return !slices.ContainsFunc(list.Items, func(ns v1.Namespace) bool { return ns.Name == namespace }), nil
 }
 
 func buildRegistrySecret(registry *portainer.Registry) (*v1.Secret, error) {

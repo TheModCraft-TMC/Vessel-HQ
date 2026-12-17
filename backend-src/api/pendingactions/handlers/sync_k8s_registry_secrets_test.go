@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
@@ -102,6 +103,21 @@ func TestHandlerSyncK8sRegistrySecrets_Execute(t *testing.T) {
 		err := h.Execute(storedAction(t, NewSyncK8sRegistrySecrets(endpointID, registry.ID)), endpoint)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "namespace gone")
+	})
+
+	t.Run("a namespace check the cluster does not answer stops the sync", func(t *testing.T) {
+		store, clientset, registry, endpoint := setup(t)
+		clientset.PrependReactor("list", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("context deadline exceeded")
+		})
+
+		factory := kubecli.NewTestClientFactory(endpointID, kubecli.NewTestKubeClient(clientset))
+		h := NewHandlerSyncK8sRegistrySecrets(store, factory)
+
+		err := h.Execute(storedAction(t, NewSyncK8sRegistrySecrets(endpointID, registry.ID)), endpoint)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "namespace gone: failed checking namespace")
+		assert.Contains(t, err.Error(), "namespaces proxied: not tried")
 	})
 
 	t.Run("a deleted registry is done", func(t *testing.T) {
