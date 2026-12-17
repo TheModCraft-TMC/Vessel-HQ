@@ -292,11 +292,13 @@ func (run *Run) captureGit(stack *portainer.Stack) {
 			run.entry.Commit = cmp.Or(stored.GitCheckoutCommit, run.entry.Commit)
 		}
 
+		recorded := deployment.RepositoryURL != ""
 		if run.checkout != "" && deployment.ConfigHash != "" && !strings.EqualFold(deployment.ConfigHash, run.checkout) {
 			// A failed GitOps deployment keeps the previous deployment record but the
 			// new checkout, which the Git source fetched
 			run.entry.RepositoryURL = ""
 			run.entry.ReferenceName = ""
+			recorded = false
 		}
 
 		src, file, err := workflows.GitSourceAndArtifactForStack(tx, source.InsecureNewAdminContext(), stack.WorkflowID, stack.ID)
@@ -304,10 +306,18 @@ func (run *Run) captureGit(stack *portainer.Stack) {
 			return err
 		}
 
-		run.entry.RepositoryURL = cmp.Or(run.entry.RepositoryURL, RedactURL(src.Git.URL))
 		if file != nil {
-			run.entry.ReferenceName = cmp.Or(run.entry.ReferenceName, file.Ref)
 			run.entry.Commit = cmp.Or(run.entry.Commit, file.Hash)
+		}
+		if recorded {
+			// An empty reference there is the default branch; the source may name a
+			// branch that was saved but not fetched yet
+			return nil
+		}
+
+		run.entry.RepositoryURL = RedactURL(src.Git.URL)
+		if file != nil {
+			run.entry.ReferenceName = file.Ref
 		}
 
 		return nil

@@ -548,3 +548,16 @@ func TestRunsFromOtherRepositoriesOrEntryPointsDoNotFold(t *testing.T) {
 	}
 	require.Len(t, f.entries(t), 4)
 }
+
+func TestTheDefaultBranchOfTheDeploymentRecordIsKept(t *testing.T) {
+	t.Parallel()
+
+	// The source names a branch saved without a redeploy; the checkout is still
+	// the default branch the deployment record names
+	f := gitFixture(t, "")
+	f.stack.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{RepositoryURL: "https://git.example.com/org/stacks"}
+
+	f.deploy(t, Attempt{Action: portainer.StackDeploymentActionStart}, nil)
+
+	require.Empty(t, f.entries(t)[0].ReferenceName)
+}
