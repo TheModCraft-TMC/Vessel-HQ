@@ -578,3 +578,52 @@ func TestACorrectedTargetReceivesAbandonedNotifications(t *testing.T) {
 	require.Equal(t, "/ok", f.paths[len(f.paths)-1], "the corrected target gets the update")
 	require.Len(t, f.paths, domain.NotifyMaxAttempts+1)
 }
+
+// restoreFromBackup rewrites the stored registration as a backup does.
+func (f *notificationFixture) restoreFromBackup() {
+	record, err := f.store.NativeExtension().Read(f.record.ID)
+	require.NoError(f.t, err)
+	value, err := json.Marshal(record)
+	require.NoError(f.t, err)
+	value, changed, err := domain.StripNotificationTargets(value)
+	require.NoError(f.t, err)
+	require.True(f.t, changed)
+	var restored domain.Record
+	require.NoError(f.t, json.Unmarshal(value, &restored))
+	require.NoError(f.t, f.store.NativeExtension().Update(restored.ID, &restored))
+}
+
+func TestARestoredScheduleAsksForItsWebhookAgain(t *testing.T) {
+	f := newNotificationFixture(t)
+	target := publicTarget
+	f.configure(0, true, &target)
+	f.pointTargetAt(f.server.URL + "/notify/" + notifySecret)
+	f.restoreFromBackup()
+
+	f.run(time.Now())
+	require.Empty(t, f.received(), "nothing is sent without a target")
+	require.Empty(t, f.notification().Deliveries)
+
+	read := f.invoke(f.token, nil, "stacks.images.read")
+	require.Equal(t, http.StatusOK, read.Code)
+	require.Contains(t, read.Body.String(), `"notifyConfigured":false`)
+	require.Contains(t, read.Body.String(), `"notifyNeedsConfiguration":true`)
+	require.NotContains(t, read.Body.String(), notifySecret)
+
+	// Saving the schedule without a target keeps the flag.
+	f.configure(1, true, nil)
+	require.True(t, f.schedule().NotifyNeedsConfiguration)
+	require.False(t, f.schedule().NotifyConfigured)
+
+	// Entering a target clears it.
+	f.configure(2, true, &target)
+	require.True(t, f.schedule().NotifyConfigured)
+	require.False(t, f.schedule().NotifyNeedsConfiguration)
+
+	// So does removing the webhook.
+	f.restoreFromBackup()
+	empty := ""
+	f.configure(3, true, &empty)
+	require.False(t, f.schedule().NotifyConfigured)
+	require.False(t, f.schedule().NotifyNeedsConfiguration)
+}

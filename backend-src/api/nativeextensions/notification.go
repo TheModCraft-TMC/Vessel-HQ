@@ -244,8 +244,9 @@ func (r *Record) RemoveStackNotifications(environmentID, stackID int) bool {
 		return remove
 	})
 	for _, policy := range r.ImageSchedules() {
-		if policy.EnvironmentID == environmentID && policy.StackID == stackID && policy.NotifyConfigured {
+		if policy.EnvironmentID == environmentID && policy.StackID == stackID && (policy.NotifyConfigured || policy.NotifyNeedsConfiguration) {
 			policy.NotifyConfigured = false
+			policy.NotifyNeedsConfiguration = false
 			r.SetImageSchedule(policy)
 			changed = true
 		}

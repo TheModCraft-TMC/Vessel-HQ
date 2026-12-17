@@ -25,6 +25,14 @@ type Transaction interface {
 	GetNextIdentifier(bucketName string) int
 }
 
+// BackupRewrite returns the changed plaintext value of one record and whether
+// it changed anything.
+type BackupRewrite func(value []byte) ([]byte, bool, error)
+
+// BackupRewrites maps a bucket name to the rewrite applied to each of its
+// records before a copy of the database leaves this host.
+type BackupRewrites map[string]BackupRewrite
+
 type Connection interface {
 	Transaction
 
@@ -39,8 +47,13 @@ type Connection interface {
 	// write the db contents to filename as json (the schema needs defining)
 	ExportRaw(filename string) error
 
+	// BackupTo writes a compacted copy of the database to w with rewrites
+	// applied. Pages the live file no longer uses are not copied.
 	// TODO: this one is very database specific atm
-	BackupTo(w io.Writer) error
+	BackupTo(w io.Writer, rewrites BackupRewrites) error
+	// RewriteDatabaseFile applies rewrites to the database file at path, a
+	// copy that is not open, and replaces it with a compacted copy.
+	RewriteDatabaseFile(path string, rewrites BackupRewrites) error
 	GetDatabaseFileName() string
 	GetDatabaseFilePath() string
 	GetStorePath() string

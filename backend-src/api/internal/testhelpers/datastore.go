@@ -50,6 +50,7 @@ type testDatastore struct {
 
 func (d *testDatastore) Backup(path string) (string, error)                  { return "", nil }
 func (d *testDatastore) BackupTo(w io.Writer) error                          { return nil }
+func (d *testDatastore) StripBackupSecrets(path string) error                { return nil }
 func (d *testDatastore) Open() (bool, error)                                 { return false, nil }
 func (d *testDatastore) Init() error                                         { return nil }
 func (d *testDatastore) Close() error                                        { return nil }
