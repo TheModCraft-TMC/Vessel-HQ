@@ -97,9 +97,10 @@ func (h *Handler) ResolveExtensionComposeTarget(ctx context.Context, environment
 	return target, nil
 }
 
-// CheckExtensionVolumes refuses a volume that exists but belongs to another
-// Compose project, so a stack cannot mount another application's data.
-func (h *Handler) CheckExtensionVolumes(ctx context.Context, environmentID int, projectName string, names []string) *httperror.HandlerError {
+// CheckExtensionVolumes refuses any existing volume for a new stack, and a
+// volume of another Compose project for an update, so a stack cannot mount
+// another application's data.
+func (h *Handler) CheckExtensionVolumes(ctx context.Context, environmentID int, projectName string, names []string, create bool) *httperror.HandlerError {
 	if len(names) == 0 || h.DockerClientFactory == nil {
 		return nil
 	}
@@ -119,6 +120,11 @@ func (h *Handler) CheckExtensionVolumes(ctx context.Context, environmentID int, 
 		}
 		if err != nil {
 			return httperror.InternalServerError("Unable to inspect volumes", nil)
+		}
+		// A new stack starts with new volumes: a volume left by a deleted stack
+		// of the same name may hold someone else's data.
+		if create {
+			return httperror.Conflict("Volume "+name+" already exists; remove it or use another stack name", nil)
 		}
 		if volume.Volume.Labels["com.docker.compose.project"] != projectName {
 			return httperror.Conflict("Volume "+name+" already exists and belongs to another project", nil)

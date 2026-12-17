@@ -28,6 +28,7 @@ type fakeComposeStacks struct {
 	deployed  []stacks.ExtensionComposeRequest
 	conflict  bool
 	volumeErr bool
+	creates   []bool
 }
 
 func (f *fakeComposeStacks) ResolveExtensionComposeTarget(_ context.Context, env, stack int, name string, owner portainer.StackExtensionOwner) (stacks.ExtensionComposeTarget, *httperror.HandlerError) {
@@ -40,7 +41,8 @@ func (f *fakeComposeStacks) ResolveExtensionComposeTarget(_ context.Context, env
 	return stacks.ExtensionComposeTarget{EnvironmentID: env, StackID: stack, ProjectName: "shop", Version: f.version, StoredEnv: f.stored}, nil
 }
 
-func (f *fakeComposeStacks) CheckExtensionVolumes(context.Context, int, string, []string) *httperror.HandlerError {
+func (f *fakeComposeStacks) CheckExtensionVolumes(_ context.Context, _ int, _ string, _ []string, create bool) *httperror.HandlerError {
+	f.creates = append(f.creates, create)
 	if f.volumeErr {
 		return httperror.Conflict("Volume belongs to another project", nil)
 	}
@@ -149,6 +151,13 @@ func TestComposeDeployCreatesAndUpdatesOwnedStacks(t *testing.T) {
 	updated := call(token, update)
 	require.Equal(t, 200, updated.Code, updated.Body.String())
 	require.Equal(t, []portainer.Pair{{Name: "SESSION_SECRET", Value: "kept"}}, fake.deployed[1].Env)
+	require.True(t, fake.creates[0], "a new stack refuses every existing volume")
+	require.False(t, fake.creates[len(fake.creates)-1], "an update may reuse its own volumes")
+
+	// A stored value that does not fit stack.env is never written back.
+	fake.stored = []portainer.Pair{{Name: "SESSION_SECRET", Value: "a\nCOMPOSE_FILE=/etc/x"}}
+	require.Equal(t, 400, call(token, update).Code)
+	require.Len(t, fake.deployed, 2)
 
 	logs, err := h.DataStore.ActivityLog().ReadAll()
 	require.NoError(t, err)
@@ -187,6 +196,19 @@ func TestComposeDeployRefusals(t *testing.T) {
 	fake.conflict = false
 	fake.volumeErr = true
 	require.Equal(t, 409, call(token, payload(composeFile, secret)).Code, "foreign volumes are refused")
+	require.Empty(t, fake.deployed)
+}
+
+func TestComposeDeployUsesTheCurrentGrant(t *testing.T) {
+	permissions := []domain.Permission{{Capability: "ui.native"}, {Capability: domain.ComposeDeployCapability, EnvironmentIDs: []int{1}, LabelPrefixes: []string{"example."}}}
+	h, fake, call, token, _, record := composeHarness(t, permissions)
+	// Approval narrowed without a new revision: label prefixes removed.
+	stored, err := h.DataStore.NativeExtension().Read(record.ID)
+	require.NoError(t, err)
+	stored.Grants = []domain.Permission{{Capability: "ui.native"}, {Capability: domain.ComposeDeployCapability, EnvironmentIDs: []int{1}}}
+	require.NoError(t, h.DataStore.NativeExtension().Update(stored.ID, stored))
+	p := invokePayload{Revision: 1, PackageDigest: record.Manifest.PackageDigest, EnvironmentID: 1, Operation: domain.ComposeDeployCapability, Compose: &composeInput{Name: "shop", StackFileContent: composeFile, Env: []composeEnv{{Name: "SESSION_SECRET", Value: strptr("Zq9secret")}}}}
+	require.Equal(t, 400, call(token, p).Code, "labels outside the current grant are refused")
 	require.Empty(t, fake.deployed)
 }
 

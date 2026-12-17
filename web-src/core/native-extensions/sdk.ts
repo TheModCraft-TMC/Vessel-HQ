@@ -95,6 +95,8 @@ export interface StackLabels {
     name: string;
     service: string;
     kind: string;
+    /** Container state such as `running` or `exited`; `service` for Swarm services. */
+    state: string;
     /** Only labels inside the approved prefixes. */
     labels: Record<string, string>;
   }[];

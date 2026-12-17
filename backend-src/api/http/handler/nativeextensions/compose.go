@@ -27,7 +27,7 @@ import (
 // ComposeStacks is the stack handler surface extension Compose writes use.
 type ComposeStacks interface {
 	ResolveExtensionComposeTarget(ctx context.Context, environmentID, stackID int, name string, owner portainer.StackExtensionOwner) (stacks.ExtensionComposeTarget, *httperror.HandlerError)
-	CheckExtensionVolumes(ctx context.Context, environmentID int, projectName string, names []string) *httperror.HandlerError
+	CheckExtensionVolumes(ctx context.Context, environmentID int, projectName string, names []string, create bool) *httperror.HandlerError
 	DeployComposeFromExtension(r *http.Request, req stacks.ExtensionComposeRequest) (int, *httperror.HandlerError)
 }
 
@@ -159,6 +159,20 @@ func (h *Handler) invokeCompose(w http.ResponseWriter, r *http.Request, p invoke
 	if p.EnvironmentID <= 0 || p.StackID < 0 || p.Compose == nil {
 		return httperror.BadRequest("Environment and Compose input required", nil)
 	}
+	dryRun := p.Operation == "stacks.compose.validate"
+	if !dryRun {
+		// Writes are planned under the lock from the approval as it is now, so
+		// name, version and grant checks cannot go stale before the deployment.
+		if !h.deploymentMutex.TryLock() {
+			return httperror.Conflict("Another extension deployment is in progress", nil)
+		}
+		defer h.deploymentMutex.Unlock()
+		current, err := h.DataStore.NativeExtension().Read(id)
+		if err != nil || current.Revision != record.Revision || current.Manifest.PackageDigest != record.Manifest.PackageDigest || domain.Authorize(*current, "ui.native", 0) != nil {
+			return httperror.Forbidden("Extension approval changed", nil)
+		}
+		record = current
+	}
 	grant := domain.Grant(*record, domain.ComposeDeployCapability, p.EnvironmentID)
 	if grant == nil || domain.Authorize(*record, domain.ComposeDeployCapability, p.EnvironmentID) != nil || h.AuthorizeEnvironment == nil || h.AuthorizeEnvironment(r.Context(), int(user.UserID), p.EnvironmentID) != nil {
 		return httperror.Forbidden("Extension or environment access denied", nil)
@@ -169,7 +183,6 @@ func (h *Handler) invokeCompose(w http.ResponseWriter, r *http.Request, p invoke
 	if h.ComposeStacks == nil {
 		return httperror.NewError(503, "Stack adapter unavailable", nil)
 	}
-	dryRun := p.Operation == "stacks.compose.validate"
 	plan, env, content, httpErr := h.planCompose(r.Context(), *record, *grant, p, dryRun)
 	if httpErr != nil {
 		if !dryRun {
@@ -189,14 +202,6 @@ func (h *Handler) invokeCompose(w http.ResponseWriter, r *http.Request, p invoke
 	if !h.composeWrites.allow(record.ID, time.Now()) {
 		w.Header().Set("Retry-After", "60")
 		return httperror.NewError(http.StatusTooManyRequests, "Too many Compose deployments; wait a minute", nil)
-	}
-	if !h.deploymentMutex.TryLock() {
-		return httperror.Conflict("Another extension deployment is in progress", nil)
-	}
-	defer h.deploymentMutex.Unlock()
-	current, err := h.DataStore.NativeExtension().Read(id)
-	if err != nil || current.Revision != record.Revision || current.Manifest.PackageDigest != record.Manifest.PackageDigest || domain.Authorize(*current, "ui.native", 0) != nil || domain.Authorize(*current, domain.ComposeDeployCapability, p.EnvironmentID) != nil {
-		return httperror.Forbidden("Extension approval changed", nil)
 	}
 	if err := h.auditCompose(r, *record, user.User.Username, p, plan, "requested"); err != nil {
 		return httperror.InternalServerError("Cannot audit deployment request", nil)
@@ -263,6 +268,11 @@ func (h *Handler) planCompose(ctx context.Context, record domain.Record, grant d
 			variable.Provided = true
 			values[entry.Name] = *entry.Value
 		case variable.Stored:
+			// A value saved through the ordinary stack editor may not fit the
+			// unquoted stack.env this profile relies on.
+			if err := composepolicy.ValidateEnvValue(stored[entry.Name]); err != nil {
+				return plan, nil, nil, httperror.BadRequest("The stored value of "+entry.Name+" is not allowed here; send a new value", nil)
+			}
 			values[entry.Name] = stored[entry.Name]
 		default:
 			plan.Missing = append(plan.Missing, entry.Name)
@@ -284,7 +294,7 @@ func (h *Handler) planCompose(ctx context.Context, record domain.Record, grant d
 	for i := range plan.Variables {
 		plan.Variables[i].Referenced = slices.Contains(summary.Variables, plan.Variables[i].Name)
 	}
-	if httpErr := h.ComposeStacks.CheckExtensionVolumes(ctx, p.EnvironmentID, target.ProjectName, summary.Volumes); httpErr != nil {
+	if httpErr := h.ComposeStacks.CheckExtensionVolumes(ctx, p.EnvironmentID, target.ProjectName, summary.Volumes, p.StackID == 0); httpErr != nil {
 		return plan, nil, nil, httpErr
 	}
 	env := make([]portainer.Pair, 0, len(values))

@@ -21,10 +21,12 @@ const (
 
 // WorkloadLabels is one stack workload with only its approved labels.
 type WorkloadLabels struct {
-	Name    string            `json:"name"`
-	Service string            `json:"service"`
-	Kind    string            `json:"kind"`
-	Labels  map[string]string `json:"labels"`
+	Name    string `json:"name"`
+	Service string `json:"service"`
+	Kind    string `json:"kind"`
+	// State is the container state (running, exited, ...) or "service" for Swarm.
+	State  string            `json:"state"`
+	Labels map[string]string `json:"labels"`
 }
 
 // LabelSnapshot is the projection of stacks.labels.read.
@@ -96,7 +98,7 @@ func ReadLabels(ctx context.Context, store dataservices.DataStore, factory *dock
 			if len(item.Names) > 0 {
 				name = strings.TrimPrefix(item.Names[0], "/")
 			}
-			result.Workloads = append(result.Workloads, WorkloadLabels{Name: name, Service: item.Labels["com.docker.compose.service"], Kind: "container", Labels: FilterLabels(item.Labels, prefixes)})
+			result.Workloads = append(result.Workloads, WorkloadLabels{Name: name, Service: item.Labels["com.docker.compose.service"], Kind: "container", State: string(item.State), Labels: FilterLabels(item.Labels, prefixes)})
 		}
 	} else {
 		list, err := client.ServiceList(ctx, moby.ServiceListOptions{Filters: moby.Filters{}.Add("label", "com.docker.stack.namespace="+stack.Name)})
@@ -107,7 +109,7 @@ func ReadLabels(ctx context.Context, store dataservices.DataStore, factory *dock
 			if item.Spec.Labels["com.docker.stack.namespace"] != stack.Name {
 				continue
 			}
-			result.Workloads = append(result.Workloads, WorkloadLabels{Name: item.Spec.Name, Service: strings.TrimPrefix(item.Spec.Name, stack.Name+"_"), Kind: "service", Labels: FilterLabels(item.Spec.Labels, prefixes)})
+			result.Workloads = append(result.Workloads, WorkloadLabels{Name: item.Spec.Name, Service: strings.TrimPrefix(item.Spec.Name, stack.Name+"_"), Kind: "service", State: "service", Labels: FilterLabels(item.Spec.Labels, prefixes)})
 		}
 	}
 	if len(result.Workloads) > maxLabelWorkloads {
