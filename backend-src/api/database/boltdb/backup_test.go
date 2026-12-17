@@ -137,7 +137,7 @@ func TestBackupToRewritesAndLeavesNoStalePages(t *testing.T) {
 	entries, err := os.ReadDir(connection.Path)
 	require.NoError(t, err)
 	for _, entry := range entries {
-		require.False(t, strings.HasPrefix(entry.Name(), ".backup-"), entry.Name())
+		require.False(t, strings.HasPrefix(entry.Name(), backupDirPrefix), entry.Name())
 	}
 	require.NoError(t, connection.Close())
 }
@@ -248,7 +248,7 @@ func TestOpenRemovesUnfinishedBackups(t *testing.T) {
 	leftover := filesystem.JoinPaths(dir, backupDirPrefix+"123")
 	require.NoError(t, os.MkdirAll(leftover, 0o700))
 	require.NoError(t, os.WriteFile(filesystem.JoinPaths(leftover, "snapshot.db"), []byte(secretPrefix), 0o600))
-	other := filesystem.JoinPaths(dir, "backup")
+	other := filesystem.JoinPaths(dir, ".backup-made-by-hand")
 	require.NoError(t, os.MkdirAll(other, 0o700))
 
 	connection := openTestConnection(t, dir, nil)

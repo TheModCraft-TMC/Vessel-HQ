@@ -20,7 +20,7 @@ import (
 )
 
 // backupDirPrefix names the working folders of BackupTo in the data folder.
-const backupDirPrefix = ".backup-"
+const backupDirPrefix = ".vessel-db-backup-"
 
 // ErrNoEncryptionKey is returned when an encrypted database copy must be
 // rewritten but this server has no encryption key.
@@ -197,7 +197,11 @@ func checkKey(tx *bolt.Tx, gcm cipher.AEAD) error {
 				return nil
 			}
 			if _, err := decrypt(v, gcm); err != nil {
-				return err
+				if errors.Is(err, ErrDecryptionFailed) {
+					return err
+				}
+
+				return fmt.Errorf("%w: %w", ErrDecryptionFailed, err)
 			}
 
 			return errFound
