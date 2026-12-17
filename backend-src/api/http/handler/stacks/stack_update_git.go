@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -209,6 +210,12 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 
 	stack.EntryPoint = cmp.Or(payload.ConfigFilePath, stack.EntryPoint)
 
+	// The stored mappings too: this request may change the repository, and a stale copy of the
+	// stack written by a concurrent operation could bring dropped mappings back
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, append(slices.Clone(stack.SecretMappings), payload.SecretMappings...)); httpErr != nil {
+		return httpErr
+	}
+
 	stack.AutoUpdate = payload.AutoUpdate
 	stack.Env = payload.Env
 	stack.SecretMappings = payload.SecretMappings
@@ -270,6 +277,11 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 
 	var resp *stackResponse
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		// Access to a mapped source may have been removed while the repository was checked
+		if httpErr := checkSecretMappingsAccess(tx, r, stack.SecretMappings); httpErr != nil {
+			return httpErr
+		}
+
 		// Pins set or cleared while the repository was checked stay as they are
 		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
 			return err
