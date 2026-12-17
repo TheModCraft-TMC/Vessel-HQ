@@ -19,6 +19,8 @@ type StackPayload struct {
 	Env []portainer.Pair
 	// A list of deploy-time secret mappings injected into the stack environment
 	SecretMappings []portainer.StackSecretMapping
+	// ExtensionOwner records the native extension that creates the stack.
+	ExtensionOwner *portainer.StackExtensionOwner `json:"-"`
 	// Optional GitOps update configuration
 	AutoUpdate *portainer.AutoUpdateSettings
 	// Whether the stack is from a app template

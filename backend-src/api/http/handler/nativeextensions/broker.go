@@ -36,6 +36,7 @@ type invokePayload struct {
 	EnvironmentID int              `json:"environmentId"`
 	StackID       int              `json:"stackId"`
 	Version       string           `json:"version,omitempty"`
+	Compose       *composeInput    `json:"compose,omitempty"`
 }
 type slotManifest struct {
 	ID            string `json:"id"`
@@ -73,7 +74,7 @@ func (h *Handler) slots(w http.ResponseWriter, r *http.Request) *httperror.Handl
 	}
 	result := []slotRecord{}
 	for _, record := range records {
-		if domain.Authorize(record, "ui.native", 0) != nil || domain.AuthorizeStackNetwork(record, env, stack) != nil || record.Manifest.UI == nil {
+		if domain.Authorize(record, "ui.native", 0) != nil || h.authorizeStack(record, "stacks.network.read", env, stack) != nil || record.Manifest.UI == nil {
 			continue
 		}
 		slots := []domain.UISlot{}
@@ -98,8 +99,12 @@ func (h *Handler) invoke(w http.ResponseWriter, r *http.Request) *httperror.Hand
 		return err
 	}
 	switch payload.Operation {
-	case "stacks.network.read", "stacks.traffic.read", "stacks.delivery.read", "stacks.images.read":
+	case "stacks.network.read", "stacks.traffic.read", "stacks.delivery.read", "stacks.images.read", "stacks.compose.owned", "stacks.compose.validate", domain.LabelsReadCapability:
 		security.MarkReadOnlyOperation(r)
+	}
+	switch payload.Operation {
+	case "stacks.compose.owned", "stacks.compose.validate", domain.ComposeDeployCapability, domain.LabelsReadCapability:
+		return h.invokeCompose(w, r, payload)
 	}
 	if payload.Operation == "stacks.delivery.read" || payload.Operation == "stacks.images.read" || payload.Operation == "stacks.gitops.sync" || payload.Operation == "stacks.images.update" || payload.Operation == "stacks.images.configure" {
 		return h.invokeDelivery(w, r, payload)
@@ -127,7 +132,7 @@ func (h *Handler) invokeGraph(r *http.Request, payload invokePayload) (topology.
 	if e != nil {
 		return topology.Graph{}, httperror.Forbidden("Current user required", e)
 	}
-	if domain.Authorize(*record, "ui.native", 0) != nil || domain.AuthorizeStackCapability(*record, payload.Operation, payload.EnvironmentID, payload.StackID) != nil || h.AuthorizeUser == nil || h.AuthorizeUser(r.Context(), int(user.UserID), payload.EnvironmentID, payload.StackID) != nil {
+	if domain.Authorize(*record, "ui.native", 0) != nil || h.authorizeStack(*record, payload.Operation, payload.EnvironmentID, payload.StackID) != nil || h.AuthorizeUser == nil || h.AuthorizeUser(r.Context(), int(user.UserID), payload.EnvironmentID, payload.StackID) != nil {
 		event := extensionrpc.AccessEvent{ExtensionID: record.Manifest.ID, PackageDigest: record.Manifest.PackageDigest, Capability: payload.Operation, EnvironmentID: payload.EnvironmentID, StackID: payload.StackID, UserID: int(user.UserID), Outcome: "denied"}
 		encoded, err := json.Marshal(event)
 		if err != nil {

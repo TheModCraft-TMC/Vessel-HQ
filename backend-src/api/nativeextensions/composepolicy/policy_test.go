@@ -1,0 +1,180 @@
+package composepolicy
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+// A rendered release with a database preset, digest-pinned web image, managed
+// volume and namespaced labels.
+const release = `services:
+  db:
+    image: postgres:18-alpine
+    expose:
+      - '5432'
+    environment:
+      POSTGRES_DB: '${POSTGRES_DB:-app}'
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?required}'
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "sh -c 'PGPASSWORD=\"$$POSTGRES_PASSWORD\" psql -qtAc \"select 1\"'"
+      interval: '5s'
+      retries: 24
+  web:
+    image: ghcr.io/example/shop-web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    expose:
+      - '3000'
+    environment:
+      DATABASE_URL: 'postgres://app:${POSTGRES_PASSWORD:?required}@db:5432/${POSTGRES_DB:-app}'
+      PORT: '3000'
+    depends_on:
+      db:
+        condition: service_healthy
+    labels:
+      example.proxy.routes: "[\"/\"]"
+      example.release.version: '1.2.0'
+volumes:
+  db-data:
+    name: example-shop--db-data
+    labels:
+      example.project: shop
+`
+
+var env = map[string]string{"POSTGRES_DB": "app", "POSTGRES_PASSWORD": "secret"}
+
+func opts() Options {
+	return Options{ProjectName: "shop", LabelPrefixes: []string{"example."}}
+}
+
+func TestReleaseIsAccepted(t *testing.T) {
+	summary, err := Check(context.Background(), []byte(release), env, opts())
+	if err != nil {
+		t.Fatalf("expected release to pass: %v", err)
+	}
+	if len(summary.Services) != 2 || summary.Services[1].Image == "" {
+		t.Fatalf("unexpected summary: %+v", summary)
+	}
+	if strings.Join(summary.Volumes, ",") != "example-shop--db-data" {
+		t.Fatalf("unexpected volumes: %v", summary.Volumes)
+	}
+	if strings.Join(summary.Variables, ",") != "POSTGRES_DB,POSTGRES_PASSWORD" {
+		t.Fatalf("unexpected variables: %v", summary.Variables)
+	}
+}
+
+func TestMissingVariableIsRefused(t *testing.T) {
+	_, err := Check(context.Background(), []byte(release), map[string]string{"POSTGRES_DB": "app"}, opts())
+	if !errors.Is(err, ErrPolicy) {
+		t.Fatalf("expected a policy refusal, got %v", err)
+	}
+}
+
+func TestEscapes(t *testing.T) {
+	base := "services:\n  app:\n    image: alpine:3\n"
+	cases := map[string]string{
+		"bind mount short":       base + "    volumes:\n      - /:/host\n",
+		"bind mount long":        base + "    volumes:\n      - type: bind\n        source: /\n        target: /host\n",
+		"undeclared volume":      base + "    volumes:\n      - other:/data\n",
+		"external volume":        base + "    volumes:\n      - data:/data\nvolumes:\n  data:\n    external: true\n",
+		"volume driver opts":     base + "    volumes:\n      - data:/data\nvolumes:\n  data:\n    driver_opts:\n      type: none\n      o: bind\n      device: /\n",
+		"privileged":             base + "    privileged: true\n",
+		"host network":           base + "    network_mode: host\n",
+		"join container":         base + "    network_mode: container:vessel\n",
+		"pid container":          base + "    pid: container:vessel\n",
+		"ipc host":               base + "    ipc: host\n",
+		"userns":                 base + "    userns_mode: host\n",
+		"cgroup rules":           base + "    device_cgroup_rules:\n      - 'b *:* rwm'\n",
+		"devices":                base + "    devices:\n      - /dev/sda:/dev/sda\n",
+		"cap add":                base + "    cap_add:\n      - SYS_ADMIN\n",
+		"security opt":           base + "    security_opt:\n      - apparmor:unconfined\n",
+		"runtime":                base + "    runtime: runc\n",
+		"build":                  "services:\n  app:\n    image: x\n    build: .\n",
+		"hook":                   base + "    post_start:\n      - command: id\n        privileged: true\n",
+		"env file":               base + "    env_file: /etc/passwd\n",
+		"include":                "include:\n  - other.yaml\n" + base,
+		"configs":                base + "configs:\n  c:\n    file: /etc/shadow\n",
+		"project name":           "name: other\n" + base,
+		"ports not approved":     base + "    ports:\n      - '80:80'\n",
+		"reserved label":         base + "    labels:\n      traefik.http.routers.x.rule: Host(`console`)\n",
+		"access control label":   base + "    labels:\n      io.portainer.accesscontrol.public: 'true'\n",
+		"unapproved label":       base + "    labels:\n      other.key: x\n",
+		"variable in label":      base + "    labels:\n      example.leak: ${POSTGRES_PASSWORD}\n",
+		"variable in image":      "services:\n  app:\n    image: evil.example/${POSTGRES_PASSWORD}\n",
+		"variable in command":    base + "    command: echo ${POSTGRES_PASSWORD}\n",
+		"variable in volume":     base + "    volumes:\n      - ${SRC}:/data\n",
+		"host variable":          base + "    environment:\n      X: ${PORTAINER_SECRET}\n",
+		"anchor":                 "x: &a\n  image: alpine\nservices:\n  app: *a\n",
+		"merge key":              base + "    <<: {}\n",
+		"unknown future key":     base + "    models:\n      - m\n",
+		"logging driver":         base + "    logging:\n      driver: syslog\n",
+		"external network":       base + "    networks:\n      - edge\nnetworks:\n  edge:\n    external: true\n",
+		"network name":           base + "networks:\n  edge:\n    name: bridge\n",
+		"two documents":          base + "---\n" + base,
+		"deploy replicas":        base + "    deploy:\n      replicas: 1000\n",
+		"provider":               "services:\n  app:\n    provider:\n      type: model\n",
+		"swarm extends":          base + "    extends:\n      file: /etc/x.yaml\n      service: y\n",
+		"no image":               "services:\n  app:\n    command: id\n",
+		"escaped container name": base + "    container_name: vessel\n",
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Check(context.Background(), []byte(content), env, opts())
+			if !errors.Is(err, ErrPolicy) {
+				t.Fatalf("expected a policy refusal, got %v", err)
+			}
+			if err != nil && strings.Contains(err.Error(), "secret") {
+				t.Fatalf("refusal leaks a value: %v", err)
+			}
+		})
+	}
+}
+
+func TestPortsWhenApproved(t *testing.T) {
+	content := "services:\n  app:\n    image: alpine:3\n    ports:\n      - '127.0.0.1:8080:80'\n"
+	o := opts()
+	o.PublishPorts = true
+	summary, err := Check(context.Background(), []byte(content), env, o)
+	if err != nil || len(summary.Services[0].Ports) != 1 {
+		t.Fatalf("expected ports to pass when approved: %v %+v", err, summary)
+	}
+}
+
+func TestEnvNamesAndValues(t *testing.T) {
+	for _, name := range []string{"COMPOSE_PROFILES", "compose_file", "DOCKER_HOST", "PORTAINER_X", "1BAD", "A-B", "PATH"} {
+		if ValidateEnvName(name) == nil {
+			t.Errorf("expected %s to be refused", name)
+		}
+	}
+	if err := ValidateEnvName("SESSION_SECRET"); err != nil {
+		t.Errorf("expected SESSION_SECRET to pass: %v", err)
+	}
+	for _, value := range []string{"a\nB=1", "a\r", "${HOME}", "a'b", "a\"b", "a\\b", "a #c", " lead", "x\x00"} {
+		if ValidateEnvValue(value) == nil {
+			t.Errorf("expected %q to be refused", value)
+		}
+	}
+	if err := ValidateEnvValue("Zq9-long_secret.value+/="); err != nil {
+		t.Errorf("expected plain secret to pass: %v", err)
+	}
+}
+
+func TestLabelPrefixes(t *testing.T) {
+	for _, prefix := range []string{"com.", "io.", "traefik.", "com.docker.", "io.portainer.", "a.", "Example.", "example", ".", "com.docker.compose."} {
+		if ValidateLabelPrefix(prefix) == nil {
+			t.Errorf("expected %q to be refused", prefix)
+		}
+	}
+	for _, prefix := range []string{"example.", "dev.example.release."} {
+		if err := ValidateLabelPrefix(prefix); err != nil {
+			t.Errorf("expected %q to pass: %v", prefix, err)
+		}
+	}
+	if LabelAllowed("example.", []string{"example."}) {
+		t.Error("the bare prefix itself is not a label key")
+	}
+}

@@ -1,0 +1,193 @@
+package stacks
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/gorilla/mux"
+	"github.com/moby/moby/client"
+	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/nativeextensions/delivery"
+	"github.com/portainer/portainer/api/stacks/stackbuilders"
+	httperror "github.com/portainer/portainer/pkg/libhttp/error"
+)
+
+// ExtensionComposeTarget describes where an extension Compose write would land.
+// StoredEnv never leaves the host.
+type ExtensionComposeTarget struct {
+	EnvironmentID int
+	StackID       int
+	// ProjectName is the normalized stack name, which is also the Compose project.
+	ProjectName string
+	Version     string
+	StoredEnv   []portainer.Pair
+}
+
+// ExtensionComposeRequest is a validated extension Compose write.
+type ExtensionComposeRequest struct {
+	Target  ExtensionComposeTarget
+	Content []byte
+	Env     []portainer.Pair
+	Owner   portainer.StackExtensionOwner
+}
+
+// ResolveExtensionComposeTarget checks that a create would not collide with any
+// stack or Docker project, or that an update targets a file-based Compose stack
+// the extension owns. It never cleans up or replaces another stack.
+func (h *Handler) ResolveExtensionComposeTarget(ctx context.Context, environmentID, stackID int, name string, owner portainer.StackExtensionOwner) (ExtensionComposeTarget, *httperror.HandlerError) {
+	target := ExtensionComposeTarget{EnvironmentID: environmentID, StackID: stackID}
+	endpoint, err := h.DataStore.Endpoint().Endpoint(portainer.EndpointID(environmentID))
+	if err != nil {
+		return target, httperror.NotFound("Environment unavailable", nil)
+	}
+	if stackID == 0 {
+		target.ProjectName = h.ComposeStackManager.NormalizeStackName(name)
+		if target.ProjectName == "" {
+			return target, httperror.BadRequest("A stack name is required", nil)
+		}
+		stacks, err := h.DataStore.Stack().StacksByName(target.ProjectName)
+		if err != nil {
+			return target, httperror.InternalServerError("Unable to check stack names", nil)
+		}
+		for _, stack := range stacks {
+			if stack.EndpointID == endpoint.ID {
+				return target, httperror.Conflict("A stack with this name already exists in the environment", nil)
+			}
+		}
+		unique, err := h.checkUniqueStackNameInDocker(endpoint, target.ProjectName, 0, false)
+		if err != nil {
+			return target, httperror.InternalServerError("Unable to check Docker projects", nil)
+		}
+		if !unique {
+			return target, httperror.Conflict("A Docker project with this name already exists in the environment", nil)
+		}
+		return target, nil
+	}
+
+	stack, err := h.DataStore.Stack().Read(portainer.StackID(stackID))
+	if err != nil {
+		return target, httperror.NotFound("Stack unavailable", nil)
+	}
+	if int(stack.EndpointID) != environmentID || stack.Type != portainer.DockerComposeStack {
+		return target, httperror.Forbidden("Stack scope denied", nil)
+	}
+	if stack.ExtensionOwner == nil || *stack.ExtensionOwner != owner {
+		return target, httperror.Forbidden("The extension did not create this stack", nil)
+	}
+	if stack.WorkflowID != 0 || len(stack.SecretMappings) > 0 || len(stack.AdditionalFiles) > 0 {
+		return target, httperror.Conflict("The stack was changed to use Git, secret mappings or extra files; edit it in Vessel instead", nil)
+	}
+	if stack.Status == portainer.StackStatusDeploying {
+		return target, httperror.Conflict("Stack deployment already in progress", nil)
+	}
+	review, err := delivery.Read(ctx, h.DataStore, environmentID, stackID)
+	if err != nil {
+		return target, httperror.InternalServerError("Cannot verify stack review", nil)
+	}
+	target.ProjectName = stack.Name
+	target.Version = review.Version
+	target.StoredEnv = stack.Env
+	return target, nil
+}
+
+// CheckExtensionVolumes refuses a volume that exists but belongs to another
+// Compose project, so a stack cannot mount another application's data.
+func (h *Handler) CheckExtensionVolumes(ctx context.Context, environmentID int, projectName string, names []string) *httperror.HandlerError {
+	if len(names) == 0 || h.DockerClientFactory == nil {
+		return nil
+	}
+	endpoint, err := h.DataStore.Endpoint().Endpoint(portainer.EndpointID(environmentID))
+	if err != nil {
+		return httperror.NotFound("Environment unavailable", nil)
+	}
+	cli, err := h.DockerClientFactory.CreateClient(endpoint, "", nil)
+	if err != nil {
+		return httperror.InternalServerError("Unable to reach the environment", nil)
+	}
+	defer logs.CloseAndLogErr(cli)
+	for _, name := range names {
+		volume, err := cli.VolumeInspect(ctx, name, client.VolumeInspectOptions{})
+		if cerrdefs.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return httperror.InternalServerError("Unable to inspect volumes", nil)
+		}
+		if volume.Volume.Labels["com.docker.compose.project"] != projectName {
+			return httperror.Conflict("Volume "+name+" already exists and belongs to another project", nil)
+		}
+	}
+	return nil
+}
+
+// DeployComposeFromExtension creates or rewrites a Compose stack from content the
+// extension API has already checked against the extension Compose profile. The
+// normal stack builder and update handler deploy it.
+func (h *Handler) DeployComposeFromExtension(r *http.Request, req ExtensionComposeRequest) (int, *httperror.HandlerError) {
+	user, err := security.RetrieveRestrictedRequestContext(r)
+	if err != nil || !user.IsAdmin {
+		return 0, httperror.Forbidden("Administrator required", nil)
+	}
+	sink := &discardResponse{header: http.Header{}}
+	if req.Target.StackID == 0 {
+		endpoint, err := h.DataStore.Endpoint().Endpoint(portainer.EndpointID(req.Target.EnvironmentID))
+		if err != nil {
+			return 0, httperror.NotFound("Environment unavailable", nil)
+		}
+		owner := req.Owner
+		payload := stackbuilders.StackPayload{Name: req.Target.ProjectName, StackFileContent: req.Content, Env: req.Env, ExtensionOwner: &owner}
+		builder := stackbuilders.CreateComposeStackFileBuilder(user, h.DataStore, h.FileService, h.StackDeployer)
+		stack, httpErr := stackbuilders.BuildAndAsyncDeploy(r.Context(), h.DataStore, builder, &payload, endpoint, user.UserID)
+		if httpErr != nil {
+			return 0, httperror.NewError(httpErr.StatusCode, "Stack was not created", nil)
+		}
+		if httpErr := h.decorateStackResponse(sink, stack, user.UserID); httpErr != nil {
+			return int(stack.ID), httperror.InternalServerError("Stack created, but its access control was not saved", nil)
+		}
+		return int(stack.ID), nil
+	}
+
+	body, err := json.Marshal(updateComposeStackPayload{StackFileContent: string(req.Content), Env: req.Env, Prune: false})
+	if err != nil {
+		return 0, httperror.InternalServerError("Cannot prepare deployment", nil)
+	}
+	request := r.Clone(context.WithValue(r.Context(), extensionReviewKey{}, req.Target.Version))
+	request.Method = http.MethodPut
+	request.URL.Path = "/stacks/" + strconv.Itoa(req.Target.StackID)
+	request.URL.RawQuery = "endpointId=" + strconv.Itoa(req.Target.EnvironmentID)
+	request.Body = io.NopCloser(bytes.NewReader(body))
+	request.ContentLength = int64(len(body))
+	request.Header = request.Header.Clone()
+	request.Header.Set("Content-Type", "application/json")
+	request = mux.SetURLVars(request, map[string]string{"id": strconv.Itoa(req.Target.StackID)})
+	if httpErr := h.stackUpdate(sink, request); httpErr != nil {
+		return req.Target.StackID, httperror.NewError(httpErr.StatusCode, "Stack update was not accepted; refresh before retrying", nil)
+	}
+	if sink.status >= 400 {
+		return req.Target.StackID, httperror.NewError(sink.status, "Stack update was not accepted", nil)
+	}
+	return req.Target.StackID, nil
+}
+
+// discardResponse keeps stack handler responses, which contain deployment
+// inputs, away from extension code.
+type discardResponse struct {
+	header http.Header
+	status int
+}
+
+func (d *discardResponse) Header() http.Header { return d.header }
+func (d *discardResponse) Write(b []byte) (int, error) {
+	if d.status == 0 {
+		d.status = http.StatusOK
+	}
+	return len(b), nil
+}
+func (d *discardResponse) WriteHeader(status int) { d.status = status }

@@ -41,7 +41,7 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 	if record.Revision != p.Revision || record.Manifest.PackageDigest != p.PackageDigest {
 		return httperror.Conflict("Extension changed; reload before continuing", nil)
 	}
-	if domain.Authorize(*record, "ui.native", 0) != nil || domain.AuthorizeStackCapability(*record, p.Operation, p.EnvironmentID, p.StackID) != nil || h.AuthorizeUser == nil || h.AuthorizeUser(r.Context(), int(user.UserID), p.EnvironmentID, p.StackID) != nil {
+	if domain.Authorize(*record, "ui.native", 0) != nil || h.authorizeStack(*record, p.Operation, p.EnvironmentID, p.StackID) != nil || h.AuthorizeUser == nil || h.AuthorizeUser(r.Context(), int(user.UserID), p.EnvironmentID, p.StackID) != nil {
 		return httperror.Forbidden("Extension or stack access denied", nil)
 	}
 	audit := func(outcome string) error {
@@ -116,7 +116,7 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 	}
 
 	current, err := h.DataStore.NativeExtension().Read(id)
-	if err != nil || current.Revision != record.Revision || current.Manifest.PackageDigest != record.Manifest.PackageDigest || domain.Authorize(*current, "ui.native", 0) != nil || domain.AuthorizeStackCapability(*current, p.Operation, p.EnvironmentID, p.StackID) != nil {
+	if err != nil || current.Revision != record.Revision || current.Manifest.PackageDigest != record.Manifest.PackageDigest || domain.Authorize(*current, "ui.native", 0) != nil || h.authorizeStack(*current, p.Operation, p.EnvironmentID, p.StackID) != nil {
 		return httperror.Forbidden("Extension approval changed", nil)
 	}
 	freshUser, userErr := h.DataStore.User().Read(user.UserID)

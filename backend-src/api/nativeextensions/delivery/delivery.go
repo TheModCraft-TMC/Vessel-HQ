@@ -3,6 +3,8 @@ package delivery
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -56,8 +58,7 @@ type Snapshot struct {
 // Version binds a review to the complete persisted deployment input. It never exposes it.
 func Version(stack *portainer.Stack) string {
 	bytes, _ := json.Marshal(stack)
-	hash := sha256.Sum256(bytes)
-	return hex.EncodeToString(hash[:])
+	return reviewDigest(bytes)
 }
 func Read(ctx context.Context, store dataservices.DataStore, environmentID, stackID int) (Snapshot, error) {
 	result := Snapshot{EnvironmentID: environmentID, StackID: stackID, Sources: []Source{}, Images: []Image{}, SyncStatus: "unknown"}
@@ -148,6 +149,22 @@ func ReviewVersionTx(tx dataservices.DataStoreTx, stack *portainer.Stack) (strin
 	if err != nil {
 		return "", err
 	}
-	hash := sha256.Sum256(bytes)
-	return hex.EncodeToString(hash[:]), nil
+	return reviewDigest(bytes), nil
+}
+
+// reviewKey keys review versions per server process. The versions cover env
+// values and source settings, so an unkeyed hash returned to extension code would
+// let it test guesses of those values offline. A restart only asks for a refresh.
+var reviewKey = func() []byte {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		panic(err)
+	}
+	return key
+}()
+
+func reviewDigest(input []byte) string {
+	mac := hmac.New(sha256.New, reviewKey)
+	mac.Write(input)
+	return hex.EncodeToString(mac.Sum(nil))
 }

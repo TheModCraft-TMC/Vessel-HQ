@@ -5,7 +5,9 @@ package nativeextensions
 
 import (
 	"errors"
+
 	"fmt"
+	"github.com/portainer/portainer/api/nativeextensions/composepolicy"
 	"path"
 	"regexp"
 	"slices"
@@ -16,7 +18,27 @@ type Permission struct {
 	Capability     string `json:"capability"`
 	EnvironmentIDs []int  `json:"environmentIds"`
 	StackIDs       []int  `json:"stackIds,omitempty"`
+	// OwnedStacks scopes a stack read to stacks this registration created with
+	// stacks.compose.deploy, inside EnvironmentIDs.
+	OwnedStacks bool `json:"ownedStacks,omitempty"`
+	// LabelPrefixes are the label namespaces stacks.compose.deploy may write and
+	// stacks.labels.read may return.
+	LabelPrefixes []string `json:"labelPrefixes,omitempty"`
+	// PublishPorts lets stacks.compose.deploy publish host ports.
+	PublishPorts bool `json:"publishPorts,omitempty"`
 }
+
+// ComposeDeployCapability creates Compose stacks and rewrites the ones it created.
+// It deploys containers of the extension's choosing: treat it as admin deploy
+// rights on the scoped environments.
+const ComposeDeployCapability = "stacks.compose.deploy"
+
+// LabelsReadCapability returns workload labels inside approved prefixes.
+const LabelsReadCapability = "stacks.labels.read"
+
+// ownedStackCapabilities may use OwnedStacks instead of explicit stack IDs.
+var ownedStackCapabilities = []string{"stacks.network.read", "stacks.delivery.read", "stacks.images.read", LabelsReadCapability}
+
 type UISlot struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
@@ -131,8 +153,25 @@ func validatePermissions(ps []Permission) error {
 		if !isStackCapability(p.Capability) && p.StackIDs != nil {
 			return errors.New("stack scopes require an explicitly supported stack capability")
 		}
+		if p.OwnedStacks && !slices.Contains(ownedStackCapabilities, p.Capability) {
+			return errors.New("owned stack scopes are only supported for stack reads")
+		}
+		if p.Capability == LabelsReadCapability && len(p.LabelPrefixes) == 0 {
+			return errors.New("label reads require label prefixes")
+		}
+		if len(p.LabelPrefixes) > 0 && p.Capability != ComposeDeployCapability && p.Capability != LabelsReadCapability {
+			return errors.New("label prefixes are only supported for Compose deployment and label reads")
+		}
+		if len(p.LabelPrefixes) > 0 {
+			if err := composepolicy.ValidateLabelPrefixes(p.LabelPrefixes); err != nil {
+				return err
+			}
+		}
+		if p.PublishPorts && p.Capability != ComposeDeployCapability {
+			return errors.New("port publishing is only supported for Compose deployment")
+		}
 		if isStackCapability(p.Capability) {
-			if len(p.StackIDs) == 0 || len(p.StackIDs) > 1000 {
+			if (len(p.StackIDs) == 0 && !p.OwnedStacks) || len(p.StackIDs) > 1000 {
 				return errors.New("explicit stack scopes required")
 			}
 			ids := map[int]bool{}
@@ -149,7 +188,7 @@ func validatePermissions(ps []Permission) error {
 			if len(p.EnvironmentIDs) != 0 {
 				return errors.New("native UI and extension storage permissions are global")
 			}
-		case "environments.read", "containers.read", "stacks.read", "stacks.network.read", "stacks.traffic.read", "stacks.delivery.read", "stacks.gitops.sync", "stacks.images.read", "stacks.images.update", "stacks.images.configure", "stacks.images.auto-update":
+		case ComposeDeployCapability, LabelsReadCapability, "environments.read", "containers.read", "stacks.read", "stacks.network.read", "stacks.traffic.read", "stacks.delivery.read", "stacks.gitops.sync", "stacks.images.read", "stacks.images.update", "stacks.images.configure", "stacks.images.auto-update":
 			if len(p.EnvironmentIDs) == 0 || len(p.EnvironmentIDs) > 1000 {
 				return errors.New("explicit environment scope required")
 			}
@@ -196,6 +235,15 @@ func (a *Approval) ValidateFor(r Record) error {
 				return ErrDenied
 			}
 		} else {
+			requested := requestedPermission(r.Manifest.Permissions, p.Capability)
+			if requested == nil || (p.OwnedStacks && !requested.OwnedStacks) || (p.PublishPorts && !requested.PublishPorts) {
+				return ErrDenied
+			}
+			for _, prefix := range p.LabelPrefixes {
+				if !slices.Contains(requested.LabelPrefixes, prefix) {
+					return ErrDenied
+				}
+			}
 			if isStackCapability(p.Capability) {
 				for _, id := range p.StackIDs {
 					found := false
@@ -233,6 +281,45 @@ func (a *Approval) ValidateFor(r Record) error {
 	return nil
 }
 
+func requestedPermission(ps []Permission, capability string) *Permission {
+	for i := range ps {
+		if ps[i].Capability == capability {
+			return &ps[i]
+		}
+	}
+	return nil
+}
+
+// Grant returns the approved grant for capability in environmentID, or nil.
+// Approval only stores grants that are subsets of the manifest request.
+func Grant(r Record, capability string, environmentID int) *Permission {
+	if r.Status != "approved" || r.Manifest.Validate() != nil || validatePermissions(r.Grants) != nil || !has(r.Manifest.Permissions, capability, environmentID) {
+		return nil
+	}
+	for i := range r.Grants {
+		if r.Grants[i].Capability == capability && slices.Contains(r.Grants[i].EnvironmentIDs, environmentID) {
+			grant := r.Grants[i]
+			return &grant
+		}
+	}
+	return nil
+}
+
+// AuthorizeOwnedStack permits a stack read on a stack this registration owns,
+// when both the request and the grant use OwnedStacks for that environment.
+// The caller establishes ownership from the stack record.
+func AuthorizeOwnedStack(r Record, capability string, environmentID int, owned bool) error {
+	if !owned || !slices.Contains(ownedStackCapabilities, capability) {
+		return ErrDenied
+	}
+	requested := requestedPermission(r.Manifest.Permissions, capability)
+	grant := Grant(r, capability, environmentID)
+	if requested == nil || grant == nil || !requested.OwnedStacks || !grant.OwnedStacks {
+		return ErrDenied
+	}
+	return nil
+}
+
 func isGlobalCapability(capability string) bool {
 	switch capability {
 	case "ui.native", "storage.read", "storage.write", "storage.service.read", "storage.service.write", "settings.service.read", "settings.service.secrets.read":
@@ -263,7 +350,7 @@ func AuthorizeStackNetwork(r Record, environmentID, stackID int) error {
 	return AuthorizeStackCapability(r, "stacks.network.read", environmentID, stackID)
 }
 func isStackCapability(capability string) bool {
-	return capability == "stacks.network.read" || capability == "stacks.traffic.read" || capability == "stacks.delivery.read" || capability == "stacks.gitops.sync" || capability == "stacks.images.read" || capability == "stacks.images.update" || capability == "stacks.images.configure" || capability == "stacks.images.auto-update"
+	return capability == LabelsReadCapability || capability == "stacks.network.read" || capability == "stacks.traffic.read" || capability == "stacks.delivery.read" || capability == "stacks.gitops.sync" || capability == "stacks.images.read" || capability == "stacks.images.update" || capability == "stacks.images.configure" || capability == "stacks.images.auto-update"
 }
 
 // AuthorizeStackCapability never permits a stack capability using an environment grant alone.

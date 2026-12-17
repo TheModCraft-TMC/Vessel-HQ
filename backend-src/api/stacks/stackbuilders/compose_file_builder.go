@@ -34,6 +34,7 @@ func (b *ComposeStackFileBuilder) prepare(ctx context.Context, payload *StackPay
 	b.stack.Env = payload.Env
 	b.stack.SecretMappings = payload.SecretMappings
 	b.stack.FromAppTemplate = payload.FromAppTemplate
+	b.stack.ExtensionOwner = payload.ExtensionOwner
 
 	if err := b.initCreatedBy(userID); err != nil {
 		return err

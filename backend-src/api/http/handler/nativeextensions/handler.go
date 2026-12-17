@@ -25,17 +25,24 @@ import (
 
 type Handler struct {
 	*mux.Router
-	DataStore         dataservices.DataStore
-	FileService       portainer.FileService
-	Broker            *extensionrpc.InternalBroker
-	AuthorizeUser     extensionrpc.UserAuthorize
-	DeliveryRead      func(context.Context, int, int, bool) (delivery.Snapshot, error)
-	Redeploy          func(http.ResponseWriter, *http.Request, int, int, string, bool) *httperror.HandlerError
-	deploymentMutex   sync.Mutex
-	runtimeRequests   runtimeBudget
-	PublishSafetyTrip func()
-	notifier          *imagenotify.Notifier
-	registryPacer     *images.RegistryPacer
+	DataStore     dataservices.DataStore
+	FileService   portainer.FileService
+	Broker        *extensionrpc.InternalBroker
+	AuthorizeUser extensionrpc.UserAuthorize
+	DeliveryRead  func(context.Context, int, int, bool) (delivery.Snapshot, error)
+	Redeploy      func(http.ResponseWriter, *http.Request, int, int, string, bool) *httperror.HandlerError
+	// ComposeStacks creates and rewrites extension-owned Compose stacks.
+	ComposeStacks ComposeStacks
+	// LabelsRead returns a stack's workload labels inside approved prefixes.
+	LabelsRead func(context.Context, int, int, []string) (delivery.LabelSnapshot, error)
+	// AuthorizeEnvironment checks environment-level writes for the current user.
+	AuthorizeEnvironment func(context.Context, int, int) error
+	composeWrites        composeWriteBudget
+	deploymentMutex      sync.Mutex
+	runtimeRequests      runtimeBudget
+	PublishSafetyTrip    func()
+	notifier             *imagenotify.Notifier
+	registryPacer        *images.RegistryPacer
 }
 
 func NewHandler(b security.BouncerService) *Handler {
