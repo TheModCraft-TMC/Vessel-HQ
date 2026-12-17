@@ -161,6 +161,10 @@ func (handler *Handler) createComposeStackFromFileContent(w http.ResponseWriter,
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
+	if httpErr := handler.checkSecretMappingsAccess(r, payload.SecretMappings, nil); httpErr != nil {
+		return httpErr
+	}
+
 	payload.Name = handler.ComposeStackManager.NormalizeStackName(payload.Name)
 
 	if err := handler.ensureUniqueComposeStackName(w, r, endpoint, userID, payload.Name); err != nil {
@@ -288,6 +292,10 @@ func (handler *Handler) createComposeStackFromGitRepository(w http.ResponseWrite
 	err := request.DecodeAndValidateJSONPayload(r, &payload)
 	if err != nil {
 		return httperror.BadRequest("Invalid request payload", err)
+	}
+
+	if httpErr := handler.checkSecretMappingsAccess(r, payload.SecretMappings, nil); httpErr != nil {
+		return httpErr
 	}
 
 	payload.Name = handler.ComposeStackManager.NormalizeStackName(payload.Name)

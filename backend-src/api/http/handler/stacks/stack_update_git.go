@@ -209,6 +209,10 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 
 	stack.EntryPoint = cmp.Or(payload.ConfigFilePath, stack.EntryPoint)
 
+	if httpErr := handler.checkSecretMappingsAccess(r, payload.SecretMappings, stack.SecretMappings); httpErr != nil {
+		return httpErr
+	}
+
 	stack.AutoUpdate = payload.AutoUpdate
 	stack.Env = payload.Env
 	stack.SecretMappings = payload.SecretMappings
