@@ -902,6 +902,24 @@ services:
     env_file:
       - `+outsideFile+`
 `), true, "")
+
+	// stack.env only exists while a Compose operation runs: validation must not need it
+	for _, isAdmin := range []bool{false, true} {
+		validate([]byte(`
+services:
+  api:
+    image: nginx
+    env_file:
+      - stack.env
+`), isAdmin, "")
+	}
+}
+
+func TestCheckComposeFileURLs_DoesNotNeedStackEnv(t *testing.T) {
+	t.Parallel()
+
+	content := []byte("services:\n  api:\n    image: nginx\n    env_file:\n      - stack.env\n")
+	require.NoError(t, checkComposeFileURLs(t.Context(), [][]byte{content}, nil, t.TempDir()))
 }
 
 func TestIsValidStackFile_LabelFileRestrictions(t *testing.T) {

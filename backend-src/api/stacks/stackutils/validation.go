@@ -73,6 +73,7 @@ func IsValidStackFile(ctx context.Context, config StackFileValidationConfig) err
 		allProfiles,
 		setProjectName,
 		restrictResourceLoading,
+		skipServiceEnvironment,
 	}
 
 	if !config.SecuritySettings.AllowBindMountsForRegularUsers {
@@ -453,6 +454,12 @@ func ValidateEdgeStackComposeContent(ctx context.Context, deploymentType portain
 	return nil
 }
 
+// skipServiceEnvironment leaves the services' environment unresolved. Validation does not use it,
+// and an env_file such as stack.env only exists while a Compose operation runs.
+func skipServiceEnvironment(o *composeloader.Options) {
+	o.SkipResolveEnvironment = true
+}
+
 func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string]string, workingDir string) error {
 	composeConfigDetails := composetypes.ConfigDetails{
 		ConfigFiles: composeConfigFiles(contents),
@@ -465,6 +472,7 @@ func checkComposeFileURLs(ctx context.Context, contents [][]byte, env map[string
 		composeConfigDetails,
 		composeloader.WithSkipValidation,
 		composeloader.WithProfiles([]string{allProfilesWildcard}),
+		skipServiceEnvironment,
 	)
 	if err != nil {
 		return err
