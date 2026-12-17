@@ -1,0 +1,77 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+
+import type { ComposePlan } from '../sdk';
+
+import { ComposeReviewDialog } from './ComposeReviewDialog';
+
+const plan: ComposePlan = {
+  mode: 'update',
+  environmentId: 1,
+  stackId: 9,
+  stackName: 'shop',
+  version: 'v1',
+  fileDigest: `sha256:${'c'.repeat(64)}`,
+  summary: {
+    services: [
+      {
+        name: 'web',
+        image: 'registry.example/shop@sha256:' + 'd'.repeat(64),
+        ports: [],
+        volumes: ['data:/data'],
+        labels: ['example.release.version'],
+      },
+    ],
+    volumes: ['shop_data'],
+    networks: [],
+    variables: ['API_TOKEN', 'DB_PASSWORD'],
+  },
+  variables: [],
+  missing: [],
+};
+const secrets = [
+  { name: 'API_TOKEN', stored: false },
+  { name: 'DB_PASSWORD', stored: true },
+];
+
+it('shows the host summary and needs every new secret before confirming', async () => {
+  const onSubmit = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <ComposeReviewDialog
+      extensionName="Release deployer"
+      plan={plan}
+      secrets={secrets}
+      onSubmit={onSubmit}
+    />
+  );
+
+  expect(
+    screen.getByText('Release deployer wants to update stack shop')
+  ).toBeVisible();
+  expect(screen.getByText('data:/data')).toBeVisible();
+  const confirm = screen.getByRole('button', { name: /deploy/i });
+  expect(confirm).toBeDisabled();
+  await user.type(screen.getByLabelText('API_TOKEN'), 'secret-1');
+  expect(confirm).toBeEnabled();
+  await user.click(confirm);
+
+  // The stored secret left empty is omitted, so the host keeps it.
+  expect(onSubmit).toHaveBeenCalledWith({ API_TOKEN: 'secret-1' });
+});
+
+it('cancels without values', async () => {
+  const onSubmit = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <ComposeReviewDialog
+      extensionName="Release deployer"
+      plan={plan}
+      secrets={[]}
+      onSubmit={onSubmit}
+    />
+  );
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(onSubmit).toHaveBeenCalledWith();
+});

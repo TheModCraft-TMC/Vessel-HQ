@@ -434,3 +434,73 @@ it('keeps settings secrets separate from public configuration approval', async (
     grants: [{ capability: 'settings.service.read', environmentIds: [] }],
   });
 });
+
+it('grants Compose deploy only after the root warning is acknowledged, with owned-stack scopes', async () => {
+  const onApprove = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(
+    <PermissionReview
+      extension={{
+        ...extension,
+        manifest: {
+          ...extension.manifest,
+          permissions: [
+            {
+              capability: 'stacks.compose.deploy',
+              environmentIds: [1],
+              labelPrefixes: ['example.'],
+              publishPorts: true,
+            },
+            {
+              capability: 'stacks.labels.read',
+              environmentIds: [1],
+              ownedStacks: true,
+              labelPrefixes: ['example.'],
+            },
+          ],
+        },
+      }}
+      busy={false}
+      onCancel={vi.fn()}
+      onApprove={onApprove}
+    />
+  );
+
+  expect(
+    screen.getByText('Compose deploy is close to root on the host')
+  ).toBeVisible();
+  await user.click(
+    screen.getByLabelText('stacks.compose.deploy — environment 1')
+  );
+  const save = screen.getByRole('button', { name: 'Save permission approval' });
+  expect(save).toBeDisabled();
+  await user.click(
+    screen.getByLabelText(
+      'I understand Compose deploy is close to root on these hosts.'
+    )
+  );
+  await user.click(screen.getByLabelText('stacks.labels.read — environment 1'));
+  await user.click(
+    screen.getByLabelText('stacks.labels.read — stacks this extension created')
+  );
+  await user.click(save);
+
+  // Publishing ports was not selected, so it is not granted.
+  expect(onApprove).toHaveBeenCalledWith(
+    expect.objectContaining({
+      grants: [
+        {
+          capability: 'stacks.compose.deploy',
+          environmentIds: [1],
+          labelPrefixes: ['example.'],
+        },
+        {
+          capability: 'stacks.labels.read',
+          environmentIds: [1],
+          ownedStacks: true,
+          labelPrefixes: ['example.'],
+        },
+      ],
+    })
+  );
+});

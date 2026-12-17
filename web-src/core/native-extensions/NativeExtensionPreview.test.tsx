@@ -191,3 +191,47 @@ it('never loads a component compiled from a different entry with the same source
   );
   expect(load).not.toHaveBeenCalled();
 });
+
+it('keeps stack-only packages off the page but renders packages that also have a page slot', async () => {
+  nativeExtensionRegistrations[0].slots = [
+    { id: 'drawer', title: 'Drawer', slot: 'docker.stack.detail.action' },
+  ];
+  const { unmount } = render(
+    <NativeExtensionPreview extensionId={extensionId} />
+  );
+  expect(
+    screen.getByText(
+      'This extension opens from the details of an approved Docker stack.'
+    )
+  ).toBeVisible();
+  unmount();
+  expect(load).not.toHaveBeenCalled();
+
+  nativeExtensionRegistrations[0].slots.push({
+    id: 'overview',
+    title: 'Inspector',
+    slot: 'extension.page',
+  });
+  const props = vi.fn();
+  load.mockResolvedValue({
+    default: (value: object) => {
+      props(value);
+      return <div>Inspector native content</div>;
+    },
+  });
+  setQuery([
+    record({
+      grants: [
+        { capability: 'ui.native', environmentIds: [] },
+        { capability: 'stacks.compose.deploy', environmentIds: [1] },
+      ],
+    }),
+  ]);
+  render(<NativeExtensionPreview extensionId={extensionId} />);
+  expect(await screen.findByText('Inspector native content')).toBeVisible();
+  expect(props).toHaveBeenCalledWith(
+    expect.objectContaining({
+      compose: expect.objectContaining({ deploy: expect.any(Function) }),
+    })
+  );
+});
