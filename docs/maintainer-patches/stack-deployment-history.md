@@ -43,9 +43,10 @@ Kubernetes deployments.
 
 ## What is never copied
 
-- **`stack.env`.** Vessel writes the resolved environment, Vault values
-  included, into `stack.env` in the project folder. If a stack declares a file
-  with that name, no copy is kept for that entry.
+- **`stack.env`.** During a Compose operation Vessel writes the resolved
+  environment, Vault values included, into `stack.env` in the project folder,
+  and removes it when the operation ends. If a stack declares a file with that
+  name, no copy is kept for that entry.
 - **Files the stack only refers to.** Only the entry point and the declared
   additional files are copied. `.env` files, `env_file`, `include` targets and
   build contexts are not.

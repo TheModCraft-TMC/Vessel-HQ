@@ -1,10 +1,14 @@
 package stackutils
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
+	"strings"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
@@ -142,4 +146,63 @@ func removeTemporaryFile(name string) {
 	if err := os.Remove(name); err != nil {
 		log.Warn().Err(err).Msg("unable to remove the temporary stack env file")
 	}
+}
+
+// generatedEnvFileName is the file a Compose operation writes the stack variables to, in the
+// project folder (see createEnvFile in api/exec/compose_stack.go)
+const generatedEnvFileName = "stack.env"
+
+// GeneratedEnvFilePath returns where a Compose operation writes the stack's env file
+func GeneratedEnvFilePath(stack *portainer.Stack) string {
+	return filesystem.JoinPaths(stack.ProjectPath, generatedEnvFileName)
+}
+
+// HasGeneratedEnvFile reports whether the stack.env in the stack's project folder is one Vessel
+// wrote: always for a Compose stack from the editor, and for a Git Compose stack with variables or
+// secret mappings. A Git repository may ship its own stack.env, which is kept.
+func HasGeneratedEnvFile(stack *portainer.Stack) bool {
+	if stack.Type != portainer.DockerComposeStack || stack.ProjectPath == "" {
+		return false
+	}
+
+	return stack.WorkflowID == 0 || len(stack.Env) > 0 || len(stack.SecretMappings) > 0
+}
+
+// RemoveGeneratedEnvFile removes an env file a Compose operation wrote. A missing file is fine.
+func RemoveGeneratedEnvFile(path string) {
+	if err := removeIfExists(path); err != nil {
+		log.Warn().Err(err).Msg("unable to remove the stack env file")
+	}
+}
+
+// RemoveGeneratedEnvFiles removes the stack.env files Vessel wrote for these stacks from a copy
+// of the data folder. Project paths start with dataPath; copyRoot holds the copy (dataPath itself
+// for the live data, the backup folder for a backup). Earlier versions left the files, with
+// resolved Vault values, in the project folders.
+func RemoveGeneratedEnvFiles(stacks []portainer.Stack, dataPath, copyRoot string) error {
+	var errs []error
+	for i := range stacks {
+		if !HasGeneratedEnvFile(&stacks[i]) {
+			continue
+		}
+
+		rel, err := filepath.Rel(dataPath, stacks[i].ProjectPath)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+
+		if err := removeIfExists(filesystem.JoinPaths(copyRoot, rel, generatedEnvFileName)); err != nil {
+			errs = append(errs, fmt.Errorf("stack %d: %w", stacks[i].ID, err))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+func removeIfExists(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	return nil
 }

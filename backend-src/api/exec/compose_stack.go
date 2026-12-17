@@ -6,9 +6,7 @@ import (
 	"os"
 
 	portainer "github.com/portainer/portainer/api"
-	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/proxy"
-	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/pkg/libstack"
 )
@@ -43,10 +41,11 @@ func (manager *ComposeStackManager) Up(ctx context.Context, stack *portainer.Sta
 		defer proxy.Close()
 	}
 
-	envFilePath, err := createEnvFile(stack)
+	envFilePath, removeEnvFile, err := createEnvFile(stack)
 	if err != nil {
 		return fmt.Errorf("failed to create env file: %w", err)
 	}
+	defer removeEnvFile()
 
 	filePaths := stackutils.GetStackFilePaths(stack, true)
 	if err = manager.deployer.Deploy(ctx, filePaths, libstack.DeployOptions{
@@ -81,10 +80,11 @@ func (manager *ComposeStackManager) Run(ctx context.Context, stack *portainer.St
 		defer proxy.Close()
 	}
 
-	envFilePath, err := createEnvFile(stack)
+	envFilePath, removeEnvFile, err := createEnvFile(stack)
 	if err != nil {
 		return fmt.Errorf("failed to create env file: %w", err)
 	}
+	defer removeEnvFile()
 
 	filePaths := stackutils.GetStackFilePaths(stack, true)
 	if err = manager.deployer.Run(ctx, filePaths, serviceName, libstack.RunOptions{
@@ -137,10 +137,11 @@ func (manager *ComposeStackManager) Pull(ctx context.Context, stack *portainer.S
 		defer proxy.Close()
 	}
 
-	envFilePath, err := createEnvFile(stack)
+	envFilePath, removeEnvFile, err := createEnvFile(stack)
 	if err != nil {
 		return fmt.Errorf("failed to create env file: %w", err)
 	}
+	defer removeEnvFile()
 
 	filePaths := stackutils.GetStackFilePaths(stack, true)
 	if err = manager.deployer.Pull(ctx, filePaths, libstack.Options{
@@ -162,24 +163,34 @@ func (manager *ComposeStackManager) NormalizeStackName(name string) string {
 	return normalizeStackName(name)
 }
 
-// createEnvFile creates a file that would hold both "in-place" and default environment variables.
-// It will return the name of the file if the stack has "in-place" env vars, otherwise empty string.
-func createEnvFile(stack *portainer.Stack) (string, error) {
+// createEnvFile writes the stack.env file a Compose operation reads: the default .env file, then
+// the stack variables. Compose files may refer to it as env_file, so it is written in the project
+// folder. It holds resolved Vault values, so the caller removes it once the operation ends with
+// the returned function; the project folder and backups of it never keep the values.
+// The path is empty when the stack has no variables.
+func createEnvFile(stack *portainer.Stack) (string, func(), error) {
 	if len(stack.Env) == 0 {
-		return "", nil
+		return "", func() {}, nil
 	}
 
-	envFilePath := filesystem.JoinPaths(stack.ProjectPath, "stack.env")
+	envFilePath := stackutils.GeneratedEnvFilePath(stack)
+	remove := func() { stackutils.RemoveGeneratedEnvFile(envFilePath) }
+
 	envfile, err := os.OpenFile(envFilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	defer logs.CloseAndLogErr(envfile)
 
 	// Validation reads the same content (see stackutils.BuildEnvMap)
-	if err := stackutils.WriteStackEnvFile(envfile, stack); err != nil {
-		return "", err
+	err = stackutils.WriteStackEnvFile(envfile, stack)
+	if closeErr := envfile.Close(); err == nil {
+		err = closeErr
 	}
 
-	return envFilePath, nil
+	if err != nil {
+		remove()
+		return "", nil, err
+	}
+
+	return envFilePath, remove, nil
 }

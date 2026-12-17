@@ -5,12 +5,14 @@ import (
 	"os"
 	"time"
 
+	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/archive"
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/pkg/fips"
 
 	"github.com/pkg/errors"
@@ -87,6 +89,21 @@ func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore datase
 		if err := filesystem.CopyPath(filesystem.JoinPaths(filestorePath, filename), backupDirPath); err != nil {
 			return "", errors.Wrap(err, "Failed to create backup file")
 		}
+	}
+
+	// A stack.env Vessel wrote holds resolved values, Vault secrets included: a deployment
+	// running now may have one, and older versions left them behind
+	var stacks []portainer.Stack
+	if err := datastore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		stacks, err = tx.Stack().ReadAll()
+		return err
+	}); err != nil {
+		return "", errors.Wrap(err, "Failed to read stacks")
+	}
+
+	if err := stackutils.RemoveGeneratedEnvFiles(stacks, filestorePath, backupDirPath); err != nil {
+		return "", errors.Wrap(err, "Failed to leave stack env files out of the backup")
 	}
 
 	return backupDirPath, nil

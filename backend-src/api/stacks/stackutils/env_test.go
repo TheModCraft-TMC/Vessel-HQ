@@ -2,10 +2,13 @@ package stackutils
 
 import (
 	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -117,4 +120,50 @@ func TestBuildEnvMap_InvalidStackEnv_ReturnsError(t *testing.T) {
 	env, err := BuildEnvMap(stack)
 	require.ErrorContains(t, err, "failed to parse stack environment variables")
 	require.Nil(t, env)
+}
+
+func TestRemoveGeneratedEnvFiles(t *testing.T) {
+	t.Parallel()
+
+	dataPath := t.TempDir()
+	copyRoot := t.TempDir()
+
+	project := func(id portainer.StackID) string {
+		return filesystem.JoinPaths(dataPath, "compose", strconv.Itoa(int(id)))
+	}
+	writeCopy := func(id portainer.StackID) string {
+		path := filesystem.JoinPaths(copyRoot, "compose", strconv.Itoa(int(id)), "stack.env")
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte("A=1\n"), 0o600))
+		return path
+	}
+
+	stacks := []portainer.Stack{
+		{ID: 1, Type: portainer.DockerComposeStack, ProjectPath: project(1)},
+		{ID: 2, Type: portainer.DockerComposeStack, ProjectPath: project(2), WorkflowID: 1, Env: []portainer.Pair{{Name: "A", Value: "1"}}},
+		{ID: 3, Type: portainer.DockerComposeStack, ProjectPath: project(3), WorkflowID: 1, SecretMappings: []portainer.StackSecretMapping{{SourceID: 1}}},
+		{ID: 4, Type: portainer.DockerComposeStack, ProjectPath: project(4), WorkflowID: 1},
+		{ID: 5, Type: portainer.DockerSwarmStack, ProjectPath: project(5)},
+		{ID: 6, Type: portainer.DockerComposeStack, ProjectPath: filesystem.JoinPaths(t.TempDir(), "elsewhere")},
+		{ID: 7, Type: portainer.DockerComposeStack, ProjectPath: project(7)},
+	}
+
+	paths := map[portainer.StackID]string{}
+	for _, id := range []portainer.StackID{1, 2, 3, 4, 5} {
+		paths[id] = writeCopy(id)
+	}
+	// Stack 6 points outside the data folder; its file under the copy must stay
+	outside := filesystem.JoinPaths(copyRoot, "elsewhere", "stack.env")
+	require.NoError(t, os.MkdirAll(filepath.Dir(outside), 0o700))
+	require.NoError(t, os.WriteFile(outside, []byte("A=1\n"), 0o600))
+
+	// Stack 7 has no file: that is fine
+	require.NoError(t, RemoveGeneratedEnvFiles(stacks, dataPath, copyRoot))
+
+	for _, id := range []portainer.StackID{1, 2, 3} {
+		assert.NoFileExists(t, paths[id], "Vessel wrote the stack.env of stack %d", id)
+	}
+	assert.FileExists(t, paths[4], "a Git stack without variables keeps the repository's stack.env")
+	assert.FileExists(t, paths[5], "Swarm stacks do not get a stack.env")
+	assert.FileExists(t, outside)
 }
