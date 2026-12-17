@@ -229,9 +229,14 @@ func RemoveGeneratedEnvFiles(stacks []portainer.Stack, dataRoot string, removeUn
 		}
 
 		remove := owner == envFileVessel || (owner == envFileUnsure && removeUnsure)
-		if owner == envFileUnsure && !removeUnsure {
-			log.Warn().Int("stack_id", int(stack.ID)).Str("path", path).
-				Msg("stack.env may hold values an older version wrote for this stack; remove it if the stack's files do not ship it")
+		if owner == envFileUnsure {
+			if removeUnsure {
+				log.Warn().Int("stack_id", int(stack.ID)).Str("stack_name", stack.Name).
+					Msg("left stack.env out of the backup, as it may hold values an older version wrote; the stack's files may also ship it")
+			} else {
+				log.Warn().Int("stack_id", int(stack.ID)).Str("stack_name", stack.Name).Str("path", path).
+					Msg("stack.env may hold values an older version wrote for this stack; remove it if the stack's files do not ship it")
+			}
 		}
 
 		if remove {
