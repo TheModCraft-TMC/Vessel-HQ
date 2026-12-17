@@ -50,6 +50,10 @@ func (s *stubBuilder) saveStack() (*portainer.Stack, error) {
 	return s.savedStack, s.store.Stack().Create(s.savedStack)
 }
 
+func (s *stubBuilder) builtStack() *portainer.Stack {
+	return s.savedStack
+}
+
 func (s *stubBuilder) deploy(ctx context.Context, _ *portainer.Endpoint) error {
 	if s.deployFn != nil {
 		return s.deployFn(ctx)

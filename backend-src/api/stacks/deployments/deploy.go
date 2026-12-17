@@ -16,6 +16,8 @@ import (
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/scheduler"
+	"github.com/portainer/portainer/api/stacks/checkoutlock"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/api/stacks/updatehistory"
 
@@ -145,6 +147,28 @@ func redeployWhenChangedSecondStage(
 	endpoint *portainer.Endpoint,
 	trigger portainer.ImageUpdateTrigger,
 ) error {
+	// A deployment that is already running is seen without waiting for the checkout
+	if deploying, err := stackDeploying(datastore, stack.ID); err != nil {
+		return err
+	} else if deploying {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another deployment of the stack is in progress")
+
+		return nil
+	}
+
+	// Held until the stack is marked as deploying, and taken before the check
+	// below: a manual redeploy that holds it marks the stack as deploying before it
+	// lets go, and one waiting for it then sees this deployment. Deployments that
+	// start meanwhile keep no copy of files being replaced. A fetch that hangs
+	// makes the next run skip instead of waiting behind it.
+	unlockCheckout, locked := checkoutlock.TryLock(ctx, stack.ID, CheckoutWait)
+	defer unlockCheckout()
+	if !locked {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another Git fetch of the stack is still running")
+
+		return nil
+	}
+
 	var (
 		teamMemberships []portainer.TeamMembership
 		networkAccess   *stackutils.NetworkAccess
@@ -157,7 +181,13 @@ func redeployWhenChangedSecondStage(
 		}
 		// Another deployment, such as a rollback, reads the stack's files: do not
 		// fetch new ones under it
-		deploying = stored.Status == portainer.StackStatusDeploying
+		if deploying = stored.Status == portainer.StackStatusDeploying; deploying {
+			return nil
+		}
+
+		// The commit of the checkout may have changed while this run waited for it;
+		// the stack is written back below
+		stack.GitCheckoutCommit = stored.GitCheckoutCommit
 
 		teamMemberships, err = tx.TeamMembership().TeamMembershipsByUserID(user.ID)
 		if err != nil {
@@ -199,6 +229,7 @@ func redeployWhenChangedSecondStage(
 	var gitCommitChangedOrForceUpdate bool
 
 	if !stack.FromAppTemplate {
+
 		updated, newHash, err := update.UpdateGitObject(ctx, gitService, fmt.Sprintf("stack:%d", stack.ID), gitConfig, false, stack.ProjectPath)
 		if err != nil {
 			if txErr := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -264,6 +295,7 @@ func redeployWhenChangedSecondStage(
 	}); err != nil {
 		return errors.WithMessagef(err, "failed to set the deploying status for stack %v", stack.ID)
 	}
+	unlockCheckout()
 
 	if busy {
 		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another deployment of the stack is in progress")
@@ -356,8 +388,16 @@ func redeployWhenChangedSecondStage(
 	run := updatehistory.FromContext(ctx).Begin(ctx, endpoint, stack, updatehistory.Options{Trigger: trigger, Actor: updatehistory.System, Repull: true})
 	defer run.Release(ctx)
 
+	history := deployhistory.FromContext(ctx).Begin(ctx, stack, deployhistory.Attempt{
+		Action:  portainer.StackDeploymentActionRedeploy,
+		Trigger: deployhistory.TriggerFromImageUpdate(trigger),
+		Actor:   deployhistory.System,
+	})
+	defer history.Release()
+
 	deployErr := redeployStack(stack)
 	run.Finish(ctx, deployErr)
+	history.Finish(deployErr)
 	if deployErr != nil {
 		stack.CurrentDeploymentInfo = previousDeploymentInfo
 	}
@@ -495,4 +535,23 @@ func isEnvironmentOnline(endpoint *portainer.Endpoint) bool {
 
 	_, _, err = agent.GetAgentVersionAndPlatform(endpoint.URL, tlsConfig)
 	return err == nil
+}
+
+// CheckoutWait bounds how long a deployment waits for the Git checkout of a stack
+// while another fetch replaces it.
+const CheckoutWait = 2 * time.Minute
+
+func stackDeploying(datastore dataservices.DataStore, stackID portainer.StackID) (bool, error) {
+	deploying := false
+	err := datastore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		stored, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		deploying = stored.Status == portainer.StackStatusDeploying
+
+		return nil
+	})
+
+	return deploying, err
 }

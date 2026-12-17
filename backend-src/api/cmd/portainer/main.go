@@ -53,6 +53,7 @@ import (
 	"github.com/portainer/portainer/api/pendingactions/handlers"
 	"github.com/portainer/portainer/api/platform"
 	"github.com/portainer/portainer/api/scheduler"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"github.com/portainer/portainer/pkg/build"
@@ -600,6 +601,13 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	stackDeployer := deployments.NewStackDeployer(swarmStackManager, composeStackManager, kubernetesDeployer, dockerClientFactory, dataStore)
 	// One recorder for all deployments, so overlapping updates of a stack see each other
 	updateHistory := updatehistory.NewRecorder(dataStore, updatehistory.NewDockerInspector(dockerClientFactory))
+	deployHistory := deployhistory.NewRecorder(dataStore)
+	// Deployments the previous process left pending have no known result
+	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return deployhistory.FinalizeInterruptedTx(tx, time.Now())
+	}); err != nil {
+		log.Warn().Err(err).Msg("unable to finalize interrupted stack deployments")
+	}
 	// Updates the previous process left pending have no known result; settle
 	// them before GitOps polling can start new ones
 	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -609,7 +617,8 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	}
 	sourceScheduler := scheduling.NewSourceScheduler(sched, dataStore, scheduling.Deployers{
 		Stack: func(ctx context.Context, stackID portainer.StackID) error {
-			return deployments.RedeployWhenChanged(updatehistory.WithRecorder(ctx, updateHistory), stackID, stackDeployer, dataStore, gitService, fileService)
+			ctx = deployhistory.WithRecorder(updatehistory.WithRecorder(ctx, updateHistory), deployHistory)
+			return deployments.RedeployWhenChanged(ctx, stackID, stackDeployer, dataStore, gitService, fileService)
 		},
 		StackExists: dataStore.Stack().Exists,
 		EdgeStackExists: func(edgeStackID portainer.EdgeStackID) (bool, error) {
@@ -706,6 +715,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		ShutdownTrigger:             shutdownTrigger,
 		StackDeployer:               stackDeployer,
 		UpdateHistory:               updateHistory,
+		DeployHistory:               deployHistory,
 		UpgradeService:              upgradeService,
 		AdminCreationDone:           adminCreationDone,
 		PendingActionsService:       pendingActionsService,

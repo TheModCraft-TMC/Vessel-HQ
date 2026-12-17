@@ -11,6 +11,8 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	portainerErrors "github.com/portainer/portainer/api/dataservices/errors"
+	"github.com/portainer/portainer/api/dataservices/nativeextension"
+	"github.com/portainer/portainer/api/nativeextensions"
 
 	"github.com/rs/zerolog/log"
 )
@@ -88,10 +90,25 @@ func (store *Store) ViewTx(fn func(dataservices.DataStoreTx) error) error {
 	})
 }
 
-// BackupTo backs up db to a provided writer.
-// It does hot backup and doesn't block other database reads and writes
+// BackupTo writes a compacted copy of the database to w, without the data
+// backupRewrites removes. It does not block other database reads and writes.
 func (store *Store) BackupTo(w io.Writer) error {
-	return store.connection.BackupTo(w)
+	return store.connection.BackupTo(w, backupRewrites())
+}
+
+// StripBackupSecrets removes the data backupRewrites removes from the database
+// file at path, so a backup taken before that data was excluded restores the
+// same way as a current one.
+func (store *Store) StripBackupSecrets(path string) error {
+	return store.connection.RewriteDatabaseFile(path, backupRewrites())
+}
+
+// backupRewrites lists the data that must not leave this host in a backup.
+// Webhook targets of image alerts can contain a credential.
+func backupRewrites() portainer.BackupRewrites {
+	return portainer.BackupRewrites{
+		nativeextension.BucketName: nativeextensions.StripNotificationTargets,
+	}
 }
 
 // CheckCurrentEdition checks if current edition is community edition

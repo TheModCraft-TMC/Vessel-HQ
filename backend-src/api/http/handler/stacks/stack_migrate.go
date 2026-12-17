@@ -227,7 +227,7 @@ func (handler *Handler) migrateComposeStack(r *http.Request, stack *portainer.St
 	}
 
 	// Deploy the stack
-	if err := composeDeploymentConfig.Deploy(context.TODO()); err != nil {
+	if err := handler.historyDeployment(composeDeploymentConfig, stack, handler.requestAttempt(r, portainer.StackDeploymentActionMigrate)).Deploy(context.TODO()); err != nil {
 		return httperror.InternalServerError(err.Error(), err)
 	}
 
@@ -254,7 +254,7 @@ func (handler *Handler) migrateSwarmStack(r *http.Request, stack *portainer.Stac
 	}
 
 	// Deploy the stack
-	if err := swarmDeploymentConfig.Deploy(context.TODO()); err != nil {
+	if err := handler.historyDeployment(swarmDeploymentConfig, stack, handler.requestAttempt(r, portainer.StackDeploymentActionMigrate)).Deploy(context.TODO()); err != nil {
 		return httperror.InternalServerError(err.Error(), err)
 	}
 

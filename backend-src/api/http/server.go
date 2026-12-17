@@ -74,6 +74,7 @@ import (
 	extensiontopology "github.com/portainer/portainer/api/nativeextensions/topology"
 	"github.com/portainer/portainer/api/pendingactions"
 	"github.com/portainer/portainer/api/platform"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/teardown"
 	"github.com/portainer/portainer/api/stacks/updatehistory"
@@ -121,6 +122,7 @@ type Server struct {
 	ShutdownTrigger             context.CancelFunc
 	StackDeployer               deployments.StackDeployer
 	UpdateHistory               *updatehistory.Recorder
+	DeployHistory               *deployhistory.Recorder
 	UpgradeService              upgrade.Service
 	AdminCreationDone           chan struct{}
 	PendingActionsService       *pendingactions.PendingActionsService
@@ -376,6 +378,7 @@ func (server *Server) Start(ctx context.Context) error {
 	stackHandler.ComposeStackManager = server.ComposeStackManager
 	stackHandler.StackDeployer = server.StackDeployer
 	stackHandler.UpdateHistory = server.UpdateHistory
+	stackHandler.DeployHistory = server.DeployHistory
 	nativeExtensionsHandler.Redeploy = stackHandler.RedeployFromExtension
 	nativeExtensionsHandler.ComposeStacks = stackHandler
 	nativeExtensionsHandler.LabelsRead = func(ctx context.Context, env, stack int, prefixes []string) (extensiondelivery.LabelSnapshot, error) {

@@ -252,6 +252,12 @@ export interface StackDeliverySnapshot {
     lastOutcome: string;
     /** Whether a webhook target is stored. The URL itself is never returned. */
     notifyConfigured?: boolean;
+    /**
+     * The schedule had a webhook target that a backup left out (URLs can
+     * contain credentials). Alerts need configuration: nothing is sent until an
+     * administrator enters a target again or removes the webhook.
+     */
+    notifyNeedsConfiguration?: boolean;
   };
   environmentId: number;
   stackId: number;

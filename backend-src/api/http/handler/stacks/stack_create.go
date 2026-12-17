@@ -8,6 +8,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -62,6 +63,9 @@ func (handler *Handler) stackCreate(w http.ResponseWriter, r *http.Request) *htt
 	if err != nil {
 		return httperror.InternalServerError("Unable to retrieve user details from authentication token", err)
 	}
+
+	// The builders record the deployment with this attempt
+	r = r.WithContext(deployhistory.WithAttempt(r.Context(), handler.DeployHistory, handler.requestAttempt(r, portainer.StackDeploymentActionCreate)))
 
 	switch stackType {
 	case "swarm":

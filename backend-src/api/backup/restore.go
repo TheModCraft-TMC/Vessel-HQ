@@ -50,6 +50,18 @@ func RestoreArchive(archive io.Reader, password string, filestorePath string, ga
 		return errors.Wrap(err, "cannot extract files from the archive. Please ensure the password is correct and try again")
 	}
 
+	// At some point, backups were created containing a subdirectory, now we need to handle both
+	restorePath, err = getRestoreSourcePath(restorePath)
+	if err != nil {
+		return errors.Wrap(err, "failed to restore from backup. Vessel HQ database missing from backup file")
+	}
+
+	// Done before the running database is closed, so a backup that cannot be
+	// prepared leaves the server as it was.
+	if err := stripBackupSecrets(restorePath, datastore); err != nil {
+		return err
+	}
+
 	unlock := gate.Lock()
 	defer unlock()
 
@@ -57,17 +69,35 @@ func RestoreArchive(archive io.Reader, password string, filestorePath string, ga
 		return errors.Wrap(err, "Failed to stop db")
 	}
 
-	// At some point, backups were created containing a subdirectory, now we need to handle both
-	restorePath, err = getRestoreSourcePath(restorePath)
-	if err != nil {
-		return errors.Wrap(err, "failed to restore from backup. Vessel HQ database missing from backup file")
-	}
-
 	if err := restoreFiles(restorePath, filestorePath); err != nil {
 		return errors.Wrap(err, "failed to restore the system state")
 	}
 
 	shutdownTrigger()
+	return nil
+}
+
+// stripBackupSecrets removes data that is no longer kept in backups, such as
+// image alert webhook targets, from the extracted database files. Backups taken
+// before that data was excluded still contain it.
+func stripBackupSecrets(dir string, datastore dataservices.DataStore) error {
+	for _, name := range []string{boltdb.DatabaseFileName, boltdb.EncryptedDatabaseFileName} {
+		path := filesystem.JoinPaths(dir, name)
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return errors.Wrap(err, "failed to read the database from the backup file")
+		}
+
+		if err := datastore.StripBackupSecrets(path); err != nil {
+			if errors.Is(err, boltdb.ErrNoEncryptionKey) || errors.Is(err, boltdb.ErrDecryptionFailed) {
+				return errors.Wrap(err, "failed to restore from backup. Its database is encrypted with a key this server does not have")
+			}
+
+			return errors.Wrap(err, "failed to prepare the database from the backup file")
+		}
+	}
+
 	return nil
 }
 

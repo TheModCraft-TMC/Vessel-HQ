@@ -42,6 +42,7 @@ type (
 		PendingActions() PendingActionsService
 		ActivityLog() ActivityLogService
 		ImageUpdateHistory() ImageUpdateHistoryService
+		StackDeployment() StackDeploymentService
 	}
 
 	DataStore interface {
@@ -56,6 +57,9 @@ type (
 		CheckCurrentEdition() error
 		Backup(path string) (string, error)
 		BackupTo(w io.Writer) error
+		// StripBackupSecrets removes data that must not leave this host
+		// from the database file at path, a copy restored from a backup.
+		StripBackupSecrets(path string) error
 		Export(filename string) (err error)
 
 		DataStoreTx
@@ -98,6 +102,23 @@ type (
 
 	ActivityLogService interface {
 		BaseCRUD[portainer.ActivityLog, portainer.ActivityLogID]
+	}
+
+	// StackDeploymentService stores the bounded deployment history of stacks
+	StackDeploymentService interface {
+		BaseCRUD[portainer.StackDeployment, portainer.StackDeploymentID]
+		// ReadByStack returns the entries of one stack, newest first
+		ReadByStack(stackID portainer.StackID) ([]portainer.StackDeployment, error)
+		// SaveFiles stores a copy of a stack's files under their hash
+		SaveFiles(files *portainer.StackDeploymentFiles) error
+		// ReadFiles returns the stored copy of a stack's files with the given hash
+		ReadFiles(stackID portainer.StackID, filesHash string) (*portainer.StackDeploymentFiles, error)
+		// HasFiles tells whether a copy of a stack's files with the given hash is stored
+		HasFiles(stackID portainer.StackID, filesHash string) (bool, error)
+		// ReadAllFiles returns every stored file copy
+		ReadAllFiles() ([]portainer.StackDeploymentFiles, error)
+		// DeleteByStack removes the history of a deleted stack
+		DeleteByStack(stackID portainer.StackID) error
 	}
 
 	// ImageUpdateHistoryService stores the bounded image update history of workloads
