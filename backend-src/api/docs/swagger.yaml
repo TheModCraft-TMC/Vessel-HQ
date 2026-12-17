@@ -5795,6 +5795,28 @@ definitions:
       version:
         type: integer
     type: object
+  registries.kubernetesSecretSync:
+    properties:
+      EndpointId:
+        example: 2
+        type: integer
+      EndpointName:
+        example: production
+        type: string
+      Error:
+        description: Why the last attempt in this request failed. Not set when listing.
+        example: 'dial tcp: connect: no route to host'
+        type: string
+      Namespaces:
+        description: Namespaces the registry is assigned to on this environment
+        items:
+          type: string
+        type: array
+      RetriesAutomatically:
+        description: False for Edge environments, which are only retried on request
+        example: true
+        type: boolean
+    type: object
   registries.registryCatalogResponse:
     properties:
       repositories:
@@ -5967,6 +5989,93 @@ definitions:
         description: Success indicates if the registry connection was successful
         example: true
         type: boolean
+    type: object
+  registries.registryResponse:
+    properties:
+      AccessToken:
+        description: Stores temporary access token
+        type: string
+      AccessTokenExpiry:
+        type: integer
+      Authentication:
+        description: Is authentication against this registry enabled
+        example: true
+        type: boolean
+      AuthorizedTeams:
+        description: Deprecated in DBVersion == 18
+        items:
+          type: integer
+        type: array
+      AuthorizedUsers:
+        description: Deprecated in DBVersion == 18
+        items:
+          type: integer
+        type: array
+      BaseURL:
+        description: Base URL, introduced for ProGet registry
+        example: registry.mydomain.tld:2375
+        type: string
+      Ecr:
+        $ref: '#/definitions/portainer.EcrData'
+      Github:
+        $ref: '#/definitions/portainer.GithubRegistryData'
+      Gitlab:
+        $ref: '#/definitions/portainer.GitlabRegistryData'
+      Id:
+        description: Registry Identifier
+        example: 1
+        type: integer
+      ManagementConfiguration:
+        $ref: '#/definitions/portainer.RegistryManagementConfiguration'
+      Name:
+        description: Registry Name
+        example: my-registry
+        type: string
+      Password:
+        description: Password or SecretAccessKey used to authenticate against this
+          registry
+        example: registry_password
+        type: string
+      PendingKubernetesSecretSync:
+        items:
+          $ref: '#/definitions/registries.kubernetesSecretSync'
+        type: array
+      Quay:
+        $ref: '#/definitions/portainer.QuayRegistryData'
+      RegistryAccesses:
+        $ref: '#/definitions/portainer.RegistryAccesses'
+      TeamAccessPolicies:
+        allOf:
+        - $ref: '#/definitions/portainer.TeamAccessPolicies'
+        description: Deprecated in DBVersion == 31
+      Type:
+        allOf:
+        - $ref: '#/definitions/portainer.RegistryType'
+        description: Registry Type (1 - Quay, 2 - Azure, 3 - Custom, 4 - Gitlab, 5
+          - ProGet, 6 - DockerHub, 7 - ECR, 8 - GitHub)
+        enum:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+        - 6
+        - 7
+        - 8
+      URL:
+        description: URL or IP address of the Docker registry
+        example: registry.mydomain.tld:2375
+        type: string
+      UserAccessPolicies:
+        allOf:
+        - $ref: '#/definitions/portainer.UserAccessPolicies'
+        description: |-
+          Deprecated fields
+          Deprecated in DBVersion == 31
+      Username:
+        description: Username or AccessKeyID used to authenticate against this registry
+        example: registry user
+        type: string
     type: object
   registries.registryTagsResponse:
     properties:
@@ -25106,9 +25215,10 @@ paths:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Success. For administrators, PendingKubernetesSecretSync lists
+            the Kubernetes environments whose pull secrets still need the saved credentials.
           schema:
-            $ref: '#/definitions/portainer.Registry'
+            $ref: '#/definitions/registries.registryResponse'
         "400":
           description: Invalid request
         "403":
@@ -25146,9 +25256,10 @@ paths:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Success. PendingKubernetesSecretSync lists the Kubernetes environments
+            whose pull secrets could not be updated yet; they are retried.
           schema:
-            $ref: '#/definitions/portainer.Registry'
+            $ref: '#/definitions/registries.registryResponse'
         "400":
           description: Invalid request
         "404":
@@ -25201,6 +25312,40 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: Configures a registry
+      tags:
+      - registries
+  /registries/{id}/kubernetes-secret-sync:
+    post:
+      description: |-
+        Write the saved registry credentials into the pull secrets of every Kubernetes environment still waiting for them.
+        Returns the environments that still failed.
+        **Access policy**: administrator
+      operationId: RegistryKubernetesSecretSync
+      parameters:
+      - description: Registry identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Environments that still need their pull secrets updated
+          schema:
+            items:
+              $ref: '#/definitions/registries.kubernetesSecretSync'
+            type: array
+        "400":
+          description: Invalid request
+        "404":
+          description: Registry not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Retry the Kubernetes pull secret sync of a registry
       tags:
       - registries
   /registries/{id}/v2/_catalog:
