@@ -50,17 +50,27 @@ func CreateBackupArchive(password string, gate *offlinegate.OfflineGate, datasto
 
 	archivePath, err := archive.TarGzDir(backupDirPath)
 	if err != nil {
+		removeIncompleteBackup(backupDirPath)
 		return "", errors.Wrap(err, "Failed to make an archive")
 	}
 
 	if password != "" {
 		archivePath, err = encrypt(archivePath, password)
 		if err != nil {
+			removeIncompleteBackup(backupDirPath)
 			return "", errors.Wrap(err, "Failed to encrypt backup with the password")
 		}
 	}
 
 	return archivePath, nil
+}
+
+// removeIncompleteBackup removes the folder of a failed backup, so no unencrypted copy of the
+// database or the stack files stays behind. The archive is written inside that folder.
+func removeIncompleteBackup(backupDirPath string) {
+	if err := os.RemoveAll(backupDirPath); err != nil {
+		log.Warn().Err(err).Msg("unable to remove the incomplete backup folder")
+	}
 }
 
 func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore dataservices.DataStore, filestorePath string) (_ string, err error) {
@@ -75,9 +85,7 @@ func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore datase
 	// A failed backup leaves no copy of the database or the stack files behind
 	defer func() {
 		if err != nil {
-			if removeErr := os.RemoveAll(backupDirPath); removeErr != nil {
-				log.Warn().Err(removeErr).Msg("unable to remove the incomplete backup folder")
-			}
+			removeIncompleteBackup(backupDirPath)
 		}
 	}()
 
@@ -111,7 +119,7 @@ func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore datase
 		return "", errors.Wrap(err, "Failed to read stacks")
 	}
 
-	if err := stackutils.RemoveGeneratedEnvFiles(stacks, backupDirPath); err != nil {
+	if err := stackutils.RemoveGeneratedEnvFiles(stacks, backupDirPath, true); err != nil {
 		return "", errors.Wrap(err, "Failed to leave stack env files out of the backup")
 	}
 
