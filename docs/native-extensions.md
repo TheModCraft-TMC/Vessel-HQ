@@ -466,6 +466,36 @@ verify that no other listener uses the dedicated volume before removing only the
 stale socket and restarting. The current development backend does not manage
 this recovery automatically; production lifecycle supervision remains future work.
 
+## Compose stack deployment (development)
+
+Native pages and stack actions get `props.compose` from the host (see
+`web-src/core/native-extensions/sdk.ts`). It needs these grants:
+
+```json
+{ "capability": "stacks.compose.deploy", "environmentIds": [1], "labelPrefixes": ["example."], "publishPorts": false }
+{ "capability": "stacks.labels.read", "environmentIds": [1], "ownedStacks": true, "labelPrefixes": ["example."] }
+{ "capability": "stacks.images.read", "environmentIds": [1], "ownedStacks": true }
+```
+
+| Call | Host operation | What it does |
+| --- | --- | --- |
+| `compose.plan(input)` | `stacks.compose.validate` | Checks the file and returns the host summary, without writing. |
+| `compose.deploy(input)` | `stacks.compose.deploy` | Plans, opens Vessel's review dialog, then creates or updates the stack. Resolves `undefined` on cancel. |
+| `compose.ownedStacks()` | `stacks.compose.owned` | Lists stacks this extension created and the environments it may deploy to. |
+| `compose.readLabels(target)` | `stacks.labels.read` | Container or service labels under the approved prefixes. |
+| `compose.readImages(target)` | `stacks.images.read` | Running image references and digests. |
+
+Mark secrets with `secret: true` and leave their value out. Vessel's dialog asks
+the administrator for them. On updates a variable sent without a value keeps the
+stored one. Pass the `version` from the last plan to reject a stack that changed
+in between. Refusals answer `400` (file or variables), `403` (scope or owner),
+`409` (collision, changed stack, Git stack, deployment running) or `429`. See
+the [design](planning/plugin-system.md#compose-stack-deployment-first-controlled-mutation)
+for the allowed Compose profile.
+
+An approved package that has both an `extension.page` and a
+`docker.stack.detail.action` slot now also renders as a page.
+
 ## Stack delivery extensions (development)
 
 The authoring packages now include [Stack GitOps](https://github.com/TheModCraft-TMC/Vessel-HQ-Extensions/blob/main/extensions/stack-gitops/README.md)

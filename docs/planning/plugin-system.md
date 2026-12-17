@@ -88,6 +88,31 @@ Revocation blocks new operations immediately and closes affected streams. Worker
 
 Settings/data are namespaced per extension. Keep secrets server-side, redact them from responses/logs, and prefer mediated operations over revealing secret values. Audit installation, approval, denial, privileged operations, revocation, builds, activation, and rollback with extension identity, initiating user/service grant, scope, outcome, and artifact identity.
 
+## Compose stack deployment (first controlled mutation)
+
+`stacks.compose.deploy` is the first capability that creates infrastructure. It
+lets a native page create Docker Compose stacks in approved environments and
+rewrite the stacks it created. Approval treats it like admin deploy rights on
+those environments: running containers from an image is close to root on the
+host. A malicious native package can already call admin APIs from the browser
+session, so these limits mainly contain bugs and untrusted Compose input. The
+approval screen says this and needs a separate acknowledgement.
+
+| Rule | How it is enforced |
+| --- | --- |
+| Separate scope | `stacks.compose.deploy` is environment-scoped and approved per package digest. `labelPrefixes` and `publishPorts` are part of the grant and can only narrow. |
+| Least privilege | New stacks record `ExtensionOwner` (registration and extension ID) on the stack. Updates need that owner; there is no grant to rewrite other stacks. |
+| Owned reads | `ownedStacks: true` lets `stacks.network.read`, `stacks.delivery.read`, `stacks.images.read` and `stacks.labels.read` reach only stacks the extension created. Writes on other capabilities still need explicit stack IDs. |
+| Untrusted Compose | A deny-by-default profile, enforced even for administrators: one YAML document, no anchors or merge keys, allow-listed keys only, literal images, named declared volumes, declared networks, no bind mounts, privileged mode, host namespaces, devices, capabilities, builds, hooks, providers, external volumes or networks, no published ports unless `publishPorts` was approved. A second typed check runs on the parsed project. |
+| Variables | Names must be valid and not reserved (`COMPOSE_`, `DOCKER_`, `BUILDKIT_`, `PORTAINER_`, `VESSEL_`, or present in the server environment). Values cannot hold quotes, `$`, `#`, backslashes, control characters or outer spaces. `${}` is only allowed in `environment` values. |
+| Labels | Written and read only under approved prefixes. Reserved namespaces (`com.docker.`, `io.portainer.`, `io.vesselhq.`, `traefik.`, `org.opencontainers.` and others) are refused. |
+| Collisions | A create with a name that any stack or Docker project in the environment already uses answers `409`. Nothing is cleaned up; a named Docker volume owned by another project also answers `409`. |
+| Review | The host plans the write first, then shows its own dialog: services, images, ports, volumes, file digest. Secret values are typed there and never reach extension code. Updates carry an opaque HMAC `version` and fail with `409` when the stack changed. |
+| Audit and rate | `extension.compose.requested`, `.accepted`, `.failed` and refusals go to the Activity log with names, images and the file digest, never values. At most 6 writes per minute per registration. |
+
+Not included yet: Swarm or Kubernetes targets, privileged profiles, updates of
+stacks the extension did not create, and service-side (gRPC) deployment.
+
 ## Background build and activation lifecycle
 
 Proposed flow: submitted → reviewed/approved → queued → building → validating → ready → active. Rejected/failed candidates never replace the active version. Disabling and removal are separately audited operations.
