@@ -259,7 +259,8 @@ func (h *Handler) planCompose(ctx context.Context, record domain.Record, grant d
 			return plan, nil, nil, httperror.BadRequest(err.Error(), nil)
 		}
 		variable := composeVariable{Name: entry.Name}
-		if _, ok := stored[entry.Name]; ok {
+		// A stored empty value counts as unset, so the dialog asks for it.
+		if stored[entry.Name] != "" {
 			variable.Stored = true
 		}
 		switch {

@@ -155,6 +155,14 @@ func TestComposeDeployCreatesAndUpdatesOwnedStacks(t *testing.T) {
 	require.True(t, fake.creates[0], "a new stack refuses every existing volume")
 	require.False(t, fake.creates[len(fake.creates)-1], "an update may reuse its own volumes")
 
+	// A stored empty value is missing, not kept.
+	fake.stored = []portainer.Pair{{Name: "SESSION_SECRET", Value: ""}}
+	dryUpdate := update
+	dryUpdate.Operation = "stacks.compose.validate"
+	emptyPlan := call(token, dryUpdate)
+	require.Equal(t, 200, emptyPlan.Code, emptyPlan.Body.String())
+	require.Contains(t, emptyPlan.Body.String(), `"missing":["SESSION_SECRET"]`)
+
 	// A stored value that does not fit stack.env is never written back.
 	fake.stored = []portainer.Pair{{Name: "SESSION_SECRET", Value: "a\nCOMPOSE_FILE=/etc/x"}}
 	require.Equal(t, 400, call(token, update).Code)
