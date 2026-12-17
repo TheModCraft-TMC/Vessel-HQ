@@ -223,6 +223,84 @@ test('removes a stored webhook target', async () => {
   );
 });
 
+test('asks for the webhook URL again after a restore', async () => {
+  invoke.mockReset();
+  const automation = {
+    version: 4,
+    enabled: true,
+    mode: 'monitor-only',
+    intervalMinutes: 30,
+    environmentId: 1,
+    stackId: 2,
+    lastCheck: 0,
+    lastOutcome: '',
+    notifyConfigured: false,
+    notifyNeedsConfiguration: true,
+  };
+  const snapshot = {
+    environmentId: 1,
+    stackId: 2,
+    name: 'Storefront',
+    images: [],
+    version: 'stack-revision',
+    automation,
+  };
+  invoke
+    .mockResolvedValueOnce(snapshot)
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({
+      ...snapshot,
+      automation: {
+        ...automation,
+        version: 5,
+        notifyConfigured: true,
+        notifyNeedsConfiguration: false,
+      },
+    });
+  const user = userEvent.setup();
+  const View = withTestQueryProvider(StackImageSchedules);
+  render(<View environmentId={1} />);
+
+  await user.selectOptions(screen.getByLabelText('Stack'), '2');
+  const warning = await screen.findByRole('alert');
+  expect(warning).toHaveTextContent('Alerts need configuration');
+  expect(warning).toHaveTextContent('not kept in backups');
+  const webhook = screen.getByLabelText('Notification webhook');
+  expect(webhook).toHaveAttribute('placeholder', 'Enter the webhook URL again');
+  expect(
+    screen.getByRole('checkbox', { name: 'Remove webhook' })
+  ).toBeInTheDocument();
+
+  await user.type(webhook, 'https://hooks.example.com/T0KEN');
+  await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith(
+      8,
+      'stacks.images.configure',
+      {
+        environmentId: 1,
+        stackId: 2,
+        automation: {
+          version: 4,
+          enabled: true,
+          mode: 'monitor-only',
+          intervalMinutes: 30,
+          notifyWebhookUrl: 'https://hooks.example.com/T0KEN',
+        },
+      },
+      { revision: 2, packageDigest: 'digest' }
+    )
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText('Notification webhook')).toHaveAttribute(
+      'placeholder',
+      'Configured. Enter a new URL to replace it'
+    )
+  );
+  expect(screen.queryByText('Alerts need configuration')).toBeNull();
+});
+
 test('explains a rejected webhook URL', async () => {
   // React Query reports failed mutations on the console.
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});

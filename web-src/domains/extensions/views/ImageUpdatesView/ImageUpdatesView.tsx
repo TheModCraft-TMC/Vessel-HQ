@@ -12,6 +12,7 @@ import type {
 } from '@/core/native-extensions/sdk';
 import { StackStatus, StackType, useStacks } from '@/domains/stacks';
 import { Button } from '@/ui/components/buttons';
+import { Alert } from '@/ui/components/feedback/Alert';
 import { Icon } from '@/ui/components/icons/Icon';
 
 import type { ExtensionPermission, ExtensionRecord } from '../../models/types';
@@ -377,6 +378,10 @@ function ScheduleForm({
   const intervalId = useId();
   const webhookId = useId();
   const scheduleAllowed = canSchedule && (mode !== 'automatic' || canUpdate);
+  // Backups leave webhook URLs out: after a restore the target is entered again.
+  const needsWebhook =
+    !policy?.notifyConfigured && !!policy?.notifyNeedsConfiguration;
+  const storedWebhook = !!policy?.notifyConfigured || needsWebhook;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -449,6 +454,13 @@ function ScheduleForm({
         />
       </div>
       <div className="flex flex-col gap-2">
+        {needsWebhook && (
+          <Alert color="warn" title="Alerts need configuration">
+            This schedule sent webhook alerts, but its URL is not kept in
+            backups. Enter the webhook URL again, or remove the webhook to turn
+            alerts off. No alerts are sent until then.
+          </Alert>
+        )}
         <label htmlFor={webhookId}>Notification webhook</label>
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -461,13 +473,15 @@ function ScheduleForm({
             placeholder={
               policy?.notifyConfigured
                 ? 'Configured. Enter a new URL to replace it'
-                : 'https://hooks.example.com/…'
+                : needsWebhook
+                  ? 'Enter the webhook URL again'
+                  : 'https://hooks.example.com/…'
             }
             value={webhook}
             disabled={save.isLoading || removeWebhook}
             onChange={(event) => setWebhook(event.target.value)}
           />
-          {policy?.notifyConfigured && (
+          {storedWebhook && (
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -482,7 +496,9 @@ function ScheduleForm({
         <p>
           {policy?.notifyConfigured
             ? 'Scheduled checks send one webhook notification per new image digest. The stored URL is not shown.'
-            : 'Optional. Scheduled checks send one notification per new image digest to a public http or https URL.'}
+            : needsWebhook
+              ? 'Scheduled checks send one notification per new image digest to a public http or https URL.'
+              : 'Optional. Scheduled checks send one notification per new image digest to a public http or https URL.'}
         </p>
       </div>
       {enabled && mode === 'automatic' && (
