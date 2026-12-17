@@ -1,6 +1,8 @@
 package sources
 
 import (
+	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -374,6 +376,66 @@ func TestGitSourceUpdateValidatesIntervalBeforeSaving(t *testing.T) {
 				require.Equal(t, "5m", stored.Interval)
 				require.Equal(t, "original", stored.Name)
 			}
+		})
+	}
+}
+
+// A source owner who is not an administrator may not repoint the repository of a stack that maps
+// a Vault source they may not read: the new repository would receive the mapped values
+func TestGitSourceUpdate_URLChangeNeedsSecretSourceAccess(t *testing.T) {
+	t.Parallel()
+
+	for _, mapped := range []bool{true, false} {
+		t.Run(fmt.Sprintf("stack maps an unreadable Vault source: %v", mapped), func(t *testing.T) {
+			t.Parallel()
+			_, store := datastore.MustNewTestStore(t, false, true)
+
+			const ownerID = portainer.UserID(2)
+			var gitID portainer.SourceID
+			require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+				require.NoError(t, tx.User().Create(&portainer.User{ID: ownerID, Role: portainer.StandardUserRole}))
+
+				vault := &portainer.Source{Name: "vault", Type: portainer.SourceTypeVault, AdministratorsOnly: true,
+					Vault: &portainer.VaultConfig{Address: "https://vault.example.test", KVVersion: 2}}
+				require.NoError(t, tx.Source().Create(adminUserContext, vault))
+
+				git := &portainer.Source{Name: "repo", Type: portainer.SourceTypeGit, OwnerID: ownerID, UserAccesses: []portainer.UserID{ownerID},
+					Git: &gittypes.GitSource{URL: "https://example.test/org/repo.git"}}
+				require.NoError(t, tx.Source().Create(adminUserContext, git))
+				gitID = git.ID
+
+				stack := &portainer.Stack{ID: 1, Name: "app", Type: portainer.DockerComposeStack}
+				require.NoError(t, tx.Workflow().Create(&portainer.Workflow{Artifacts: []portainer.Artifact{{
+					StackID: stack.ID, Files: []portainer.ArtifactFile{{SourceID: git.ID}},
+				}}}))
+				stack.WorkflowID = 1
+				if mapped {
+					stack.SecretMappings = []portainer.StackSecretMapping{{Name: "TOKEN", SourceID: vault.ID, Path: "kv/app", Key: "token"}}
+				}
+
+				return tx.Stack().Create(stack)
+			}))
+
+			body, err := json.Marshal(GitSourceUpdatePayload{URL: new("https://example.test/other/repo.git")})
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/gitops/sources/%d", gitID), bytes.NewReader(body))
+			req = withRoleSecurityContext(req, ownerID, portainer.StandardUserRole)
+
+			rr := httptest.NewRecorder()
+			newTestHandler(t, store).ServeHTTP(rr, req)
+
+			src, err := store.Source().Read(adminUserContext, gitID)
+			require.NoError(t, err)
+
+			if mapped {
+				require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+				require.Equal(t, "https://example.test/org/repo", src.Git.URL)
+				return
+			}
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			require.Equal(t, "https://example.test/other/repo", src.Git.URL)
 		})
 	}
 }

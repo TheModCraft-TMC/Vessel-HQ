@@ -203,6 +203,30 @@ func TestStackUpdateGit_SecretMappingAccess(t *testing.T) {
 	})
 }
 
+func TestStackUpdateGit_RefusesDroppingAnUnreadableMapping(t *testing.T) {
+	t.Parallel()
+	handler, store, stack, endpoint, user := setupSecretMappingGitStack(t)
+	private := createTestVaultSource(t, store, portainer.Source{Name: "private"})
+
+	// Dropping the mapping while changing the repository would let a stale copy of the stack,
+	// written by a concurrent operation, bring it back with the new repository
+	stored := []portainer.StackSecretMapping{{Name: "TOKEN", SourceID: private, Path: "kv/app", Key: "token"}}
+	stack.SecretMappings = stored
+	require.NoError(t, store.Stack().Update(stack.ID, stack))
+
+	rr := serveStackUpdateGit(t, handler, stack, endpoint, user, map[string]any{
+		"ConfigFilePath":          "docker-compose.yml",
+		"RepositoryReferenceName": "refs/heads/main",
+		"RepositoryURL":           "https://example.test/other.git",
+		"SecretMappings":          []portainer.StackSecretMapping{},
+	})
+	require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+
+	updated, err := store.Stack().Read(stack.ID)
+	require.NoError(t, err)
+	assert.Equal(t, stored, updated.SecretMappings)
+}
+
 // File updates, Git redeploys and migrations change what or where the stack deploys, so they
 // need access to every Vault source the stack maps
 func TestStackChanges_RefuseUnreadableStoredSecretSource(t *testing.T) {
@@ -238,7 +262,10 @@ func TestStackChanges_RefuseUnreadableStoredSecretSource(t *testing.T) {
 
 			updated, err := store.Stack().Read(stack.ID)
 			require.NoError(t, err)
-			assert.Equal(t, portainer.StackStatus(0), updated.Status)
+			assert.Equal(t, portainer.StackStatus(0), updated.Status, "no deployment started")
+			assert.Equal(t, endpoint.ID, updated.EndpointID, "the stack did not move")
+			assert.Equal(t, stack.Name, updated.Name)
+			assert.Zero(t, updated.UpdateDate, "nothing was saved")
 		})
 	}
 }

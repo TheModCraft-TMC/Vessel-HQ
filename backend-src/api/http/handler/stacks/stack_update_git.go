@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -209,7 +210,9 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 
 	stack.EntryPoint = cmp.Or(payload.ConfigFilePath, stack.EntryPoint)
 
-	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
+	// The stored mappings too: this request may change the repository, and a stale copy of the
+	// stack written by a concurrent operation could bring dropped mappings back
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, append(slices.Clone(stack.SecretMappings), payload.SecretMappings...)); httpErr != nil {
 		return httpErr
 	}
 
