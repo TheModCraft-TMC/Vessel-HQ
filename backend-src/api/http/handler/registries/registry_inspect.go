@@ -21,7 +21,7 @@ import (
 // @security jwt
 // @produce json
 // @param id path int true "Registry identifier"
-// @success 200 {object} portainer.Registry "Success"
+// @success 200 {object} registryResponse "Success. For administrators, PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets still need the saved credentials."
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied to access registry"
 // @failure 404 "Registry not found"
@@ -51,6 +51,18 @@ func (handler *Handler) registryInspect(w http.ResponseWriter, r *http.Request) 
 		return httperror.InternalServerError("Unable to retrieve info from request context", err)
 	}
 
-	hideFields(registry, !securityContext.IsAdmin)
-	return response.JSON(w, registry)
+	if !securityContext.IsAdmin {
+		hideFields(registry, true)
+
+		return response.JSON(w, registry)
+	}
+
+	pending, err := handler.pendingKubernetesSecretSyncs(handler.DataStore, registry)
+	if err != nil {
+		return httperror.InternalServerError("Unable to retrieve the pending Kubernetes secret syncs", err)
+	}
+
+	hideFields(registry, false)
+
+	return response.JSON(w, registryResponse{Registry: registry, PendingKubernetesSecretSync: pending})
 }

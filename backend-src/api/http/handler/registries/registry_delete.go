@@ -84,6 +84,7 @@ func (handler *Handler) registryDelete(w http.ResponseWriter, r *http.Request) *
 		Str("context", "RegistryDeleteHandler").
 		Msg("Flushed Helm registry cache due to registry deletion")
 
+	handler.removeKubernetesSecretSyncs(registry.ID)
 	handler.deleteKubernetesSecrets(handler.DataStore, registry)
 
 	return response.Empty(w)

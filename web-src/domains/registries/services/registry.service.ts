@@ -1,6 +1,7 @@
 import axios, { parseAxiosError } from '@/shared/http';
 import {
   Catalog,
+  KubernetesSecretSync,
   Registry,
   RegistryId,
 } from '@/domains/registries/models/registry';
@@ -33,6 +34,21 @@ export async function updateRegistry(
     return data;
   } catch (err) {
     throw parseAxiosError(err as Error, 'Unable to update registry');
+  }
+}
+
+/** Retries the Kubernetes pull secret sync and returns what still failed. */
+export async function retryKubernetesSecretSync(registryId: RegistryId) {
+  try {
+    const { data } = await axios.post<KubernetesSecretSync[]>(
+      `/registries/${registryId}/kubernetes-secret-sync`
+    );
+    return data;
+  } catch (err) {
+    throw parseAxiosError(
+      err as Error,
+      'Unable to update the Kubernetes pull secrets'
+    );
   }
 }
 

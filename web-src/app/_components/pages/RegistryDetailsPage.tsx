@@ -11,11 +11,20 @@ import {
   RegistryFormValues,
   valuesFromRegistry,
 } from '@/domains/registries/components/RegistryForm';
+import { KubernetesSecretSyncAlert } from '@/domains/registries/components/KubernetesSecretSyncAlert';
+import { KubernetesSecretSync } from '@/domains/registries/models/registry';
 import { queryKeys } from '@/domains/registries/queries/query-keys';
 import { useRegistries } from '@/domains/registries/queries/useRegistries';
 import { useRegistry } from '@/domains/registries/queries/useRegistry';
-import { updateRegistry } from '@/domains/registries/services/registry.service';
-import { notifySuccess } from '@/ui/components/toast/notifications';
+import {
+  retryKubernetesSecretSync,
+  updateRegistry,
+} from '@/domains/registries/services/registry.service';
+import { pluralize } from '@/shared/strings';
+import {
+  notifySuccess,
+  notifyWarning,
+} from '@/ui/components/toast/notifications';
 import { PageHeader } from '@/ui/layouts/view-layout';
 import { Widget, WidgetBody } from '@/ui/components/Widget';
 
@@ -50,6 +59,7 @@ export function RegistryDetailsContent({ registryId }: { registryId: number }) {
       existingNames={(registriesQuery.data || [])
         .filter((registry) => registry.Id !== registryId)
         .map((registry) => registry.Name)}
+      pendingSecretSync={registryQuery.data.PendingKubernetesSecretSync || []}
     />
   );
 }
@@ -58,28 +68,74 @@ function EditRegistry({
   registryId,
   initialValues,
   existingNames,
+  pendingSecretSync,
 }: {
   registryId: number;
   initialValues: RegistryFormValues;
   existingNames: string[];
+  pendingSecretSync: KubernetesSecretSync[];
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [values, setValues] = useState(initialValues);
+  // The latest save or retry result carries the failure reasons, which the
+  // registry details do not keep
+  const [lastSyncResult, setLastSyncResult] = useState<
+    KubernetesSecretSync[] | undefined
+  >();
+
   const updateRegistryMutation = useMutation(
     () => updateRegistry(registryId, toRegistryPayload(values)),
     {
       ...withError('Unable to update registry'),
-      onSuccess: async () => {
+      onSuccess: async (registry) => {
         await queryClient.invalidateQueries(queryKeys.base());
-        notifySuccess('Success', 'Registry successfully updated');
-        router.push('/registries');
+
+        const pending = registry.PendingKubernetesSecretSync || [];
+        if (pending.length === 0) {
+          notifySuccess('Success', 'Registry successfully updated');
+          router.push('/registries');
+          return;
+        }
+
+        // Stay here so the administrator sees what still needs updating
+        setLastSyncResult(pending);
+        setValues((current) => ({ ...current, Password: '' }));
+        notifyWarning(
+          'Registry saved',
+          `${pending.length} Kubernetes ${pluralize(pending.length, 'environment')} still ${pluralize(pending.length, 'has', 'have')} the old pull secret`
+        );
+      },
+    }
+  );
+
+  const retryMutation = useMutation(
+    () => retryKubernetesSecretSync(registryId),
+    {
+      ...withError('Unable to update the Kubernetes pull secrets'),
+      onSuccess: async (pending) => {
+        setLastSyncResult(pending);
+        await queryClient.invalidateQueries(queryKeys.item(registryId));
+
+        if (pending.length === 0) {
+          notifySuccess('Success', 'Kubernetes pull secrets updated');
+        } else {
+          notifyWarning(
+            'Not updated yet',
+            `${pending.length} Kubernetes ${pluralize(pending.length, 'environment')} could not be reached`
+          );
+        }
       },
     }
   );
 
   return (
     <PageContent>
+      <KubernetesSecretSyncAlert
+        pending={lastSyncResult ?? pendingSecretSync}
+        onRetry={() => retryMutation.mutate()}
+        isRetrying={retryMutation.isLoading}
+      />
       <Widget>
         <WidgetBody>
           <RegistryForm

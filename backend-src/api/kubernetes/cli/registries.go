@@ -41,9 +41,45 @@ func (kcl *KubeClient) DeleteRegistrySecret(registry portainer.RegistryID, names
 }
 
 func (kcl *KubeClient) CreateRegistrySecret(registry *portainer.Registry, namespace string) error {
-	username, password, err := registryutils.GetRegEffectiveCredential(registry)
+	secret, err := buildRegistrySecret(registry)
 	if err != nil {
 		return err
+	}
+
+	if _, err := kcl.cli.CoreV1().Secrets(namespace).Create(context.TODO(), secret, metav1.CreateOptions{}); err != nil && !k8serrors.IsAlreadyExists(err) {
+		return errors.Wrap(err, "failed saving secret")
+	}
+
+	return nil
+}
+
+// UpsertRegistrySecret writes the registry pull secret in the namespace with the
+// registry's current credentials. It updates an existing secret in place, so the
+// namespace is never left without one when a call fails.
+func (kcl *KubeClient) UpsertRegistrySecret(ctx context.Context, registry *portainer.Registry, namespace string) error {
+	secret, err := buildRegistrySecret(registry)
+	if err != nil {
+		return err
+	}
+
+	secrets := kcl.cli.CoreV1().Secrets(namespace)
+
+	_, err = secrets.Update(ctx, secret, metav1.UpdateOptions{})
+	if k8serrors.IsNotFound(err) {
+		_, err = secrets.Create(ctx, secret, metav1.CreateOptions{})
+	}
+
+	if err != nil {
+		return errors.Wrap(err, "failed saving secret")
+	}
+
+	return nil
+}
+
+func buildRegistrySecret(registry *portainer.Registry) (*v1.Secret, error) {
+	username, password, err := registryutils.GetRegEffectiveCredential(registry)
+	if err != nil {
+		return nil, err
 	}
 
 	config := dockerConfig{
@@ -57,10 +93,10 @@ func (kcl *KubeClient) CreateRegistrySecret(registry *portainer.Registry, namesp
 
 	configByte, err := json.Marshal(config)
 	if err != nil {
-		return errors.Wrap(err, "failed marshal config")
+		return nil, errors.Wrap(err, "failed marshal config")
 	}
 
-	secret := &v1.Secret{
+	return &v1.Secret{
 		TypeMeta: metav1.TypeMeta{
 			APIVersion: "v1",
 			Kind:       "Secret",
@@ -79,13 +115,7 @@ func (kcl *KubeClient) CreateRegistrySecret(registry *portainer.Registry, namesp
 			secretDockerConfigKey: configByte,
 		},
 		Type: v1.SecretTypeDockerConfigJson,
-	}
-
-	if _, err := kcl.cli.CoreV1().Secrets(namespace).Create(context.TODO(), secret, metav1.CreateOptions{}); err != nil && !k8serrors.IsAlreadyExists(err) {
-		return errors.Wrap(err, "failed saving secret")
-	}
-
-	return nil
+	}, nil
 }
 
 func (cli *KubeClient) IsRegistrySecret(namespace, secretName string) (bool, error) {
