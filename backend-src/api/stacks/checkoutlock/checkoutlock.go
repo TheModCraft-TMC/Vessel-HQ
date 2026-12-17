@@ -5,6 +5,7 @@ package checkoutlock
 
 import (
 	"sync"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 )
@@ -27,13 +28,21 @@ func Lock(stackID portainer.StackID) (unlock func()) {
 	return sync.OnceFunc(m.Unlock)
 }
 
-// TryLock is Lock for readers that must not wait for a fetch. It reports false,
-// with nothing locked, while the checkout is being replaced.
-func TryLock(stackID portainer.StackID) (unlock func(), ok bool) {
+// TryLock is Lock for readers that must not wait for a fetch. It waits at most
+// for wait, long enough for a holder that only checks the stack status, and
+// reports false, with nothing locked, while the checkout is being replaced.
+func TryLock(stackID portainer.StackID, wait time.Duration) (unlock func(), ok bool) {
 	m := mutex(stackID)
-	if !m.TryLock() {
-		return func() {}, false
+	deadline := time.Now().Add(wait)
+	for !m.TryLock() {
+		if !time.Now().Before(deadline) {
+			return func() {}, false
+		}
+
+		time.Sleep(retryInterval)
 	}
 
 	return sync.OnceFunc(m.Unlock), true
 }
+
+const retryInterval = 10 * time.Millisecond

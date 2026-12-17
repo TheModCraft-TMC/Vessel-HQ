@@ -41,6 +41,9 @@ const (
 	fetchingNote       = "A Git fetch was replacing the files, so no copy was kept"
 	notFetchedNote     = "The repository could not be fetched, so no files were deployed"
 	readTimeout        = 30 * time.Second
+	// checkoutWait covers a GitOps run that holds the checkout only to see that
+	// the stack is deploying; a fetch takes longer
+	checkoutWait = time.Second
 )
 
 // Actor is who started a deployment.
@@ -223,7 +226,7 @@ func (run *Run) capture(ctx context.Context, stack *portainer.Stack) {
 	if stack.WorkflowID != 0 {
 		// The stored commit and the files must come from the same checkout. A
 		// deployment never waits for a fetch: it then keeps no copy.
-		unlock, ok := checkoutlock.TryLock(stack.ID)
+		unlock, ok := checkoutlock.TryLock(stack.ID, checkoutWait)
 		defer unlock()
 
 		run.captureGit(stack)
