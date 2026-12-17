@@ -186,7 +186,8 @@ Settings responses use `Cache-Control: no-store`. Registration responses exclude
 all settings. Reads, updates and resets are audited transactionally with package
 identity and settings version, excluding configuration keys and values. Failed
 writes or audits preserve the previous settings. Secrets remain in the server
-datastore under its existing storage/backup protections; this slice adds no
+datastore under its existing storage/backup protections (unlike image alert
+webhook URLs, extension secret settings are included in backups); this slice adds no
 separate field encryption or external secret manager integration. Protect datastore
 backups as credentials. Native UI remains trusted code in the current browser
 context, so write-only responses do not isolate secrets while an administrator
@@ -512,6 +513,23 @@ host-side, outside the schedule, and returns only `notifyConfigured: true|false`
 in the configure response, `stacks.images.read` and the registration list. It is
 never written to the Activity log or server logs (logs name the host at most),
 and extension backends cannot read it.
+
+System backups leave the URL out, because it can contain a credential. The
+backup database copy is compacted, so earlier URLs left in freed database pages
+are not copied either; the JSON export never contained it. Restoring a backup,
+also one taken before this change, drops the URLs and their delivery state, so
+nothing is sent to a missing target. Each schedule that had a URL then reports
+`notifyConfigured: false` and `notifyNeedsConfiguration: true`: the Image
+updates page shows that alerts need configuration until an administrator enters
+the URL again or removes the webhook (`""`). Saving the schedule without a URL
+keeps the flag. Digests notified before the backup may be notified once more
+after the URL is entered again.
+
+Because a restore rewrites the backup's database before installing it, a backup
+of an encrypted database (`portainer.edb`) restores only on a server that runs
+with the same encryption key; otherwise the restore is refused and the running
+server is left as it was. While a backup is written, the data folder needs free
+space for two extra copies of the database.
 
 When a scheduled check (monitor-only or automatic) finds a registry digest that
 a workload does not run, Vessel sends one `POST` per schedule, repository and new

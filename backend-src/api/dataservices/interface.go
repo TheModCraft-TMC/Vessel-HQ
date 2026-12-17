@@ -56,6 +56,9 @@ type (
 		CheckCurrentEdition() error
 		Backup(path string) (string, error)
 		BackupTo(w io.Writer) error
+		// StripBackupSecrets removes data that must not leave this host
+		// from the database file at path, a copy restored from a backup.
+		StripBackupSecrets(path string) error
 		Export(filename string) (err error)
 
 		DataStoreTx
