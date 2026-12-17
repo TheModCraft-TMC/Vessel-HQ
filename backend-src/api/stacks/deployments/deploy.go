@@ -16,6 +16,7 @@ import (
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/scheduler"
+	"github.com/portainer/portainer/api/stacks/checkoutlock"
 	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/api/stacks/updatehistory"
@@ -200,6 +201,10 @@ func redeployWhenChangedSecondStage(
 	var gitCommitChangedOrForceUpdate bool
 
 	if !stack.FromAppTemplate {
+		// Deployments that start meanwhile keep no copy of files being replaced
+		unlockCheckout := checkoutlock.Lock(stack.ID)
+		defer unlockCheckout()
+
 		updated, newHash, err := update.UpdateGitObject(ctx, gitService, fmt.Sprintf("stack:%d", stack.ID), gitConfig, false, stack.ProjectPath)
 		if err != nil {
 			if txErr := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -227,6 +232,7 @@ func redeployWhenChangedSecondStage(
 		}); txErr != nil {
 			return fmt.Errorf("failed to persist git sync status for stack %d: %w", stack.ID, txErr)
 		}
+		unlockCheckout()
 
 		if updated {
 			gitConfig.ConfigHash = newHash

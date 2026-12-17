@@ -15,6 +15,7 @@ import (
 	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/filesystem"
 	gittypes "github.com/portainer/portainer/api/git/types"
+	"github.com/portainer/portainer/api/stacks/checkoutlock"
 
 	"github.com/stretchr/testify/require"
 )
@@ -480,4 +481,70 @@ func TestRepeatedAutomatedFailuresAndUnreadableFilesFoldToo(t *testing.T) {
 	require.Len(t, entries, 3)
 	require.Equal(t, unreadableNote, entries[0].FilesNote)
 	require.Equal(t, 2, entries[0].Repeats)
+}
+
+// Not parallel: the checkout lock is shared by every test of stack 3
+func TestADeploymentDuringAFetchKeepsNoCopy(t *testing.T) {
+	f := gitFixture(t, "")
+	stored := *f.stack
+	stored.GitCheckoutCommit = strings.Repeat("a", 40)
+	require.NoError(t, f.store.Stack().Update(f.stack.ID, &stored))
+
+	unlock := checkoutlock.Lock(f.stack.ID)
+	f.deploy(t, manual, nil)
+	unlock()
+
+	entry := f.entries(t)[0]
+	require.False(t, entry.FilesStored)
+	require.Empty(t, entry.FilesHash)
+	require.Equal(t, fetchingNote, entry.FilesNote)
+	require.Equal(t, strings.Repeat("a", 40), entry.Commit, "the commit is still known")
+
+	f.deploy(t, manual, nil)
+	require.True(t, f.entries(t)[0].FilesStored, "the copy is kept once the fetch is done")
+}
+
+func TestAnOlderDeploymentRecordDoesNotNameTheCheckout(t *testing.T) {
+	t.Parallel()
+
+	f := gitFixture(t, "")
+	stored := *f.stack
+	stored.GitCheckoutCommit = strings.Repeat("b", 40)
+	require.NoError(t, f.store.Stack().Update(f.stack.ID, &stored))
+
+	// A failed GitOps deployment put back the record of commit A, but the checkout
+	// holds commit B, which the Git source fetched
+	f.stack.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{
+		RepositoryURL: "https://git.example.com/org/old",
+		ReferenceName: "refs/heads/old",
+		ConfigHash:    strings.Repeat("a", 40),
+	}
+
+	f.deploy(t, Attempt{Action: portainer.StackDeploymentActionMigrate}, nil)
+
+	entry := f.entries(t)[0]
+	require.Equal(t, strings.Repeat("b", 40), entry.Commit)
+	require.Equal(t, "https://git.example.com/org/stacks", entry.RepositoryURL)
+	require.Equal(t, "refs/heads/main", entry.ReferenceName)
+}
+
+func TestRunsFromOtherRepositoriesOrEntryPointsDoNotFold(t *testing.T) {
+	t.Parallel()
+
+	f := gitFixture(t, "")
+	stored := *f.stack
+	stored.GitCheckoutCommit = strings.Repeat("c", 40)
+	require.NoError(t, f.store.Stack().Update(f.stack.ID, &stored))
+
+	for _, url := range []string{"https://git.example.com/org/one", "https://git.example.com/org/two"} {
+		f.stack.CurrentDeploymentInfo = &portainer.StackDeploymentInfo{RepositoryURL: url, ReferenceName: "refs/heads/main", ConfigHash: strings.Repeat("c", 40)}
+		f.deploy(t, gitOps, errors.New("failed"))
+	}
+	require.Len(t, f.entries(t), 2)
+
+	for _, entryPoint := range []string{"missing-one.yml", "missing-two.yml"} {
+		f.stack.EntryPoint = entryPoint
+		f.deploy(t, gitOps, errors.New("failed"))
+	}
+	require.Len(t, f.entries(t), 4)
 }

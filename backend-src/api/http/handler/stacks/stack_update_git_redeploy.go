@@ -16,6 +16,7 @@ import (
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
 	k "github.com/portainer/portainer/api/kubernetes"
+	"github.com/portainer/portainer/api/stacks/checkoutlock"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -205,6 +206,10 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 	}
 
 	previousCheckout := stack.GitCheckoutCommit
+	// Deployments that start meanwhile keep no copy of files being replaced
+	unlockCheckout := checkoutlock.Lock(stack.ID)
+	defer unlockCheckout()
+
 	// Record the commit of this checkout: validation reads it and the remote unpacker deploys it
 	newHash, clean, err := git.CloneWithBackupAndCommit(r.Context(), handler.GitService, handler.FileService, cloneOptions)
 	if err != nil {
@@ -224,6 +229,9 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 	// abandonCheckout puts the previous checkout back when another deployment
 	// started while the repository was cloned
 	abandonCheckout := func() {
+		unlock := checkoutlock.Lock(stack.ID)
+		defer unlock()
+
 		if err := git.RestoreBackup(stack.ProjectPath); err != nil {
 			log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to restore the previous checkout")
 			return
@@ -259,6 +267,7 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 
 		return errRedeployInProgress()
 	}
+	unlockCheckout()
 
 	oldConfigHash := gitConfig.ConfigHash
 	gitConfig.ConfigHash = newHash

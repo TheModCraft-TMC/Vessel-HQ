@@ -17,6 +17,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/gitops/workflows"
+	"github.com/portainer/portainer/api/stacks/checkoutlock"
 	"github.com/portainer/portainer/api/stacks/projectfiles"
 
 	"github.com/rs/zerolog/log"
@@ -37,6 +38,7 @@ const (
 	tooLargeNote       = "The stack files are larger than 256 KiB, so no copy was kept"
 	generatedNote      = "The stack declares a file Vessel generates, so no copy was kept"
 	changedNote        = "The Git checkout changed while the files were read, so no copy was kept"
+	fetchingNote       = "A Git fetch was replacing the files, so no copy was kept"
 	notFetchedNote     = "The repository could not be fetched, so no files were deployed"
 	readTimeout        = 30 * time.Second
 )
@@ -219,7 +221,17 @@ var errNotFetched = errors.New("the repository could not be fetched")
 // never fails the deployment: the entry then says why it has no copy.
 func (run *Run) capture(ctx context.Context, stack *portainer.Stack) {
 	if stack.WorkflowID != 0 {
+		// The stored commit and the files must come from the same checkout. A
+		// deployment never waits for a fetch: it then keeps no copy.
+		unlock, ok := checkoutlock.TryLock(stack.ID)
+		defer unlock()
+
 		run.captureGit(stack)
+		if !ok {
+			run.entry.FilesNote = fetchingNote
+
+			return
+		}
 	}
 
 	if slices.ContainsFunc(append([]string{stack.EntryPoint}, stack.AdditionalFiles...), declaresGeneratedFile) {
@@ -278,6 +290,13 @@ func (run *Run) captureGit(stack *portainer.Stack) {
 			// The commit recorded with the checkout, which a fetch updates with the files
 			run.checkout = stored.GitCheckoutCommit
 			run.entry.Commit = cmp.Or(stored.GitCheckoutCommit, run.entry.Commit)
+		}
+
+		if run.checkout != "" && deployment.ConfigHash != "" && !strings.EqualFold(deployment.ConfigHash, run.checkout) {
+			// A failed GitOps deployment keeps the previous deployment record but the
+			// new checkout, which the Git source fetched
+			run.entry.RepositoryURL = ""
+			run.entry.ReferenceName = ""
 		}
 
 		src, file, err := workflows.GitSourceAndArtifactForStack(tx, source.InsecureNewAdminContext(), stack.WorkflowID, stack.ID)
@@ -441,8 +460,9 @@ func (run *Run) mergeRepeatTx(tx dataservices.DataStoreTx) (bool, error) {
 // sameRun tells two finished entries apart only by when they ran.
 func sameRun(a, b portainer.StackDeployment) bool {
 	return a.Outcome == b.Outcome && a.Message == b.Message && a.Action == b.Action && a.Trigger == b.Trigger &&
-		a.Commit == b.Commit && a.FilesHash == b.FilesHash && a.FilesNote == b.FilesNote &&
-		a.EnvironmentID == b.EnvironmentID && a.ReferenceName == b.ReferenceName
+		a.Commit == b.Commit && a.FilesHash == b.FilesHash && a.FilesStored == b.FilesStored && a.FilesNote == b.FilesNote &&
+		a.EnvironmentID == b.EnvironmentID && a.RepositoryURL == b.RepositoryURL && a.ReferenceName == b.ReferenceName &&
+		a.EntryPoint == b.EntryPoint
 }
 
 func automated(trigger portainer.StackDeploymentTrigger) bool {
