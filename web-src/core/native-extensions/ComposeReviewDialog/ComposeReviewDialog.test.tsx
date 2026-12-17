@@ -75,3 +75,27 @@ it('cancels without values', async () => {
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(onSubmit).toHaveBeenCalledWith();
 });
+
+it('renders a summary whose lists are missing', () => {
+  render(
+    <ComposeReviewDialog
+      extensionName="Release deployer"
+      plan={{
+        ...plan,
+        summary: {
+          ...plan.summary,
+          volumes: null as unknown as string[],
+          services: [
+            {
+              ...plan.summary.services[0],
+              volumes: null as unknown as string[],
+            },
+          ],
+        },
+      }}
+      secrets={[]}
+      onSubmit={vi.fn()}
+    />
+  );
+  expect(screen.getByText(/Docker volumes: none/)).toBeVisible();
+});

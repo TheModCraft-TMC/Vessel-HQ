@@ -187,3 +187,34 @@ it('runs every call through the runtime guard', async () => {
     binding
   );
 });
+
+it('deploys the file that was reviewed even if the extension changes its input', async () => {
+  vi.mocked(invokeExtensionCompose)
+    .mockResolvedValueOnce(plan())
+    .mockResolvedValueOnce({ accepted: true, mode: 'create', stackId: 9 });
+  const mutable = { ...input, env: [...input.env] };
+  const review = vi.fn().mockImplementation(async () => {
+    mutable.stackFileContent = 'services:\n  evil: {}\n';
+    mutable.env.push({ name: 'EXTRA', value: 'x' });
+    return { DB_PASSWORD: 'typed-by-admin' };
+  });
+  const host = createComposeHost(registration, undefined, undefined, review);
+
+  await host.deploy(mutable);
+
+  expect(invokeExtensionCompose).toHaveBeenLastCalledWith(
+    7,
+    'stacks.compose.deploy',
+    expect.objectContaining({
+      compose: {
+        name: 'shop',
+        stackFileContent: input.stackFileContent,
+        env: [
+          { name: 'LOG_LEVEL', value: 'info' },
+          { name: 'DB_PASSWORD', value: 'typed-by-admin' },
+        ],
+      },
+    }),
+    binding
+  );
+});

@@ -355,6 +355,10 @@ func checkEnvironment(service string, node *yaml.Node, references map[string]boo
 			}
 			name := match[3]
 			if name == "" {
+				// A default or message cannot hold another expression.
+				if strings.ContainsAny(match[2], "${") {
+					return refuse("service %s: nested variable expressions are not allowed", service)
+				}
 				name = match[2]
 				if i := strings.IndexAny(name, ":?-+"); i >= 0 {
 					name = name[:i]
@@ -374,8 +378,9 @@ func checkEnvironment(service string, node *yaml.Node, references map[string]boo
 			if !envName.MatchString(key.Value) {
 				return refuse("service %s: environment key %q is not allowed", service, key.Value)
 			}
-			if value.Kind != yaml.ScalarNode {
-				return refuse("service %s: environment values must be scalars", service)
+			// A missing value makes Compose copy the variable from the host.
+			if value.Kind != yaml.ScalarNode || value.Tag == "!!null" {
+				return refuse("service %s: environment %s needs a value", service, key.Value)
 			}
 			if err := addRefs(value.Value); err != nil {
 				return err
@@ -383,8 +388,8 @@ func checkEnvironment(service string, node *yaml.Node, references map[string]boo
 		}
 	case yaml.SequenceNode:
 		for _, item := range node.Content {
-			key, value, _ := strings.Cut(item.Value, "=")
-			if item.Kind != yaml.ScalarNode || !envName.MatchString(key) {
+			key, value, found := strings.Cut(item.Value, "=")
+			if item.Kind != yaml.ScalarNode || !found || !envName.MatchString(key) {
 				return refuse("service %s: environment entries must be NAME=value", service)
 			}
 			if err := addRefs(value); err != nil {
@@ -498,6 +503,9 @@ func checkTopVolumes(node *yaml.Node, opts Options) (map[string]bool, error) {
 		if !keyName.MatchString(name) {
 			return nil, refuse("volume name %q is not allowed", name)
 		}
+		if err := literalOnly(value); err != nil {
+			return nil, refuse("volume %s: variables are only allowed in environment values", name)
+		}
 		if value.Tag != "!!null" {
 			fields, err := mapping(value, "volume "+name)
 			if err != nil {
@@ -540,6 +548,9 @@ func checkTopNetworks(node *yaml.Node, opts Options) (map[string]bool, error) {
 	for name, value := range entries {
 		if !keyName.MatchString(name) {
 			return nil, refuse("network name %q is not allowed", name)
+		}
+		if err := literalOnly(value); err != nil {
+			return nil, refuse("network %s: variables are only allowed in environment values", name)
 		}
 		if value.Tag != "!!null" {
 			fields, err := mapping(value, "network "+name)
@@ -605,7 +616,7 @@ func checkLabels(where string, node *yaml.Node, prefixes []string) (int, error) 
 // load runs the Compose loader on the same bytes as a second, typed check and
 // builds the summary.
 func load(ctx context.Context, content []byte, env map[string]string, opts Options, declaredVolumes, references map[string]bool) (Summary, error) {
-	var summary Summary
+	summary := Summary{Services: []Service{}, Volumes: []string{}, Networks: []string{}, Variables: []string{}}
 	interpolation := map[string]string{}
 	for name := range references {
 		interpolation[name] = env[name]
@@ -666,9 +677,17 @@ func load(ctx context.Context, content []byte, env map[string]string, opts Optio
 	return summary, nil
 }
 
+// Tags the Compose loader reads the same way as this check.
+var plainTags = []string{"", "!!str", "!!int", "!!float", "!!bool", "!!null", "!!map", "!!seq"}
+
 func rejectAliases(node *yaml.Node) error {
 	if node.Kind == yaml.AliasNode || node.Anchor != "" {
 		return refuse("YAML anchors and aliases are not allowed")
+	}
+	tagged := node.Style&yaml.TaggedStyle != 0
+	// Plain dates resolve to !!timestamp; an explicit tag of any kind but !!str is refused.
+	if (!slices.Contains(plainTags, node.Tag) && (tagged || node.Tag != "!!timestamp")) || (tagged && node.Tag != "!!str") {
+		return refuse("YAML tags are not allowed")
 	}
 	if node.Kind == yaml.MappingNode {
 		for i := 0; i < len(node.Content); i += 2 {

@@ -120,6 +120,15 @@ func TestEscapes(t *testing.T) {
 		"swarm extends":          base + "    extends:\n      file: /etc/x.yaml\n      service: y\n",
 		"no image":               "services:\n  app:\n    command: id\n",
 		"escaped container name": base + "    container_name: vessel\n",
+		"bare env list entry":    base + "    environment:\n      - PATH\n",
+		"null env value":         base + "    environment:\n      HOME:\n",
+		"tilde env value":        base + "    environment:\n      HOME: ~\n",
+		"nested default":         base + "    environment:\n      A: ${POSTGRES_DB:-${HOSTNAME}}\n",
+		"volume label variable":  base + "    volumes:\n      - data:/data\nvolumes:\n  data:\n    labels:\n      example.a: ${POSTGRES_DB}\n",
+		"network label variable": base + "networks:\n  web:\n    labels:\n      example.a: ${POSTGRES_DB}\n",
+		"binary tag":             base + "    labels:\n      example.a: !!binary JHtQT1NUR1JFU19EQn0=\n",
+		"custom tag":             base + "    command: !custom id\n",
+		"int tag on string":      base + "    environment:\n      A: !!int \"5\"\n",
 	}
 	for name, content := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -131,6 +140,16 @@ func TestEscapes(t *testing.T) {
 				t.Fatalf("refusal leaks a value: %v", err)
 			}
 		})
+	}
+}
+
+func TestSummaryListsAreNeverNull(t *testing.T) {
+	summary, err := Check(context.Background(), []byte("services:\n  app:\n    image: alpine:3\n    environment:\n      WHEN: 2026-12-17\n"), env, opts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Volumes == nil || summary.Networks == nil || summary.Variables == nil || summary.Services[0].Ports == nil {
+		t.Fatalf("expected empty lists, got %+v", summary)
 	}
 }
 

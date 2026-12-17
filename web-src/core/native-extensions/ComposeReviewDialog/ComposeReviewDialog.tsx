@@ -69,20 +69,20 @@ export function ComposeReviewDialog({
             </tr>
           </thead>
           <tbody>
-            {summary.services.map((service) => (
+            {(summary.services ?? []).map((service) => (
               <tr key={service.name}>
                 <td>{service.name}</td>
                 <td>
                   <code className={styles.image}>{service.image}</code>
                 </td>
-                <td>{service.ports.join(', ') || 'none'}</td>
-                <td>{service.volumes.join(', ') || 'none'}</td>
+                <td>{(service.ports ?? []).join(', ') || 'none'}</td>
+                <td>{(service.volumes ?? []).join(', ') || 'none'}</td>
               </tr>
             ))}
           </tbody>
         </table>
         <p className="text-muted">
-          Docker volumes: {summary.volumes.join(', ') || 'none'}. File{' '}
+          Docker volumes: {(summary.volumes ?? []).join(', ') || 'none'}. File{' '}
           <code>{plan.fileDigest.slice(0, 19)}…</code>
         </p>
         {secrets.length > 0 && (

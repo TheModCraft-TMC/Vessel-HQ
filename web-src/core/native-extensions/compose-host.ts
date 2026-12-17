@@ -26,6 +26,27 @@ interface Registration {
   name: string;
 }
 
+/**
+ * Copies the extension's input into plain host-owned values once, so the file
+ * the administrator reviews is the file that is deployed.
+ */
+function snapshot(input: ComposeDeployInput): ComposeDeployInput {
+  return {
+    environmentId: Number(input.environmentId),
+    stackId: input.stackId === undefined ? undefined : Number(input.stackId),
+    version: input.version === undefined ? undefined : String(input.version),
+    name: String(input.name),
+    stackFileContent: String(input.stackFileContent),
+    env: Array.from(input.env, (entry) => ({
+      name: String(entry.name),
+      value: entry.value === undefined ? undefined : String(entry.value),
+      secret: entry.secret === true,
+      description:
+        entry.description === undefined ? undefined : String(entry.description),
+    })),
+  };
+}
+
 /** Plain variables are sent with the plan; secrets only after the host dialog. */
 function plainEnv(input: ComposeDeployInput) {
   return input.env.map((entry) =>
@@ -66,6 +87,9 @@ export function createComposeHost(
     return guard ? guard.run(task) : task();
   }
   function plan(input: ComposeDeployInput) {
+    return planSnapshot(snapshot(input));
+  }
+  function planSnapshot(input: ComposeDeployInput) {
     return run(() =>
       invokeExtensionCompose<ComposePlan>(
         registration.id,
@@ -77,8 +101,9 @@ export function createComposeHost(
   }
   return {
     plan,
-    async deploy(input) {
-      const planned = await plan(input);
+    async deploy(extensionInput) {
+      const input = snapshot(extensionInput);
+      const planned = await planSnapshot(input);
       const secretNames = new Set(
         input.env
           .filter((entry) => entry.secret || entry.value === undefined)
