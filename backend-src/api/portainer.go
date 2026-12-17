@@ -1519,6 +1519,24 @@ type (
 		// ImagePins keeps services on an image digest, by Compose service name. Every
 		// deployment of the stack runs these images until the pins are cleared.
 		ImagePins map[string]StackImagePin `json:"ImagePins,omitempty"`
+		// ExtensionOwner names the native extension registration that created this
+		// stack. Only that registration may rewrite it through the extension API.
+		ExtensionOwner *StackExtensionOwner `json:"ExtensionOwner,omitempty"`
+		// ExtensionResources lists the Docker volumes and networks extension writes
+		// declared for this stack. Only this stack may reuse them.
+		ExtensionResources *StackExtensionResources `json:"ExtensionResources,omitempty"`
+	}
+
+	// StackExtensionResources are Docker resource names claimed by an extension stack.
+	StackExtensionResources struct {
+		Volumes  []string `json:"Volumes"`
+		Networks []string `json:"Networks"`
+	}
+
+	// StackExtensionOwner binds a stack to the extension registration that created it.
+	StackExtensionOwner struct {
+		RegistrationID int    `json:"RegistrationId"`
+		ExtensionID    string `json:"ExtensionId"`
 	}
 
 	// StackImagePin keeps one service of a Compose or Swarm stack on an image

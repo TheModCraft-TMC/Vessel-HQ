@@ -328,7 +328,7 @@ func decodePackageManifest(data []byte, manifest *Manifest) error {
 		}
 	}
 	for _, permission := range permissions {
-		if err := exactFields(permission, "capability", "environmentIds", "stackIds"); err != nil {
+		if err := exactFields(permission, "capability", "environmentIds", "stackIds", "ownedStacks", "labelPrefixes", "publishPorts"); err != nil {
 			return err
 		}
 	}

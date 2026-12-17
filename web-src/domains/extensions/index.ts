@@ -3,6 +3,7 @@ export { ExtensionDetailsView } from './views/ExtensionDetailsView/ExtensionDeta
 export { useExtensions as useNativeExtensions } from './queries/useExtensions';
 export { useExtensionSlots } from './queries/useExtensionSlots';
 export {
+  invokeExtensionCompose,
   invokeStackExtension,
   watchStackTraffic,
 } from './services/slots.service';

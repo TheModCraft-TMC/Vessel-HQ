@@ -56,3 +56,24 @@ func AuthorizeUser(ctx context.Context, store dataservices.DataStore, userID, en
 	}
 	return errors.New("stack read access denied")
 }
+
+// AuthorizeAdminEnvironment permits environment-level extension writes, such as
+// creating a stack, for a current administrator on an existing Docker environment.
+func AuthorizeAdminEnvironment(ctx context.Context, store dataservices.DataStore, userID, environmentID int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	user, err := store.User().Read(portainer.UserID(userID))
+	if err != nil || user.Role != portainer.AdministratorRole {
+		return errors.New("current administrator required")
+	}
+	endpoint, err := store.Endpoint().Endpoint(portainer.EndpointID(environmentID))
+	if err != nil {
+		return errors.New("environment unavailable")
+	}
+	switch endpoint.Type {
+	case portainer.DockerEnvironment, portainer.AgentOnDockerEnvironment, portainer.EdgeAgentOnDockerEnvironment:
+		return nil
+	}
+	return errors.New("only Docker environments are supported")
+}

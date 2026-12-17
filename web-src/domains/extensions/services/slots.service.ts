@@ -37,7 +37,8 @@ export async function invokeStackExtension<T>(
     | 'stacks.gitops.sync'
     | 'stacks.images.read'
     | 'stacks.images.update'
-    | 'stacks.images.configure',
+    | 'stacks.images.configure'
+    | 'stacks.labels.read',
   input: {
     environmentId: number;
     stackId: number;
@@ -70,6 +71,61 @@ export async function invokeStackExtension<T>(
     // that carries only the HTTP status.
     throw operationError(
       isAxiosError(error) ? error.response?.status : undefined
+    );
+  }
+}
+
+export type ExtensionComposeOperation =
+  | 'stacks.compose.owned'
+  | 'stacks.compose.validate'
+  | 'stacks.compose.deploy'
+  | 'stacks.labels.read';
+
+/**
+ * Compose and label host operations. Variable values are sent only for the
+ * request in flight and are never cached.
+ */
+export async function invokeExtensionCompose<T>(
+  registrationId: number,
+  operation: ExtensionComposeOperation,
+  input: {
+    environmentId?: number;
+    stackId?: number;
+    version?: string;
+    compose?: {
+      name: string;
+      stackFileContent: string;
+      env: { name: string; value?: string }[];
+    };
+  },
+  binding: { revision: number; packageDigest: string }
+) {
+  try {
+    return (
+      await axios.post<T>(`/native-extensions/${registrationId}/invoke`, {
+        operation,
+        ...(input.environmentId ? { environmentId: input.environmentId } : {}),
+        ...(input.stackId ? { stackId: input.stackId } : {}),
+        ...(input.version ? { version: input.version } : {}),
+        ...(input.compose ? { compose: input.compose } : {}),
+        revision: binding.revision,
+        packageDigest: binding.packageDigest,
+      })
+    ).data;
+  } catch (error) {
+    // Only the host's own refusal message is shown. It names keys, never values.
+    const status = isAxiosError(error) ? error.response?.status : undefined;
+    const data = isAxiosError(error) ? error.response?.data : undefined;
+    const message =
+      data && typeof data === 'object' && 'message' in data
+        ? String((data as { message: unknown }).message).slice(0, 400)
+        : undefined;
+    throw Object.assign(
+      new Error(
+        message ||
+          'Extension operation failed. Refresh status and check the current grants before retrying.'
+      ),
+      { status }
     );
   }
 }

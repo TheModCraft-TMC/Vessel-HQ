@@ -380,6 +380,13 @@ func (server *Server) Start(ctx context.Context) error {
 	stackHandler.UpdateHistory = server.UpdateHistory
 	stackHandler.DeployHistory = server.DeployHistory
 	nativeExtensionsHandler.Redeploy = stackHandler.RedeployFromExtension
+	nativeExtensionsHandler.ComposeStacks = stackHandler
+	nativeExtensionsHandler.LabelsRead = func(ctx context.Context, env, stack int, prefixes []string) (extensiondelivery.LabelSnapshot, error) {
+		return extensiondelivery.ReadLabels(ctx, server.DataStore, server.DockerClientFactory, env, stack, prefixes)
+	}
+	nativeExtensionsHandler.AuthorizeEnvironment = func(ctx context.Context, user, env int) error {
+		return extensiontopology.AuthorizeAdminEnvironment(ctx, server.DataStore, user, env)
+	}
 	nativeExtensionsHandler.DeliveryRead = func(ctx context.Context, env, stack int, checkImages bool) (extensiondelivery.Snapshot, error) {
 		if checkImages {
 			return extensiondelivery.ReadImages(ctx, server.DataStore, server.DockerClientFactory, server.UpdateHistory, env, stack)

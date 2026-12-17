@@ -25,17 +25,24 @@ import (
 
 type Handler struct {
 	*mux.Router
-	DataStore         dataservices.DataStore
-	FileService       portainer.FileService
-	Broker            *extensionrpc.InternalBroker
-	AuthorizeUser     extensionrpc.UserAuthorize
-	DeliveryRead      func(context.Context, int, int, bool) (delivery.Snapshot, error)
-	Redeploy          func(http.ResponseWriter, *http.Request, int, int, string, bool) *httperror.HandlerError
-	deploymentMutex   sync.Mutex
-	runtimeRequests   runtimeBudget
-	PublishSafetyTrip func()
-	notifier          *imagenotify.Notifier
-	registryPacer     *images.RegistryPacer
+	DataStore     dataservices.DataStore
+	FileService   portainer.FileService
+	Broker        *extensionrpc.InternalBroker
+	AuthorizeUser extensionrpc.UserAuthorize
+	DeliveryRead  func(context.Context, int, int, bool) (delivery.Snapshot, error)
+	Redeploy      func(http.ResponseWriter, *http.Request, int, int, string, bool) *httperror.HandlerError
+	// ComposeStacks creates and rewrites extension-owned Compose stacks.
+	ComposeStacks ComposeStacks
+	// LabelsRead returns a stack's workload labels inside approved prefixes.
+	LabelsRead func(context.Context, int, int, []string) (delivery.LabelSnapshot, error)
+	// AuthorizeEnvironment checks environment-level writes for the current user.
+	AuthorizeEnvironment func(context.Context, int, int) error
+	composeWrites        composeWriteBudget
+	deploymentMutex      sync.Mutex
+	runtimeRequests      runtimeBudget
+	PublishSafetyTrip    func()
+	notifier             *imagenotify.Notifier
+	registryPacer        *images.RegistryPacer
 }
 
 func NewHandler(b security.BouncerService) *Handler {
@@ -57,8 +64,13 @@ func NewHandler(b security.BouncerService) *Handler {
 	h.Handle("/native-extensions/{id}", b.AdminAccess(httperror.LoggerHandler(h.remove))).Methods("DELETE")
 	return h
 }
+
+// maxRequestBytes leaves room for a full Compose file after JSON escaping,
+// plus its variables.
+const maxRequestBytes = 256 * 1024
+
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128*1024))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
 		return err

@@ -165,3 +165,19 @@ func TestStackMigrate_TargetEndpointAuthorization(t *testing.T) {
 	// unknown target environment
 	f(portainer.StandardUserRole, migrateSourceEndpointID, migrateUnknownEndpointID, http.StatusNotFound)
 }
+
+func TestStackMigrateEndsExtensionOwnership(t *testing.T) {
+	h, store, deployer := newMigrateHandler(t, portainer.AdministratorRole)
+	stack, err := store.Stack().Read(migrateStackID)
+	require.NoError(t, err)
+	stack.ExtensionOwner = &portainer.StackExtensionOwner{RegistrationID: 3, ExtensionID: "org.example.release"}
+	stack.ExtensionResources = &portainer.StackExtensionResources{Volumes: []string{"owned-stack_data"}}
+	require.NoError(t, store.Stack().Update(stack.ID, stack))
+
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, migrateRequest(portainer.AdministratorRole, migrateSourceEndpointID, migrateAllowedEndpointID))
+	require.True(t, deployer.composeDeployed, rr.Body.String())
+	// Claims belong to one environment; the moved stack is edited in Vessel.
+	require.Nil(t, deployer.deployedStack.ExtensionOwner)
+	require.Nil(t, deployer.deployedStack.ExtensionResources)
+}

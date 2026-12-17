@@ -33,6 +33,7 @@ import type {
 import { useVerifiedExtensionData } from './useVerifiedExtensionData';
 import { useRuntimeWatchdog } from './useRuntimeWatchdog';
 import type { RuntimeWatchdog } from './runtime-watchdog';
+import { createComposeHost } from './compose-host';
 
 const actionSlot = 'docker.stack.detail.action';
 
@@ -112,7 +113,7 @@ class ExtensionBoundary extends Component<
 
   render() {
     const { View } = this;
-    const { context, invoke, watchTraffic } = this.props;
+    const { context, invoke, watchTraffic, compose } = this.props;
     const { failed } = this.state;
     if (failed)
       return (
@@ -123,7 +124,12 @@ class ExtensionBoundary extends Component<
       );
     return (
       <Suspense fallback={<p role="status">Loading extension…</p>}>
-        <View context={context} invoke={invoke} watchTraffic={watchTraffic} />
+        <View
+          context={context}
+          invoke={invoke}
+          watchTraffic={watchTraffic}
+          compose={compose}
+        />
       </Suspense>
     );
   }
@@ -198,7 +204,8 @@ function ExtensionAction({
         | 'stacks.gitops.sync'
         | 'stacks.images.read'
         | 'stacks.images.update'
-        | 'stacks.images.configure',
+        | 'stacks.images.configure'
+        | 'stacks.labels.read',
       input: {
         environmentId: number;
         stackId: number;
@@ -228,6 +235,7 @@ function ExtensionAction({
           'stacks.images.read',
           'stacks.images.update',
           'stacks.images.configure',
+          'stacks.labels.read',
         ].includes(operation) ||
         scopedInput.environmentId !== environmentId ||
         scopedInput.stackId !== stackId
@@ -279,6 +287,25 @@ function ExtensionAction({
     <T,>(...args: Parameters<NativeExtensionProps['invoke']>) =>
       guard!.run(() => invokeUnchecked<T>(...args)),
     [guard, invokeUnchecked]
+  );
+  // The server refuses Compose operations the package was not granted.
+  const compose = useMemo(
+    () =>
+      createComposeHost(
+        {
+          id: record.id,
+          revision: record.revision,
+          packageDigest: record.manifest.packageDigest,
+          name: record.manifest.name,
+        },
+        guard,
+        () =>
+          Promise.all([
+            client.invalidateQueries(['stacks']),
+            client.invalidateQueries(['docker', environmentId]),
+          ])
+      ),
+    [record, guard, client, environmentId]
   );
 
   const watchTraffic = useCallback<
@@ -375,6 +402,7 @@ function ExtensionAction({
               context={scopedContext}
               invoke={invoke}
               watchTraffic={watchTraffic}
+              compose={compose}
               watchdog={guard}
             />
           </section>

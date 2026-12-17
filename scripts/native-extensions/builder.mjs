@@ -115,6 +115,36 @@ export async function verify(root, file, digest) {
   return expected;
 }
 
+// Mirrors the host rules for Compose deployment and label scopes.
+const ownedStackCapabilities = ['stacks.delivery.read', 'stacks.images.read', 'stacks.labels.read'];
+const deniedLabelPrefixes = ['com.docker.', 'io.portainer.', 'io.vesselhq.', 'traefik.', 'org.opencontainers.', 'com.centurylinklabs.', 'com.getarcaneapp.'];
+function validateComposeScopes(permission) {
+  if (permission.ownedStacks !== undefined && (typeof permission.ownedStacks !== 'boolean' || !ownedStackCapabilities.includes(permission.capability)))
+    fail('Owned stack scopes only apply to stack reads');
+  if (permission.publishPorts !== undefined && (typeof permission.publishPorts !== 'boolean' || permission.capability !== 'stacks.compose.deploy'))
+    fail('Port publishing only applies to Compose deployment');
+  const prefixes = permission.labelPrefixes;
+  if (permission.capability === 'stacks.labels.read' && prefixes === undefined) fail('Label reads require label prefixes');
+  if (prefixes === undefined) return;
+  if (!['stacks.compose.deploy', 'stacks.labels.read'].includes(permission.capability)) fail('Label prefixes only apply to Compose deployment and label reads');
+  if (
+    !Array.isArray(prefixes) ||
+    !prefixes.length ||
+    prefixes.length > 8 ||
+    new Set(prefixes).size !== prefixes.length ||
+    prefixes.some(
+      (prefix) =>
+        typeof prefix !== 'string' ||
+        prefix.length < 5 ||
+        prefix.length > 64 ||
+        !/^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*\.$/.test(prefix) ||
+        ['com.', 'org.', 'io.', 'net.', 'dev.', 'app.'].includes(prefix) ||
+        deniedLabelPrefixes.some((denied) => prefix.startsWith(denied) || denied.startsWith(prefix))
+    )
+  )
+    fail('Invalid label prefixes');
+}
+
 function validateManifest(manifest, entries) {
   if (
     !manifest ||
@@ -155,8 +185,8 @@ function validateManifest(manifest, entries) {
   }
   const seen = new Set();
   for (const permission of manifest.permissions) {
-    if (!permission || Object.keys(permission).some((key) => !['capability', 'environmentIds', 'stackIds'].includes(key))) fail('Unsupported permission fields');
-    if (seen.has(permission.capability) || !['ui.native', 'environments.read', 'containers.read', 'stacks.read', 'stacks.network.read', 'stacks.traffic.read', 'stacks.delivery.read', 'stacks.gitops.sync', 'stacks.images.read', 'stacks.images.update', 'stacks.images.configure', 'stacks.images.auto-update', 'storage.read', 'storage.write', 'storage.service.read', 'storage.service.write', 'settings.service.read', 'settings.service.secrets.read'].includes(permission.capability))
+    if (!permission || Object.keys(permission).some((key) => !['capability', 'environmentIds', 'stackIds', 'ownedStacks', 'labelPrefixes', 'publishPorts'].includes(key))) fail('Unsupported permission fields');
+    if (seen.has(permission.capability) || !['ui.native', 'environments.read', 'containers.read', 'stacks.read', 'stacks.network.read', 'stacks.traffic.read', 'stacks.delivery.read', 'stacks.gitops.sync', 'stacks.images.read', 'stacks.images.update', 'stacks.images.configure', 'stacks.images.auto-update', 'stacks.compose.deploy', 'stacks.labels.read', 'storage.read', 'storage.write', 'storage.service.read', 'storage.service.write', 'settings.service.read', 'settings.service.secrets.read'].includes(permission.capability))
       fail('Invalid or duplicate capability');
     seen.add(permission.capability);
     if (
@@ -167,7 +197,9 @@ function validateManifest(manifest, entries) {
       (['ui.native', 'storage.read', 'storage.write', 'storage.service.read', 'storage.service.write', 'settings.service.read', 'settings.service.secrets.read'].includes(permission.capability) ? permission.environmentIds.length !== 0 : permission.environmentIds.length === 0)
     )
       fail('Explicit valid permission scopes required');
-    if (['stacks.network.read', 'stacks.traffic.read', 'stacks.delivery.read', 'stacks.gitops.sync', 'stacks.images.read', 'stacks.images.update', 'stacks.images.configure', 'stacks.images.auto-update'].includes(permission.capability)) {
+    validateComposeScopes(permission);
+    if (['stacks.network.read', 'stacks.traffic.read', 'stacks.delivery.read', 'stacks.gitops.sync', 'stacks.images.read', 'stacks.images.update', 'stacks.images.configure', 'stacks.images.auto-update', 'stacks.labels.read'].includes(permission.capability)) {
+      if (permission.ownedStacks === true && permission.stackIds === undefined) continue;
       if (
         !Array.isArray(permission.stackIds) ||
         !permission.stackIds.length ||

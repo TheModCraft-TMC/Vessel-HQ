@@ -204,9 +204,27 @@ func (f *notificationFixture) received() []imagenotify.Event {
 	return append([]imagenotify.Event(nil), f.events...)
 }
 
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func TestImageNotificationTargetIsWriteOnly(t *testing.T) {
 	f := newNotificationFixture(t)
-	var logs bytes.Buffer
+	// The notifier worker and this test both log, so the buffer needs a lock.
+	var logs lockedBuffer
 	previous := log.Logger
 	log.Logger = zerolog.New(&logs).Level(zerolog.DebugLevel)
 	defer func() { log.Logger = previous }()
