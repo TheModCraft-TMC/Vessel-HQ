@@ -65,9 +65,9 @@ func (h *Handler) configureImageAutomation(w http.ResponseWriter, r *http.Reques
 		if current.Revision != record.Revision || current.Manifest.PackageDigest != record.Manifest.PackageDigest || domain.Authorize(*current, "ui.native", 0) != nil || domain.AuthorizeStackCapability(*current, "stacks.images.configure", p.EnvironmentID, p.StackID) != nil {
 			return httperror.Conflict("Extension approval changed", nil)
 		}
-		version := 0
+		version, needsTarget := 0, false
 		if existing := current.ImageSchedule(p.EnvironmentID, p.StackID); existing != nil {
-			version = existing.Version
+			version, needsTarget = existing.Version, existing.NotifyNeedsConfiguration
 		}
 		if version != p.Automation.Version {
 			return httperror.Conflict("Image update policy changed; refresh before saving", nil)
@@ -88,6 +88,9 @@ func (h *Handler) configureImageAutomation(w http.ResponseWriter, r *http.Reques
 			current.SetImageNotification(notification)
 		}
 		config.NotifyConfigured = notification.WebhookURL != ""
+		// A target left out of a restored backup stays flagged until the
+		// administrator enters one or removes the webhook.
+		config.NotifyNeedsConfiguration = needsTarget && target == nil && !config.NotifyConfigured
 		current.SetImageSchedule(config)
 		if err := tx.NativeExtension().Update(current.ID, current); err != nil {
 			return err

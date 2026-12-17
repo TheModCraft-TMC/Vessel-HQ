@@ -15,6 +15,10 @@ type ImageAutomation struct {
 	// NotifyConfigured reports whether a webhook target is stored for this
 	// schedule. The target itself is host-only, see ImageNotification.
 	NotifyConfigured bool `json:"notifyConfigured"`
+	// NotifyNeedsConfiguration reports that the schedule had a webhook target
+	// that a backup left out (see StripNotificationTargets). It stays set
+	// until an administrator enters a target or removes the webhook.
+	NotifyNeedsConfiguration bool `json:"notifyNeedsConfiguration,omitempty"`
 }
 
 func (p ImageAutomation) Valid() bool {

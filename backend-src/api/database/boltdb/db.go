@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"strconv"
@@ -242,16 +241,6 @@ func (connection *DbConnection) BatchingEnabled() bool {
 // ViewTx executes the given function inside a read-only transaction
 func (connection *DbConnection) ViewTx(fn func(portainer.Transaction) error) error {
 	return connection.View(connection.txFn(fn))
-}
-
-// BackupTo backs up db to a provided writer.
-// It does hot backup and doesn't block other database reads and writes
-func (connection *DbConnection) BackupTo(w io.Writer) error {
-	return connection.View(func(tx *bolt.Tx) error {
-		_, err := tx.WriteTo(w)
-
-		return err
-	})
 }
 
 func (connection *DbConnection) ExportRaw(filename string) error {
