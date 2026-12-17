@@ -482,10 +482,10 @@ Native pages and stack actions get `props.compose` from the host (see
 | `compose.plan(input)` | `stacks.compose.validate` | Checks the file and returns the host summary, without writing. |
 | `compose.deploy(input)` | `stacks.compose.deploy` | Plans, opens Vessel's review dialog, then creates or updates the stack. Resolves `undefined` on cancel. |
 | `compose.ownedStacks()` | `stacks.compose.owned` | Lists stacks this extension created and the environments it may deploy to. |
-| `compose.readLabels(target)` | `stacks.labels.read` | Container or service labels under the approved prefixes. |
+| `compose.readLabels(target)` | `stacks.labels.read` | Container or service labels under the approved prefixes, with each workload's state. |
 | `compose.readImages(target)` | `stacks.images.read` | Running image references and digests. |
 
-Mark secrets with `secret: true` and leave their value out. Vessel's dialog asks
+`ownedStacks` works for `stacks.delivery.read`, `stacks.images.read` and `stacks.labels.read`. Every variable the file uses needs a value. Mark secrets with `secret: true` and leave their value out. Vessel's dialog asks
 the administrator for them. On updates a variable sent without a value keeps the
 stored one. Pass the `version` from the last plan to reject a stack that changed
 in between. Refusals answer `400` (file or variables), `403` (scope or owner),
