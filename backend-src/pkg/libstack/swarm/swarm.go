@@ -74,6 +74,9 @@ type DeployOptions struct {
 	// ForceRecreate increments ForceUpdate on every existing service so that
 	// Docker re-schedules all tasks even when nothing in the spec has changed.
 	ForceRecreate bool
+	// ImageOverrides replaces the image of services, by the service name in the
+	// stack files, for example to keep a service on a pinned digest
+	ImageOverrides map[string]string
 }
 
 // RemoveOptions extends Options with removal settings.
@@ -207,6 +210,7 @@ func deployStack(ctx context.Context, dockerCLI *command.DockerCli, filePaths []
 	if err != nil {
 		return libstack.NotSubmitted(fmt.Errorf("failed to load compose file: %w", err))
 	}
+	overrideImages(config, options.ImageOverrides)
 
 	namespace := convert.NewNamespace(options.ProjectName)
 
@@ -266,7 +270,17 @@ func deployStack(ctx context.Context, dockerCLI *command.DockerCli, filePaths []
 		namespace,
 		options.PullImage,
 		options.ForceRecreate,
+		options.ImageOverrides,
 	)
+}
+
+// overrideImages sets the image of the given services, by their name in the stack files.
+func overrideImages(config *composetypes.Config, overrides map[string]string) {
+	for i, service := range config.Services {
+		if image, ok := overrides[service.Name]; ok && image != "" {
+			config.Services[i].Image = image
+		}
+	}
 }
 
 func getStackFilter(namespace string) client.Filters {
@@ -536,6 +550,8 @@ func deployServices(
 	namespace convert.Namespace,
 	pullImage bool,
 	forceRecreate bool,
+	// pinned services run an image a repull cannot change: they are not force recreated
+	pinned map[string]string,
 ) error {
 	existingServices, err := getStackServices(ctx, apiClient, namespace.Name())
 	if err != nil {
@@ -572,7 +588,7 @@ func deployServices(
 				}
 			}
 
-			if forceRecreate {
+			if _, isPinned := pinned[internalName]; forceRecreate && !isPinned {
 				serviceSpec.TaskTemplate.ForceUpdate = existing.Spec.TaskTemplate.ForceUpdate + 1
 			} else {
 				// Preserve ForceUpdate so that tasks are not re-deployed if nothing changed.

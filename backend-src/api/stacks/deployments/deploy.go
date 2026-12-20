@@ -16,7 +16,10 @@ import (
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/scheduler"
+	"github.com/portainer/portainer/api/stacks/checkoutlock"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
@@ -117,7 +120,7 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 		ctx := context.WithoutCancel(ctx)
 
 		go func() {
-			if err := redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint); err != nil {
+			if err := redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint, portainer.ImageUpdateTriggerWebhook); err != nil {
 				log.Error().Err(err).
 					Int("stack_id", int(stack.ID)).
 					Str("stack", stack.Name).
@@ -130,7 +133,7 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 		return nil
 	}
 
-	return redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint)
+	return redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint, portainer.ImageUpdateTriggerGitOps)
 }
 
 func redeployWhenChangedSecondStage(
@@ -142,13 +145,50 @@ func redeployWhenChangedSecondStage(
 	fileService portainer.FileService,
 	user *portainer.User,
 	endpoint *portainer.Endpoint,
+	trigger portainer.ImageUpdateTrigger,
 ) error {
+	// A deployment that is already running is seen without waiting for the checkout
+	if deploying, err := stackDeploying(datastore, stack.ID); err != nil {
+		return err
+	} else if deploying {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another deployment of the stack is in progress")
+
+		return nil
+	}
+
+	// Held until the stack is marked as deploying, and taken before the check
+	// below: a manual redeploy that holds it marks the stack as deploying before it
+	// lets go, and one waiting for it then sees this deployment. Deployments that
+	// start meanwhile keep no copy of files being replaced. A fetch that hangs
+	// makes the next run skip instead of waiting behind it.
+	unlockCheckout, locked := checkoutlock.TryLock(ctx, stack.ID, CheckoutWait)
+	defer unlockCheckout()
+	if !locked {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another Git fetch of the stack is still running")
+
+		return nil
+	}
+
 	var (
 		teamMemberships []portainer.TeamMembership
 		networkAccess   *stackutils.NetworkAccess
+		deploying       bool
 	)
 	if err := datastore.ViewTx(func(tx dataservices.DataStoreTx) error {
-		var err error
+		stored, err := tx.Stack().Read(stack.ID)
+		if err != nil {
+			return err
+		}
+		// Another deployment, such as a rollback, reads the stack's files: do not
+		// fetch new ones under it
+		if deploying = stored.Status == portainer.StackStatusDeploying; deploying {
+			return nil
+		}
+
+		// The commit of the checkout may have changed while this run waited for it;
+		// the stack is written back below
+		stack.GitCheckoutCommit = stored.GitCheckoutCommit
+
 		teamMemberships, err = tx.TeamMembership().TeamMembershipsByUserID(user.ID)
 		if err != nil {
 			return err
@@ -163,6 +203,12 @@ func redeployWhenChangedSecondStage(
 		return err
 	}); err != nil {
 		return err
+	}
+
+	if deploying {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another deployment of the stack is in progress")
+
+		return nil
 	}
 
 	userContext := source.NewUserContext(user, teamMemberships)
@@ -183,6 +229,7 @@ func redeployWhenChangedSecondStage(
 	var gitCommitChangedOrForceUpdate bool
 
 	if !stack.FromAppTemplate {
+
 		updated, newHash, err := update.UpdateGitObject(ctx, gitService, fmt.Sprintf("stack:%d", stack.ID), gitConfig, false, stack.ProjectPath)
 		if err != nil {
 			if txErr := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -227,11 +274,33 @@ func redeployWhenChangedSecondStage(
 		return nil
 	}
 
+	busy := false
 	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stored, err := tx.Stack().Read(stack.ID)
+		if err != nil {
+			return err
+		}
+
+		// Another deployment, such as a rollback, started while the repository was fetched
+		if stored.Status == portainer.StackStatusDeploying {
+			busy = true
+			return nil
+		}
+
+		// The pins set or cleared meanwhile apply to this deployment
+		stack.ImagePins = stored.ImagePins
+
 		stackutils.PrepareStackStatusForDeployment(stack)
 		return tx.Stack().Update(stack.ID, stack)
 	}); err != nil {
 		return errors.WithMessagef(err, "failed to set the deploying status for stack %v", stack.ID)
+	}
+	unlockCheckout()
+
+	if busy {
+		log.Info().Int("stack_id", int(stack.ID)).Msg("skipping the redeploy, another deployment of the stack is in progress")
+
+		return nil
 	}
 
 	previousDeploymentInfo := stack.CurrentDeploymentInfo
@@ -315,7 +384,20 @@ func redeployWhenChangedSecondStage(
 		return redactor.Redact(deployResolvedStack(ContextWithSecretRedactor(ctx, redactor), stack))
 	}
 
+	// GitOps and webhook deployments always pull images
+	run := updatehistory.FromContext(ctx).Begin(ctx, endpoint, stack, updatehistory.Options{Trigger: trigger, Actor: updatehistory.System, Repull: true})
+	defer run.Release(ctx)
+
+	history := deployhistory.FromContext(ctx).Begin(ctx, stack, deployhistory.Attempt{
+		Action:  portainer.StackDeploymentActionRedeploy,
+		Trigger: deployhistory.TriggerFromImageUpdate(trigger),
+		Actor:   deployhistory.System,
+	})
+	defer history.Release()
+
 	deployErr := redeployStack(stack)
+	run.Finish(ctx, deployErr)
+	history.Finish(deployErr)
 	if deployErr != nil {
 		stack.CurrentDeploymentInfo = previousDeploymentInfo
 	}
@@ -324,6 +406,9 @@ func redeployWhenChangedSecondStage(
 		stack.UpdateDate = time.Now().Unix()
 
 		stackutils.UpdateStackStatusFromDeploymentResult(stack, deployErr)
+		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+			return err
+		}
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
 			return err
 		}
@@ -450,4 +535,23 @@ func isEnvironmentOnline(endpoint *portainer.Endpoint) bool {
 
 	_, _, err = agent.GetAgentVersionAndPlatform(endpoint.URL, tlsConfig)
 	return err == nil
+}
+
+// CheckoutWait bounds how long a deployment waits for the Git checkout of a stack
+// while another fetch replaces it.
+const CheckoutWait = 2 * time.Minute
+
+func stackDeploying(datastore dataservices.DataStore, stackID portainer.StackID) (bool, error) {
+	deploying := false
+	err := datastore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		stored, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		deploying = stored.Status == portainer.StackStatusDeploying
+
+		return nil
+	})
+
+	return deploying, err
 }

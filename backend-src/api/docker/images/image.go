@@ -157,6 +157,9 @@ func (i *Image) hubLink() (string, error) {
 		return "https://" + i.Domain + "/" + i.Path, nil
 	case "ghcr.io":
 		ref := strings.Split(i.Path, "/")
+		if len(ref) < 2 {
+			return "", nil
+		}
 		ghUser, ghPackage := ref[0], ref[1]
 		return "https://github.com/users/" + ghUser + "/packages/container/package/" + ghPackage, nil
 	case "quay.io":

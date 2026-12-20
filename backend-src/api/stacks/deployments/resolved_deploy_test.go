@@ -117,10 +117,13 @@ func TestRedeployWhenChanged_DeploysResolvedSecretsAndStoresRedactedErrors(t *te
 	src := &portainer.Source{Type: portainer.SourceTypeGit, Git: &gittypes.GitSource{URL: "url"}}
 	require.NoError(t, store.Source().Create(source.NewUserContext(admin, nil), src))
 
-	wf := &portainer.Workflow{Artifacts: []portainer.Artifact{{StackID: 9, Files: []portainer.ArtifactFile{{SourceID: src.ID}}}}}
+	// RedeployWhenChanged deduplicates polls by stack ID across the package: use an ID no other test uses
+	stack := newStackWithSecretMappings(t, portainer.DockerComposeStack)
+	stack.ID = 18
+
+	wf := &portainer.Workflow{Artifacts: []portainer.Artifact{{StackID: stack.ID, Files: []portainer.ArtifactFile{{SourceID: src.ID}}}}}
 	require.NoError(t, store.Workflow().Create(wf))
 
-	stack := newStackWithSecretMappings(t, portainer.DockerComposeStack)
 	stack.UpdatedBy = admin.Username
 	stack.WorkflowID = wf.ID
 	require.NoError(t, store.Stack().Create(stack))

@@ -131,7 +131,16 @@ func (handler *Handler) stackMigrate(w http.ResponseWriter, r *http.Request) *ht
 		return httperror.Forbidden(errMsg, errors.New(errMsg))
 	}
 
+	// The stack deploys its mapped values on the target environment
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, stack.SecretMappings); httpErr != nil {
+		return httpErr
+	}
+
 	stack.EndpointID = portainer.EndpointID(payload.EndpointID)
+	// Extension ownership and resource claims belong to one environment and
+	// project name; a moved stack is edited in Vessel from now on.
+	stack.ExtensionOwner = nil
+	stack.ExtensionResources = nil
 	if payload.SwarmID != "" {
 		stack.SwarmID = payload.SwarmID
 	}
@@ -163,7 +172,14 @@ func (handler *Handler) stackMigrate(w http.ResponseWriter, r *http.Request) *ht
 	}
 
 	stack.Name = newName
-	if err := handler.DataStore.Stack().Update(stack.ID, stack); err != nil {
+	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		// Pins set or cleared while the stack was migrated stay as they are
+		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+			return err
+		}
+
+		return tx.Stack().Update(stack.ID, stack)
+	}); err != nil {
 		return httperror.InternalServerError("Unable to persist the stack changes inside the database", err)
 	}
 
@@ -216,7 +232,7 @@ func (handler *Handler) migrateComposeStack(r *http.Request, stack *portainer.St
 	}
 
 	// Deploy the stack
-	if err := composeDeploymentConfig.Deploy(context.TODO()); err != nil {
+	if err := handler.historyDeployment(composeDeploymentConfig, stack, handler.requestAttempt(r, portainer.StackDeploymentActionMigrate)).Deploy(context.TODO()); err != nil {
 		return httperror.InternalServerError(err.Error(), err)
 	}
 
@@ -243,7 +259,7 @@ func (handler *Handler) migrateSwarmStack(r *http.Request, stack *portainer.Stac
 	}
 
 	// Deploy the stack
-	if err := swarmDeploymentConfig.Deploy(context.TODO()); err != nil {
+	if err := handler.historyDeployment(swarmDeploymentConfig, stack, handler.requestAttempt(r, portainer.StackDeploymentActionMigrate)).Deploy(context.TODO()); err != nil {
 		return httperror.InternalServerError(err.Error(), err)
 	}
 

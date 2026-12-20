@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"net/http"
 
 	"github.com/portainer/portainer/api/dataservices"
@@ -31,7 +32,7 @@ type Handler struct {
 }
 
 // NewHandler creates a handler to process non-proxied requests to docker APIs directly.
-func NewHandler(bouncer security.BouncerService, authorizationService *authorization.Service, dataStore dataservices.DataStore, dockerClientFactory *dockerclient.ClientFactory, containerService *docker.ContainerService) *Handler {
+func NewHandler(bouncer security.BouncerService, authorizationService *authorization.Service, dataStore dataservices.DataStore, dockerClientFactory *dockerclient.ClientFactory, containerService *docker.ContainerService, updateHistory *updatehistory.Recorder) *Handler {
 	h := &Handler{
 		Router:               mux.NewRouter(),
 		requestBouncer:       bouncer,
@@ -51,7 +52,7 @@ func NewHandler(bouncer security.BouncerService, authorizationService *authoriza
 	// the containers/images sub-routers already apply CheckEndpointAuthorization.
 	endpointRouter.Handle("/dashboard", middlewares.CheckEndpointAuthorization(bouncer)(httperror.LoggerHandler(h.dashboard))).Methods(http.MethodGet)
 
-	containersHandler := containers.NewHandler("/docker/{id}/containers", bouncer, dataStore, dockerClientFactory, containerService)
+	containersHandler := containers.NewHandler("/docker/{id}/containers", bouncer, dataStore, dockerClientFactory, containerService, updateHistory)
 	endpointRouter.PathPrefix("/containers").Handler(containersHandler)
 
 	imagesHandler := images.NewHandler("/docker/{id}/images", bouncer, dockerClientFactory, dataStore)

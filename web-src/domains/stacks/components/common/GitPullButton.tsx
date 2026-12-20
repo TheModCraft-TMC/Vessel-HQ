@@ -10,6 +10,7 @@ import {
   notifySuccess,
 } from '@/ui/components/toast/notifications';
 import { confirmStackUpdate } from '@/domains/stacks/components/common/confirm-stack-update';
+import { pinNotice } from '@/domains/stacks/components/common/imagePins';
 import { Button } from '@/ui/components/buttons';
 import { Icon } from '@/ui/components/icons/Icon';
 
@@ -37,8 +38,13 @@ export function GitPullButton({ stack }: { stack: Stack }) {
   async function handleClick() {
     const stackLabel =
       stack.Type === StackType.Kubernetes ? 'application' : 'stack';
+    // Pinned services keep their digest whatever the repository's files say
+    const pinNotices = Object.entries(stack.ImagePins ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([service, pin]) => ` ${pinNotice(service, pin)}.`)
+      .join('');
     const result = await confirmStackUpdate(
-      `Pulling from git will override any local changes to this ${stackLabel} and may cause a service interruption. Do you wish to continue?`,
+      `Pulling from git will override any local changes to this ${stackLabel} and may cause a service interruption.${pinNotices} Do you wish to continue?`,
       false
     );
     if (!result) {

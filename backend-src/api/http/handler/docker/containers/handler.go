@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"net/http"
 
 	"github.com/gorilla/mux"
@@ -18,11 +19,13 @@ type Handler struct {
 	dataStore           dataservices.DataStore
 	containerService    *docker.ContainerService
 	bouncer             security.BouncerService
+	updateHistory       *updatehistory.Recorder
 }
 
 // NewHandler creates a handler to process non-proxied requests to docker APIs directly.
-func NewHandler(routePrefix string, bouncer security.BouncerService, dataStore dataservices.DataStore, dockerClientFactory *dockerclient.ClientFactory, containerService *docker.ContainerService) *Handler {
+func NewHandler(routePrefix string, bouncer security.BouncerService, dataStore dataservices.DataStore, dockerClientFactory *dockerclient.ClientFactory, containerService *docker.ContainerService, updateHistory *updatehistory.Recorder) *Handler {
 	h := &Handler{
+		updateHistory:       updateHistory,
 		Router:              mux.NewRouter(),
 		dataStore:           dataStore,
 		dockerClientFactory: dockerClientFactory,

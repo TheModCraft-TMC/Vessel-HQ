@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"net/http"
 
 	"github.com/portainer/portainer/api/dataservices"
@@ -17,6 +18,8 @@ type Handler struct {
 	requestBouncer      security.BouncerService
 	DataStore           dataservices.DataStore
 	DockerClientFactory *dockerclient.ClientFactory
+	// UpdateHistory records service webhook updates of managed stacks; nil disables it
+	UpdateHistory *updatehistory.Recorder
 }
 
 // NewHandler creates a handler to manage webhooks operations.

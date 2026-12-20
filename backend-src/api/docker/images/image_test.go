@@ -123,3 +123,11 @@ func TestUpdateParsedImage(t *testing.T) {
 		is.Equal("gcr.io/k8s-minikube/kicbase:v0.0.30", image.String())
 	})
 }
+
+func TestParseImageWithGitHubRegistryWithoutOwner(t *testing.T) {
+	t.Parallel()
+
+	img, err := ParseImage(ParseImageOptions{Name: "ghcr.io/app:1"})
+	require.NoError(t, err)
+	require.Empty(t, img.HubLink)
+}

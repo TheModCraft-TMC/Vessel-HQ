@@ -1,0 +1,33 @@
+.root {
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+.table {
+  width: 100%;
+  margin: 0.75rem 0;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.table th,
+.table td {
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--border-color, rgba(127, 127, 127, 0.3));
+  text-align: left;
+  vertical-align: top;
+}
+
+.image {
+  word-break: break-all;
+}
+
+.secrets {
+  margin-top: 0.75rem;
+}
+
+.secret {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+}

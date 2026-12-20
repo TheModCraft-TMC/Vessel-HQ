@@ -8,9 +8,11 @@ import (
 	"github.com/gorilla/mux"
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/docker/images"
 	"github.com/portainer/portainer/api/http/security"
 	domain "github.com/portainer/portainer/api/nativeextensions"
 	"github.com/portainer/portainer/api/nativeextensions/delivery"
+	"github.com/portainer/portainer/api/nativeextensions/imagenotify"
 	extensionrpc "github.com/portainer/portainer/api/nativeextensions/rpc"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	librequest "github.com/portainer/portainer/pkg/libhttp/request"
@@ -23,19 +25,28 @@ import (
 
 type Handler struct {
 	*mux.Router
-	DataStore         dataservices.DataStore
-	FileService       portainer.FileService
-	Broker            *extensionrpc.InternalBroker
-	AuthorizeUser     extensionrpc.UserAuthorize
-	DeliveryRead      func(context.Context, int, int, bool) (delivery.Snapshot, error)
-	Redeploy          func(http.ResponseWriter, *http.Request, int, int, string, bool) *httperror.HandlerError
-	deploymentMutex   sync.Mutex
-	runtimeRequests   runtimeBudget
-	PublishSafetyTrip func()
+	DataStore     dataservices.DataStore
+	FileService   portainer.FileService
+	Broker        *extensionrpc.InternalBroker
+	AuthorizeUser extensionrpc.UserAuthorize
+	DeliveryRead  func(context.Context, int, int, bool) (delivery.Snapshot, error)
+	Redeploy      func(http.ResponseWriter, *http.Request, int, int, string, bool) *httperror.HandlerError
+	// ComposeStacks creates and rewrites extension-owned Compose stacks.
+	ComposeStacks ComposeStacks
+	// LabelsRead returns a stack's workload labels inside approved prefixes.
+	LabelsRead func(context.Context, int, int, []string) (delivery.LabelSnapshot, error)
+	// AuthorizeEnvironment checks environment-level writes for the current user.
+	AuthorizeEnvironment func(context.Context, int, int) error
+	composeWrites        composeWriteBudget
+	deploymentMutex      sync.Mutex
+	runtimeRequests      runtimeBudget
+	PublishSafetyTrip    func()
+	notifier             *imagenotify.Notifier
+	registryPacer        *images.RegistryPacer
 }
 
 func NewHandler(b security.BouncerService) *Handler {
-	h := &Handler{Router: mux.NewRouter()}
+	h := &Handler{Router: mux.NewRouter(), registryPacer: images.NewRegistryPacer(registryLookupInterval)}
 	h.Handle("/native-extensions/slots", b.RestrictedAccess(httperror.LoggerHandler(h.slots))).Methods("GET")
 	h.Handle("/native-extensions/{id}/traffic-stream", b.RestrictedAccess(security.ReadOnlyOperation(httperror.LoggerHandler(h.trafficStream)))).Methods("POST")
 	h.Handle("/native-extensions/{id}/invoke", b.RestrictedAccess(httperror.LoggerHandler(h.invoke))).Methods("POST")
@@ -53,8 +64,13 @@ func NewHandler(b security.BouncerService) *Handler {
 	h.Handle("/native-extensions/{id}", b.AdminAccess(httperror.LoggerHandler(h.remove))).Methods("DELETE")
 	return h
 }
+
+// maxRequestBytes leaves room for a full Compose file after JSON escaping,
+// plus its variables.
+const maxRequestBytes = 256 * 1024
+
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128*1024))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
 		return err
@@ -70,6 +86,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 func publicRecord(record domain.Record) domain.Record {
 	record.Note = nil
 	record.Settings = nil
+	record.ImageNotifications = nil
 	return record
 }
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -106,6 +123,7 @@ func (h *Handler) persistRegistration(r *http.Request, m domain.Manifest, availa
 				v.Note = old.Note
 				v.Settings = old.Settings
 				v.ImageAutomations = old.ImageSchedules()
+				v.ImageNotifications = old.ImageNotifications
 				v.DisableImageSchedules()
 				break
 			}

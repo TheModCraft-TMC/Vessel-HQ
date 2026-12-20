@@ -106,6 +106,10 @@ type Options struct {
 	// This option is primarily used by libstack internals and advanced callers that need
 	// to manage bind mount hash behavior explicitly. This is not an option that users can set.
 	BindMountHashEnabled bool
+	// ImageOverrides replaces the image of services, by service name, for example
+	// to keep a service on a pinned digest. The service is then neither built nor
+	// pulled unless its image is missing.
+	ImageOverrides map[string]string
 }
 
 type DeployOptions struct {
@@ -118,6 +122,9 @@ type DeployOptions struct {
 	AbortOnContainerExit bool
 	RemoveOrphans        bool
 	EdgeStackID          portainer.EdgeStackID
+	// Services limits the deployment to these services, without their
+	// dependencies. All services are deployed when it is empty.
+	Services []string
 }
 
 type RunOptions struct {

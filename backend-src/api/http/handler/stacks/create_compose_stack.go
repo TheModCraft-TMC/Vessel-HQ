@@ -75,6 +75,10 @@ func (handler *Handler) checkAndCleanStackDupFromSwarm(_ http.ResponseWriter, _ 
 			}
 		}
 
+		if err := tx.StackDeployment().DeleteByStack(stack.ID); err != nil {
+			return err
+		}
+
 		return tx.Stack().Delete(stack.ID)
 	}); err != nil {
 		return err
@@ -155,6 +159,10 @@ func (handler *Handler) createComposeStackFromFileContent(w http.ResponseWriter,
 	err := request.DecodeAndValidateJSONPayload(r, &payload)
 	if err != nil {
 		return httperror.BadRequest("Invalid request payload", err)
+	}
+
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
+		return httpErr
 	}
 
 	payload.Name = handler.ComposeStackManager.NormalizeStackName(payload.Name)
@@ -284,6 +292,10 @@ func (handler *Handler) createComposeStackFromGitRepository(w http.ResponseWrite
 	err := request.DecodeAndValidateJSONPayload(r, &payload)
 	if err != nil {
 		return httperror.BadRequest("Invalid request payload", err)
+	}
+
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, payload.SecretMappings); httpErr != nil {
+		return httpErr
 	}
 
 	payload.Name = handler.ComposeStackManager.NormalizeStackName(payload.Name)

@@ -158,6 +158,10 @@ it.each(['digest', 'slot id', 'slot title', 'slot kind'] as const)(
       screen.queryByRole('button', { name: 'Network overview' })
     ).not.toBeInTheDocument();
     expect(load).not.toHaveBeenCalled();
+    expect(screen.getByText('Network overview is not available')).toBeVisible();
+    expect(
+      screen.getByText(/this console build does not include the approved/)
+    ).toBeVisible();
   }
 );
 
@@ -340,6 +344,7 @@ it('rejects a compiled entry mismatch even when package digest and slot match', 
     screen.queryByRole('button', { name: 'Network overview' })
   ).not.toBeInTheDocument();
   expect(load).not.toHaveBeenCalled();
+  expect(screen.getByText('Network overview is not available')).toBeVisible();
 });
 
 it('closes on Escape from the extension card header and restores trigger focus', async () => {

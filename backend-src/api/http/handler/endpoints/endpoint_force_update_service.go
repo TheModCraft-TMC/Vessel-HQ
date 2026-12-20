@@ -17,6 +17,8 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"github.com/portainer/portainer/api/uac"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -59,6 +61,7 @@ type forceUpdateServiceResponse struct {
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied"
 // @failure 404 "endpoint not found, or service not found or not accessible"
+// @failure 409 "The service is pinned to a digest by a stack rollback and an image pull was asked"
 // @failure 500 "Server error"
 // @router /endpoints/{id}/forceupdateservice [put]
 func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -108,13 +111,38 @@ func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *htt
 		return httpErr
 	}
 
+	if payload.PullImage {
+		// Pulling resolves the tag again: it would move a pinned service off its digest
+		var pin portaineree.StackImagePin
+		var pinned bool
+		if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+			var err error
+			pin, pinned, err = stackutils.SwarmServicePinTx(tx, endpoint.ID, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name)
+			return err
+		}); err != nil {
+			return httperror.InternalServerError("Unable to read the stack's image pins", err)
+		} else if pinned {
+			msg := stackutils.PinnedServiceMessage(service.Spec.Name, pin)
+			return httperror.Conflict(msg, errors.New(msg))
+		}
+	}
+
 	service.Spec.TaskTemplate.ForceUpdate++
 
 	if payload.PullImage {
 		service.Spec.TaskTemplate.ContainerSpec.Image = strings.Split(service.Spec.TaskTemplate.ContainerSpec.Image, "@sha")[0]
 	}
 
+	actor := updatehistory.System
+	if securityContext, err := security.RetrieveRestrictedRequestContext(r); err == nil {
+		actor = updatehistory.UserActor(securityContext.User)
+	}
+	// Record it as an update of the stack the service belongs to, if Vessel manages it
+	run := handler.UpdateHistory.BeginWorkload(r.Context(), endpoint, portaineree.DockerSwarmStack, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name,
+		updatehistory.Options{Trigger: portaineree.ImageUpdateTriggerManual, Actor: actor, Repull: payload.PullImage})
+	defer run.Release(r.Context())
 	newService, err := dockerClient.ServiceUpdate(context.Background(), service.ID, client.ServiceUpdateOptions{Version: service.Version, Spec: service.Spec, QueryRegistry: true})
+	run.Finish(r.Context(), err)
 	if err != nil {
 		return httperror.InternalServerError("Error force update service", err)
 	}

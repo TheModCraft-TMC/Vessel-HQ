@@ -218,6 +218,10 @@ func (handler *Handler) updateStackInTx(tx dataservices.DataStoreTx, r *http.Req
 		return nil, nil, nil, httperror.Forbidden(errMsg, errors.New(errMsg))
 	}
 
+	if httpErr := checkSecretMappingsAccess(tx, r, stack.SecretMappings); httpErr != nil {
+		return nil, nil, nil, httpErr
+	}
+
 	if expected := r.Header.Get("If-Match"); expected != "" {
 		snapshot, err := projectfiles.Read(r.Context(), stack.ProjectPath, stack.EntryPoint, stack.AdditionalFiles)
 		if err != nil || expected != `"`+snapshot.Revision+`"` {
@@ -241,6 +245,7 @@ func (handler *Handler) updateStackInTx(tx dataservices.DataStoreTx, r *http.Req
 	userContext := source.NewUserContext(securityContext.User, securityContext.UserMemberships)
 
 	stackutils.PrepareStackStatusForDeployment(stack)
+	addExtensionClaims(r, stack)
 
 	if err := tx.Stack().Update(stack.ID, stack); err != nil {
 		return nil, nil, nil, httperror.InternalServerError("Unable to persist the stack changes inside the database", err)
@@ -347,7 +352,7 @@ func (handler *Handler) updateComposeStack(tx dataservices.DataStoreTx, r *http.
 		}
 	}
 
-	return composeDeploymentConfig, postDeploy, nil
+	return handler.recordedDeployment(r, stack, endpoint, composeDeploymentConfig, payload.RepullImageAndRedeploy, portainer.StackDeploymentActionUpdate), postDeploy, nil
 }
 
 func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Request, stack *portainer.Stack, endpoint *portainer.Endpoint) (deployments.StackDeploymentConfiger, postDeployFunc, *httperror.HandlerError) {
@@ -425,7 +430,7 @@ func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Re
 		}
 	}
 
-	return swarmDeploymentConfig, postDeploy, nil
+	return handler.recordedDeployment(r, stack, endpoint, swarmDeploymentConfig, payload.RepullImageAndRedeploy, portainer.StackDeploymentActionUpdate), postDeploy, nil
 }
 
 func stackDeploy(dataStore dataservices.DataStore, stackID portainer.StackID, stackDeploymentConfig deployments.StackDeploymentConfiger, postDeploy postDeployFunc) {

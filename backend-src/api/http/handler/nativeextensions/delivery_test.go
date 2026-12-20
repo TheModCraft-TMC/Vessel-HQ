@@ -95,7 +95,7 @@ func TestDeliveryBrokerBindingAdminAndResponseRedaction(t *testing.T) {
 	// A configured monitor checks without mutating; switching to automatic needs
 	// a fresh policy version and current separately scoped grants.
 	payload.Operation = "stacks.images.configure"
-	payload.Automation = &domain.ImageAutomation{Enabled: true, Mode: "monitor-only", IntervalMinutes: 5}
+	payload.Automation = &automationInput{ImageAutomation: domain.ImageAutomation{Enabled: true, Mode: "monitor-only", IntervalMinutes: 5}}
 	policy = "manual"
 	require.Equal(t, 200, call(token, payload).Code)
 	require.Equal(t, 409, call(token, payload).Code, "stale policy edits cannot overwrite configuration")
@@ -127,4 +127,96 @@ func TestDeliveryBrokerBindingAdminAndResponseRedaction(t *testing.T) {
 	record.Status = "disabled"
 	require.NoError(t, store.NativeExtension().Update(record.ID, &record))
 	require.Equal(t, 403, call(token, payload).Code)
+}
+
+// A service a rollback pinned is skipped: it neither blocks a stack-wide update of
+// the other services nor makes an automatic schedule deploy.
+func TestPinnedWorkloadsAreSkippedByImageUpdates(t *testing.T) {
+	_, store := datastore.MustNewTestStore(t, true, false)
+	admin := &portainer.User{Username: "admin", Role: portainer.AdministratorRole}
+	require.NoError(t, store.User().Create(admin))
+	auth, err := jwt.NewService("1h", store)
+	require.NoError(t, err)
+	token, _, err := auth.GenerateToken(&portainer.TokenData{ID: admin.ID, Role: admin.Role})
+	require.NoError(t, err)
+
+	var permissions []domain.Permission
+	for _, capability := range []string{"stacks.images.read", "stacks.images.update", "stacks.images.configure", "stacks.images.auto-update"} {
+		permissions = append(permissions, domain.Permission{Capability: capability, EnvironmentIDs: []int{1}, StackIDs: []int{2}})
+	}
+	permissions = append(permissions, domain.Permission{Capability: "ui.native"})
+	record := domain.Record{Revision: 1, Status: "approved", TrustedNativeUI: true, Grants: permissions, Manifest: domain.Manifest{ID: "org.example.images", Name: "Images", Version: "1", APIVersion: "v1", PackageDigest: "sha256:" + strings.Repeat("b", 64), Permissions: permissions}}
+	require.NoError(t, store.NativeExtension().Create(&record))
+
+	h := NewHandler(security.NewRequestBouncer(t.Context(), store, auth, apikey.NewAPIKeyService(nil, nil)))
+	h.DataStore = store
+	h.AuthorizeUser = func(context.Context, int, int, int) error { return nil }
+	images := []delivery.Image{{Policy: delivery.PolicyPinned, Status: "skipped"}, {Policy: "manual", Status: "outdated"}}
+	h.DeliveryRead = func(context.Context, int, int, bool) (delivery.Snapshot, error) {
+		return delivery.Snapshot{EnvironmentID: 1, StackID: 2, Version: "review", Images: images}, nil
+	}
+	writes := 0
+	h.Redeploy = func(http.ResponseWriter, *http.Request, int, int, string, bool) *httperror.HandlerError {
+		writes++
+		return nil
+	}
+	call := func(p invokePayload) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(p)
+		r := httptest.NewRequest("POST", "/native-extensions/1/invoke", bytes.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	update := invokePayload{Revision: 1, PackageDigest: record.Manifest.PackageDigest, EnvironmentID: 1, StackID: 2, Operation: "stacks.images.update", Version: "review"}
+	result := call(update)
+	require.Equal(t, 200, result.Code, result.Body.String())
+	require.Equal(t, 1, writes)
+
+	// Nothing but pinned services could change: no deployment, and a 200 outcome
+	// rather than a refusal
+	images[1].Status = "updated"
+	result = call(update)
+	require.Equal(t, 200, result.Code, result.Body.String())
+	var outcome map[string]any
+	require.NoError(t, json.Unmarshal(result.Body.Bytes(), &outcome))
+	require.Equal(t, map[string]any{"outcome": "nothing-to-update", "reason": "pinned", "environmentId": float64(1), "stackId": float64(2)}, outcome)
+	require.Equal(t, 1, writes)
+
+	// Every other refusal stays a 409, also when the stack has a pin
+	images[1].Policy = "monitor-only"
+	require.Equal(t, 409, call(update).Code, "monitor-only workloads still block")
+	images[1].Policy = "manual"
+	h.deploymentMutex.Lock()
+	require.Equal(t, 409, call(update).Code, "a running deployment is a conflict")
+	h.deploymentMutex.Unlock()
+	stale := update
+	stale.Revision = 2
+	require.Equal(t, 409, call(stale).Code, "a changed approval is a conflict")
+	onlyPinned := images
+	images = images[:1]
+	result = call(update)
+	require.Equal(t, 200, result.Code, result.Body.String())
+	require.Contains(t, result.Body.String(), `"nothing-to-update"`)
+	images = onlyPinned
+	require.Equal(t, 1, writes)
+	images[1].Status = "outdated"
+
+	configure := update
+	configure.Operation = "stacks.images.configure"
+	configure.Automation = &automationInput{ImageAutomation: domain.ImageAutomation{Enabled: true, Mode: "automatic", IntervalMinutes: 5}}
+	require.Equal(t, 200, call(configure).Code)
+
+	now := time.Now()
+	h.runImageAutomation(t.Context(), now)
+	require.Equal(t, 2, writes, "the other service's update still runs")
+
+	// Only the pinned service would change: nothing to deploy
+	images = images[:1]
+	h.runImageAutomation(t.Context(), now.Add(6*time.Minute))
+	require.Equal(t, 2, writes)
+	current, err := store.NativeExtension().Read(record.ID)
+	require.NoError(t, err)
+	require.Equal(t, "checked", current.ImageSchedule(1, 2).LastOutcome)
 }

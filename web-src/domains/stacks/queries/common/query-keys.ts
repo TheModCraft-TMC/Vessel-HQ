@@ -6,4 +6,6 @@ export const queryKeys = {
   stack: (stackId?: StackId) => [...queryKeys.base(), stackId] as const,
   stackFile: (stackId?: StackId, params?: unknown) =>
     [...queryKeys.stack(stackId), 'file', params] as const,
+  imageUpdateHistory: (stackId?: StackId) =>
+    [...queryKeys.stack(stackId), 'image-update-history'] as const,
 };

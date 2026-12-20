@@ -101,6 +101,7 @@
   ],
   "extension": null,
   "helm_user_repository": null,
+  "image_update_history": null,
   "native_extensions": null,
   "pending_actions": null,
   "registries": [
@@ -848,6 +849,8 @@
     "keyPath": "",
     "selfSigned": false
   },
+  "stack_deployment_files": null,
+  "stack_deployment_history": null,
   "stacks": [
     {
       "AdditionalFiles": null,

@@ -58,7 +58,9 @@ func (manager *ComposeStackManager) Up(ctx context.Context, stack *portainer.Sta
 			DisableBuildKit: proxy != nil,
 			ProjectName:     stack.Name,
 			Registries:      portainerRegistriesToAuthConfigs(options.Registries),
+			ImageOverrides:  stackutils.ImageOverrides(stack),
 		},
+		Services:             stackutils.SelectedServices(ctx),
 		ForceRecreate:        options.ForceRecreate,
 		AbortOnContainerExit: options.AbortOnContainerExit,
 		RemoveOrphans:        options.Prune,
@@ -87,12 +89,13 @@ func (manager *ComposeStackManager) Run(ctx context.Context, stack *portainer.St
 	filePaths := stackutils.GetStackFilePaths(stack, true)
 	if err = manager.deployer.Run(ctx, filePaths, serviceName, libstack.RunOptions{
 		Options: libstack.Options{
-			WorkingDir:  stack.ProjectPath,
-			EnvFilePath: envFilePath,
-			Host:        url,
-			TLSConfig:   dockerCliTLSConfig(endpoint, proxy),
-			ProjectName: stack.Name,
-			Registries:  portainerRegistriesToAuthConfigs(options.Registries),
+			WorkingDir:     stack.ProjectPath,
+			EnvFilePath:    envFilePath,
+			Host:           url,
+			TLSConfig:      dockerCliTLSConfig(endpoint, proxy),
+			ProjectName:    stack.Name,
+			Registries:     portainerRegistriesToAuthConfigs(options.Registries),
+			ImageOverrides: stackutils.ImageOverrides(stack),
 		},
 		Remove:   options.Remove,
 		Args:     options.Args,
@@ -141,12 +144,13 @@ func (manager *ComposeStackManager) Pull(ctx context.Context, stack *portainer.S
 
 	filePaths := stackutils.GetStackFilePaths(stack, true)
 	if err = manager.deployer.Pull(ctx, filePaths, libstack.Options{
-		WorkingDir:  stack.ProjectPath,
-		EnvFilePath: envFilePath,
-		Host:        url,
-		TLSConfig:   dockerCliTLSConfig(endpoint, proxy),
-		ProjectName: stack.Name,
-		Registries:  portainerRegistriesToAuthConfigs(options.Registries),
+		WorkingDir:     stack.ProjectPath,
+		EnvFilePath:    envFilePath,
+		Host:           url,
+		TLSConfig:      dockerCliTLSConfig(endpoint, proxy),
+		ProjectName:    stack.Name,
+		Registries:     portainerRegistriesToAuthConfigs(options.Registries),
+		ImageOverrides: stackutils.ImageOverrides(stack),
 	}); err != nil {
 		return fmt.Errorf("failed to pull images of the stack: %w", err)
 	}

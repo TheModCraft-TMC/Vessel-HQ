@@ -2,7 +2,6 @@ package exec
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
@@ -10,15 +9,14 @@ import (
 	"github.com/portainer/portainer/api/http/proxy/factory"
 	"github.com/portainer/portainer/api/internal/endpointutils"
 	"github.com/portainer/portainer/api/internal/registryutils"
+	"github.com/portainer/portainer/api/stacks/stackutils"
 
 	"github.com/docker/cli/cli/config/types"
 	"github.com/rs/zerolog/log"
 )
 
-var stackNameNormalizeRegex = regexp.MustCompile("[^-_a-z0-9]+")
-
 func normalizeStackName(name string) string {
-	return stackNameNormalizeRegex.ReplaceAllString(strings.ToLower(name), "")
+	return stackutils.NormalizeStackName(name)
 }
 
 // fetchEndpointProxy returns the Docker host URL for the given endpoint.

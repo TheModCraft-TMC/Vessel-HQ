@@ -16,6 +16,8 @@ var _ dataservices.DataStore = &testDatastore{}
 type testDatastore struct {
 	allowList               dataservices.AllowListService
 	activityLog             dataservices.ActivityLogService
+	imageUpdateHistory      dataservices.ImageUpdateHistoryService
+	stackDeployment         dataservices.StackDeploymentService
 	customTemplate          dataservices.CustomTemplateService
 	edgeGroup               dataservices.EdgeGroupService
 	edgeJob                 dataservices.EdgeJobService
@@ -49,6 +51,7 @@ type testDatastore struct {
 
 func (d *testDatastore) Backup(path string) (string, error)                  { return "", nil }
 func (d *testDatastore) BackupTo(w io.Writer) error                          { return nil }
+func (d *testDatastore) StripBackupSecrets(path string) error                { return nil }
 func (d *testDatastore) Open() (bool, error)                                 { return false, nil }
 func (d *testDatastore) Init() error                                         { return nil }
 func (d *testDatastore) Close() error                                        { return nil }
@@ -521,4 +524,12 @@ func (s *stubPendingActionService) Delete(ID portainer.PendingActionID) error {
 
 func (d *testDatastore) NativeExtension() dataservices.NativeExtensionService {
 	return d.nativeExtension
+}
+
+func (d *testDatastore) StackDeployment() dataservices.StackDeploymentService {
+	return d.stackDeployment
+}
+
+func (d *testDatastore) ImageUpdateHistory() dataservices.ImageUpdateHistoryService {
+	return d.imageUpdateHistory
 }

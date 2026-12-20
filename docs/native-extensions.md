@@ -186,7 +186,8 @@ Settings responses use `Cache-Control: no-store`. Registration responses exclude
 all settings. Reads, updates and resets are audited transactionally with package
 identity and settings version, excluding configuration keys and values. Failed
 writes or audits preserve the previous settings. Secrets remain in the server
-datastore under its existing storage/backup protections; this slice adds no
+datastore under its existing storage/backup protections (unlike image alert
+webhook URLs, extension secret settings are included in backups); this slice adds no
 separate field encryption or external secret manager integration. Protect datastore
 backups as credentials. Native UI remains trusted code in the current browser
 context, so write-only responses do not isolate secrets while an administrator
@@ -290,7 +291,7 @@ background worker. Never mount production data or credentials into its builder.
 All paths are under `/api` and require an authenticated Vessel administrator;
 these are core administration operations, not an alternate extension runtime API.
 JSON uses camelCase. JSON requests reject unknown fields and bodies larger than
-128 KiB. The package endpoint accepts one multipart `file` up to 64 MiB.
+256 KiB. The package endpoint accepts one multipart `file` up to 64 MiB.
 
 | Method and path | Body / behavior |
 | --- | --- |
@@ -466,6 +467,36 @@ verify that no other listener uses the dedicated volume before removing only the
 stale socket and restarting. The current development backend does not manage
 this recovery automatically; production lifecycle supervision remains future work.
 
+## Compose stack deployment (development)
+
+Native pages and stack actions get `props.compose` from the host (see
+`web-src/core/native-extensions/sdk.ts`). It needs these grants:
+
+```json
+{ "capability": "stacks.compose.deploy", "environmentIds": [1], "labelPrefixes": ["example."], "publishPorts": false }
+{ "capability": "stacks.labels.read", "environmentIds": [1], "ownedStacks": true, "labelPrefixes": ["example."] }
+{ "capability": "stacks.images.read", "environmentIds": [1], "ownedStacks": true }
+```
+
+| Call | Host operation | What it does |
+| --- | --- | --- |
+| `compose.plan(input)` | `stacks.compose.validate` | Checks the file and returns the host summary, without writing. |
+| `compose.deploy(input)` | `stacks.compose.deploy` | Plans, opens Vessel's review dialog, then creates or updates the stack. Resolves `undefined` on cancel. |
+| `compose.ownedStacks()` | `stacks.compose.owned` | Lists stacks this extension created and the environments it may deploy to. |
+| `compose.readLabels(target)` | `stacks.labels.read` | Container or service labels under the approved prefixes, with each workload's state. |
+| `compose.readImages(target)` | `stacks.images.read` | Running image references and digests. |
+
+`ownedStacks` works for `stacks.delivery.read`, `stacks.images.read` and `stacks.labels.read`. Declare every variable the file uses. One without a value stays unset and uses the file's default, unless the file requires it with `${NAME:?...}`. Mark secrets with `secret: true` and leave their value out. Vessel's dialog asks
+the administrator for them. On updates a variable sent without a value keeps the
+stored one. Pass the `version` from the last plan to reject a stack that changed
+in between. Refusals answer `400` (file or variables), `403` (scope or owner),
+`409` (collision, changed stack, Git stack, deployment running) or `429`. See
+the [design](planning/plugin-system.md#compose-stack-deployment-first-controlled-mutation)
+for the allowed Compose profile.
+
+An approved package that has both an `extension.page` and a
+`docker.stack.detail.action` slot now also renders as a page.
+
 ## Stack delivery extensions (development)
 
 The authoring packages now include [Stack GitOps](https://github.com/TheModCraft-TMC/Vessel-HQ-Extensions/blob/main/extensions/stack-gitops/README.md)
@@ -483,6 +514,16 @@ hash of persisted stack/workflow/source inputs, and recheck that review inside
 normal deployment transactions. Deployment responses contain only acceptance and
 scope; the normal stack response is never forwarded to extension code.
 
+Image reads report each workload's `policy`: `manual`, `monitor-only`,
+`excluded` or `pinned`. A `pinned` workload was rolled back on the stack page
+and stays on that digest until it is unpinned there; its status is `skipped`.
+`stacks.images.update` skips pinned workloads and deploys the others. When no
+unpinned workload has a newer digest, nothing is deployed and the call answers
+`200` with `{"outcome": "nothing-to-update", "reason": "pinned", "environmentId",
+"stackId"}` instead of `{"accepted": true, …}`, so it does not count as a failed
+call. Every refusal (another deployment running, a changed approval, an
+excluded or monitor-only workload, stale input) stays a `409`.
+
 Image policy configuration includes `{version, enabled, mode, intervalMinutes}`
 in `automation`, with optimistic configuration versions. Enabling background
 checks also requires `stacks.images.auto-update`; automatic mode requires
@@ -492,3 +533,91 @@ rechecks current grants before deployment, serializes extension deployment reque
 and audits checks/requests/outcomes. Disabled or replaced packages turn jobs off.
 Background checks persist across server restarts, but no HA scheduling lease is
 provided. See the package README for label behavior and current limitations.
+
+### Image update notifications
+
+`automation` may also carry `notifyWebhookUrl`, a generic webhook for the
+schedule. Omitted or `null` keeps the stored target, `""` removes it. Only
+`http` and `https` URLs are accepted. The URL is a secret: Vessel stores it
+host-side, outside the schedule, and returns only `notifyConfigured: true|false`
+in the configure response, `stacks.images.read` and the registration list. It is
+never written to the Activity log or server logs (logs name the host at most),
+and extension backends cannot read it.
+
+System backups leave the URL out, because it can contain a credential. The
+backup database copy is compacted, so earlier URLs left in freed database pages
+are not copied either; the JSON export never contained it. Restoring a backup,
+also one taken before this change, drops the URLs and their delivery state, so
+nothing is sent to a missing target. Each schedule that had a URL then reports
+`notifyConfigured: false` and `notifyNeedsConfiguration: true`: the Image
+updates page shows that alerts need configuration until an administrator enters
+the URL again or removes the webhook (`""`). Saving the schedule without a URL
+keeps the flag. Digests notified before the backup may be notified once more
+after the URL is entered again.
+
+Because a restore rewrites the backup's database before installing it, a backup
+of an encrypted database (`portainer.edb`) restores only on a server that runs
+with the same encryption key; otherwise the restore is refused and the running
+server is left as it was. While a backup is written, the data folder needs free
+space for two extra copies of the database.
+
+When a scheduled check (monitor-only or automatic) finds a registry digest that
+a workload does not run, Vessel sends one `POST` per schedule, repository and new
+digest; tags that resolve to the same digest share one notification. The JSON
+body is:
+
+```json
+{
+  "event": "image.update.available",
+  "id": "stable id for this schedule, repository and digest",
+  "environmentId": 1,
+  "environmentName": "production",
+  "stackId": 2,
+  "stack": "web",
+  "repository": "docker.io/library/nginx",
+  "image": "docker.io/library/nginx:1.27",
+  "images": ["docker.io/library/nginx:1.27", "docker.io/library/nginx:latest"],
+  "newDigest": "sha256:…",
+  "workloadKey": "first affected workload",
+  "service": "app",
+  "runningDigest": "sha256:…",
+  "workloads": [
+    { "workloadKey": "…", "name": "app", "image": "docker.io/library/nginx:1.27", "runningDigest": "sha256:…" }
+  ],
+  "workloadCount": 1,
+  "mode": "monitor-only",
+  "detectedAt": "2026-12-08T10:00:00Z"
+}
+```
+
+`workloads` lists at most 20 entries; `workloadCount` has the total. The
+`X-Vessel-Event-Id` header repeats `id`, so receivers can recognise a retry.
+
+The delivery state of each repository and digest is persisted for 30 days (at
+most 200 per schedule), so restarts, recreated or stopped workloads and registry
+rollbacks do not resend a digest. The event is stored with its delivery: a failed
+send (connection error, timeout, non-2xx or redirect) is retried by later runs
+even after the workload was updated, at most three attempts per digest.
+Replacing the URL gives failed and abandoned deliveries another three attempts;
+clearing it drops the delivery state, and so does deleting the stack. Each
+attempt adds an `extension.images.notification.sent` or `.failed` Activity log
+entry.
+
+Sends run from a 16-job queue, never inside a datastore transaction; a run
+claims no more deliveries than the queue can take and leaves the rest for the
+next run without using an attempt. Right before each send the worker rechecks
+that the schedule is enabled, the approval, grants and owner still allow it,
+the delivery is still outstanding, and uses the target stored at that moment;
+otherwise the send is dropped without using an attempt. Sends have a 5 second
+timeout, follow no redirects and discard a capped response body. They always use
+a public-only transport: loopback, private, link-local (including
+`169.254.169.254` and Azure's `168.63.129.16`), IPv4-compatible and other
+special-purpose addresses are refused at connect time, whatever the SSRF
+allowlist mode, and HTTP proxies are not used. Hosts written as non-canonical
+numbers (such as `2130706433` or `127.1`) are refused when the URL is saved.
+
+Scheduled registry lookups are spaced to one per registry host every 250 ms
+across all schedules. The spacing counts against the 30 second budget of each
+check: a stack with very many images on one registry (more than about 100
+distinct lookups) can end as `check-failed`. Disabled schedules make no registry
+calls.

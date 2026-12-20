@@ -3,7 +3,16 @@ import { JSONSchema7 } from 'json-schema';
 import { useCallback } from 'react';
 
 import { DockerRunImport } from '@/domains/stacks/components/common/DockerRunImport';
-import { Stack, StackType } from '@/domains/stacks/models/types';
+import {
+  Stack,
+  StackType,
+  type StackImagePin,
+} from '@/domains/stacks/models/types';
+import {
+  editedPinnedServices,
+  pinNotice,
+} from '@/domains/stacks/components/common/imagePins';
+import { TextTip } from '@/ui/components/feedback/Tip/TextTip';
 import { PruneField } from '@/domains/stacks/components/common/PruneField';
 import { EnvironmentType } from '@/domains/environments';
 import { useAuthorizations } from '@/core/session/useUser';
@@ -29,6 +38,8 @@ interface StackEditorTabInnerProps {
   isSubmitting: boolean;
   webhookId: string;
   isReadOnly?: boolean;
+  /** Digest pins set by rollbacks, by stack file service name */
+  imagePins?: Record<string, StackImagePin>;
 }
 
 export function StackEditorTabInner({
@@ -43,6 +54,7 @@ export function StackEditorTabInner({
   isSubmitting,
   webhookId,
   isReadOnly = false,
+  imagePins,
 }: StackEditorTabInnerProps) {
   const { authorized: isAuthorizedToUpdate } = useAuthorizations(
     'PortainerStackUpdate'
@@ -71,6 +83,11 @@ export function StackEditorTabInner({
   });
 
   const canUpdate = isAuthorizedToUpdate && !isReadOnly;
+  const editedPins = editedPinnedServices(
+    imagePins,
+    initialValues.stackFileContent,
+    values.stackFileContent
+  );
   const isDeployDisabled = isOrphaned || isReadOnly;
 
   return (
@@ -106,6 +123,12 @@ export function StackEditorTabInner({
           {errors.stackFileContent && (
             <FormError>{errors.stackFileContent}</FormError>
           )}
+          {imagePins &&
+            editedPins.map((service) => (
+              <TextTip key={service} color="orange">
+                {pinNotice(service, imagePins[service])}
+              </TextTip>
+            ))}
         </div>
       </div>
 

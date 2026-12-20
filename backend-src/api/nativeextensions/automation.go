@@ -12,6 +12,13 @@ type ImageAutomation struct {
 	ConfiguredBy    int    `json:"configuredBy"`
 	LastCheck       int64  `json:"lastCheck"`
 	LastOutcome     string `json:"lastOutcome"`
+	// NotifyConfigured reports whether a webhook target is stored for this
+	// schedule. The target itself is host-only, see ImageNotification.
+	NotifyConfigured bool `json:"notifyConfigured"`
+	// NotifyNeedsConfiguration reports that the schedule had a webhook target
+	// that a backup left out (see StripNotificationTargets). It stays set
+	// until an administrator enters a target or removes the webhook.
+	NotifyNeedsConfiguration bool `json:"notifyNeedsConfiguration,omitempty"`
 }
 
 func (p ImageAutomation) Valid() bool {
@@ -56,4 +63,37 @@ func (r *Record) DisableImageSchedules() {
 		r.ImageAutomations[i].Enabled = false
 		r.ImageAutomations[i].Version++
 	}
+}
+
+// PauseAutomaticImageSchedule switches the stack's automatic image schedule to
+// monitor-only, for example after a rollback pinned a service. The new version
+// revokes automatic runs already bound to the old one. It reports whether it
+// changed anything.
+func (r *Record) PauseAutomaticImageSchedule(environmentID, stackID int) bool {
+	policy := r.ImageSchedule(environmentID, stackID)
+	if policy == nil || !policy.Enabled || policy.Mode != "automatic" {
+		return false
+	}
+
+	policy.Mode = "monitor-only"
+	policy.Version++
+	r.SetImageSchedule(*policy)
+
+	return true
+}
+
+// ResumeAutomaticImageSchedule switches a schedule PauseAutomaticImageSchedule
+// paused back to automatic, unless it changed since: pausedVersion is the
+// version the pause set. It reports whether it changed anything.
+func (r *Record) ResumeAutomaticImageSchedule(environmentID, stackID, pausedVersion int) bool {
+	policy := r.ImageSchedule(environmentID, stackID)
+	if policy == nil || policy.Version != pausedVersion || policy.Mode != "monitor-only" {
+		return false
+	}
+
+	policy.Mode = "automatic"
+	policy.Version++
+	r.SetImageSchedule(*policy)
+
+	return true
 }

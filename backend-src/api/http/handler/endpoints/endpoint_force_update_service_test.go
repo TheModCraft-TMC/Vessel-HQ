@@ -377,3 +377,56 @@ const (
 	forceUpdateStackName                        = "mystack"
 	brokenServiceRef                            = "svc-broken"
 )
+
+// Pulling resolves the tag again: a service a rollback pinned is refused instead of
+// silently moved off its digest. A force update without pull keeps the digest.
+func TestEndpointForceUpdateServiceRefusesToPullPinnedServices(t *testing.T) {
+	const pinnedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+	service := newForceUpdateService("svc-pinned", forceUpdateStackName+"_web", map[string]string{consts.SwarmStackNameLabel: forceUpdateStackName})
+	service.Spec.TaskTemplate.ContainerSpec = &swarm.ContainerSpec{Image: "nginx:1.27@" + pinnedDigest}
+
+	for name, tc := range map[string]struct {
+		pull            bool
+		expectedStatus  int
+		expectedUpdated []string
+	}{
+		"pull is refused":           {pull: true, expectedStatus: http.StatusConflict},
+		"force update without pull": {pull: false, expectedStatus: http.StatusOK, expectedUpdated: []string{"svc-pinned"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dockerURL, updated := newSwarmMockServer(t, []swarm.Service{service})
+
+			_, store := datastore.MustNewTestStore(t, true, true)
+			admin := &portainer.User{ID: 1, Username: "admin", Role: portainer.AdministratorRole}
+			require.NoError(t, store.User().Create(admin))
+			require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{ID: forceUpdateEndpointID, Name: "swarm", GroupID: 1, Type: portainer.DockerEnvironment, URL: dockerURL}))
+			require.NoError(t, store.Stack().Create(&portainer.Stack{
+				ID: 1, Name: forceUpdateStackName, EndpointID: forceUpdateEndpointID, Type: portainer.DockerSwarmStack,
+				ImagePins: map[string]portainer.StackImagePin{"web": {Image: "nginx:1.27@" + pinnedDigest, Digest: pinnedDigest}},
+			}))
+
+			jwtService, err := jwt.NewService("1h", store)
+			require.NoError(t, err)
+			handler := NewHandler(security.NewRequestBouncer(t.Context(), store, jwtService, apikey.NewAPIKeyService(store.APIKeyRepository(), store.User())))
+			handler.DataStore = store
+			handler.DockerClientFactory = dockerclient.NewClientFactory(nil, nil)
+
+			body, err := json.Marshal(forceUpdateServicePayload{ServiceID: service.ID, PullImage: tc.pull})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPut, "/endpoints/"+strconv.Itoa(int(forceUpdateEndpointID))+"/forceupdateservice", bytes.NewReader(body))
+			token, _, err := jwtService.GenerateToken(&portainer.TokenData{ID: admin.ID, Username: admin.Username, Role: admin.Role})
+			require.NoError(t, err)
+			testhelpers.AddTestSecurityCookie(req, token)
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			assert.Equal(t, tc.expectedStatus, rr.Code, rr.Body.String())
+			assert.Equal(t, tc.expectedUpdated, updated())
+			if tc.pull {
+				assert.Contains(t, rr.Body.String(), "pinned")
+			}
+		})
+	}
+}

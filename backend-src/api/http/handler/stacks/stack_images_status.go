@@ -47,7 +47,7 @@ func (handler *Handler) stackImagesStatus(w http.ResponseWriter, r *http.Request
 		return handlerErr
 	}
 
-	workloads, err := delivery.ReadWorkloadImages(r.Context(), handler.DataStore, handler.DockerClientFactory, endpoint, stack)
+	workloads, err := delivery.ReadWorkloadImages(r.Context(), handler.DataStore, handler.DockerClientFactory, handler.UpdateHistory, endpoint, stack)
 	if err != nil {
 		return httperror.InternalServerError("Unable to check stack image status", err)
 	}

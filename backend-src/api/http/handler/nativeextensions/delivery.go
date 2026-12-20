@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// imageUpdateNothingToUpdate is the stacks.images.update outcome when only pinned
+// services have a newer digest: nothing is deployed.
+const imageUpdateNothingToUpdate = "nothing-to-update"
+
 // These host operations are deliberately separate from the read-only SDK gRPC
 // service. They cannot be delegated to unattended extension identities.
 func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invokePayload) *httperror.HandlerError {
@@ -37,7 +41,7 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 	if record.Revision != p.Revision || record.Manifest.PackageDigest != p.PackageDigest {
 		return httperror.Conflict("Extension changed; reload before continuing", nil)
 	}
-	if domain.Authorize(*record, "ui.native", 0) != nil || domain.AuthorizeStackCapability(*record, p.Operation, p.EnvironmentID, p.StackID) != nil || h.AuthorizeUser == nil || h.AuthorizeUser(r.Context(), int(user.UserID), p.EnvironmentID, p.StackID) != nil {
+	if domain.Authorize(*record, "ui.native", 0) != nil || h.authorizeStack(*record, p.Operation, p.EnvironmentID, p.StackID) != nil || h.AuthorizeUser == nil || h.AuthorizeUser(r.Context(), int(user.UserID), p.EnvironmentID, p.StackID) != nil {
 		return httperror.Forbidden("Extension or stack access denied", nil)
 	}
 	audit := func(outcome string) error {
@@ -84,7 +88,13 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 		}
 		_, automaticRun := r.Context().Value(automationContextKey{}).(automationBinding)
 		freshOutdated := false
+		pinned := false
 		for _, image := range snapshot.Images {
+			if image.Policy == delivery.PolicyPinned {
+				// The deployment keeps pinned services on their digest
+				pinned = true
+				continue
+			}
 			if image.Status == "outdated" {
 				freshOutdated = true
 			}
@@ -98,10 +108,15 @@ func (h *Handler) invokeDelivery(w http.ResponseWriter, r *http.Request, p invok
 		if automaticRun && !freshOutdated {
 			return httperror.Conflict("Images changed; no current update available", nil)
 		}
+		if pinned && !freshOutdated {
+			// Not a refusal: there is nothing to deploy. A 200 keeps it apart from
+			// lock, approval and policy conflicts and out of the runtime error budget.
+			return response.JSON(w, map[string]any{"outcome": imageUpdateNothingToUpdate, "reason": "pinned", "stackId": p.StackID, "environmentId": p.EnvironmentID})
+		}
 	}
 
 	current, err := h.DataStore.NativeExtension().Read(id)
-	if err != nil || current.Revision != record.Revision || current.Manifest.PackageDigest != record.Manifest.PackageDigest || domain.Authorize(*current, "ui.native", 0) != nil || domain.AuthorizeStackCapability(*current, p.Operation, p.EnvironmentID, p.StackID) != nil {
+	if err != nil || current.Revision != record.Revision || current.Manifest.PackageDigest != record.Manifest.PackageDigest || domain.Authorize(*current, "ui.native", 0) != nil || h.authorizeStack(*current, p.Operation, p.EnvironmentID, p.StackID) != nil {
 		return httperror.Forbidden("Extension approval changed", nil)
 	}
 	freshUser, userErr := h.DataStore.User().Read(user.UserID)

@@ -890,6 +890,65 @@ export type ImagesImageUpdateStatusResponse = {
   status?: ImagesStatus;
 };
 
+export type ImagesImageUsageResponse = {
+  /**
+   * Number of workloads (containers for stacks not managed by Vessel) using the image that the current user cannot access
+   */
+  hiddenCount: number;
+  imageId: string;
+  /**
+   * Agent node hosting the image; empty outside Agent environments
+   */
+  nodeName?: string;
+  /**
+   * Workloads the current user can access
+   */
+  workloads: Array<ImagesImageWorkload>;
+};
+
+export type ImagesImageWorkload = {
+  /**
+   * Container or Swarm service identifier; empty for stacks
+   */
+  id?: string;
+  name: string;
+  /**
+   * Agent node running the container
+   */
+  nodeName?: string;
+  /**
+   * Compose services of the stack that use the image and that the user can access
+   */
+  services?: Array<string>;
+  /**
+   * Vessel stack identifier; 0 when the stack is not managed by Vessel
+   */
+  stackId?: number;
+  /**
+   * Type of the Vessel stack; 0 when the stack is not managed by Vessel
+   */
+  stackType?: PortainerStackType;
+  type: 'container' | 'stack' | 'service';
+};
+
+export const ImagesImageWorkloadType = {
+  /**
+   * ImageWorkloadContainer
+   */
+  IMAGE_WORKLOAD_CONTAINER: 'container',
+  /**
+   * ImageWorkloadStack
+   */
+  IMAGE_WORKLOAD_STACK: 'stack',
+  /**
+   * ImageWorkloadService
+   */
+  IMAGE_WORKLOAD_SERVICE: 'service',
+} as const;
+
+export type ImagesImageWorkloadType =
+  (typeof ImagesImageWorkloadType)[keyof typeof ImagesImageWorkloadType];
+
 export const ImagesStatus = {
   /**
    * Processing
@@ -2941,6 +3000,121 @@ export type PortainerHelmUserRepository = {
   UserId?: number;
 };
 
+export type PortainerImageUpdateHistoryEntry = {
+  actor?: string;
+  /**
+   * ActorUserID is the user who started the update, 0 for the system
+   */
+  actorUserId?: number;
+  /**
+   * AttemptedImage is the reference a failed update tried to deploy, when it differs from Image
+   */
+  attemptedImage?: string;
+  deployedDigest?: string;
+  environmentId?: number;
+  finishedAt?: number;
+  id?: number;
+  /**
+   * Image is the image reference without digest, e.g. nginx:1.27
+   */
+  image?: string;
+  /**
+   * Message is a short, secret-free explanation, e.g. why an update failed
+   */
+  message?: string;
+  outcome?: 'pending' | 'success' | 'failed' | 'observed' | 'unknown';
+  previousDigest?: string;
+  /**
+   * PreviousImage is the reference without digest the workload ran before the update, when known
+   */
+  previousImage?: string;
+  /**
+   * RunID groups the entries written by one stack deployment
+   */
+  runId?: string;
+  stackId?: number;
+  stackName?: string;
+  startedAt?: number;
+  trigger?:
+    | 'manual'
+    | 'schedule'
+    | 'gitops'
+    | 'webhook'
+    | 'extension'
+    | 'rollback'
+    | 'observed';
+  /**
+   * Workload is the Compose or Swarm service name, or the container name
+   */
+  workload?: string;
+  /**
+   * WorkloadKey is stable across container recreation: environment, stack and
+   * service name, or environment and container name for standalone containers
+   */
+  workloadKey?: string;
+  workloadKind?: 'compose-service' | 'swarm-service' | 'container' | 'stack';
+};
+
+export const PortainerImageUpdateOutcome = {
+  /**
+   * ImageUpdateOutcomePending
+   */
+  IMAGE_UPDATE_OUTCOME_PENDING: 'pending',
+  /**
+   * ImageUpdateOutcomeSuccess
+   */
+  IMAGE_UPDATE_OUTCOME_SUCCESS: 'success',
+  /**
+   * ImageUpdateOutcomeFailed
+   */
+  IMAGE_UPDATE_OUTCOME_FAILED: 'failed',
+  /**
+   * ImageUpdateOutcomeObserved
+   */
+  IMAGE_UPDATE_OUTCOME_OBSERVED: 'observed',
+  /**
+   * ImageUpdateOutcomeUnknown
+   */
+  IMAGE_UPDATE_OUTCOME_UNKNOWN: 'unknown',
+} as const;
+
+export type PortainerImageUpdateOutcome =
+  (typeof PortainerImageUpdateOutcome)[keyof typeof PortainerImageUpdateOutcome];
+
+export const PortainerImageUpdateTrigger = {
+  /**
+   * ImageUpdateTriggerManual
+   */
+  IMAGE_UPDATE_TRIGGER_MANUAL: 'manual',
+  /**
+   * ImageUpdateTriggerSchedule
+   */
+  IMAGE_UPDATE_TRIGGER_SCHEDULE: 'schedule',
+  /**
+   * ImageUpdateTriggerGitOps
+   */
+  IMAGE_UPDATE_TRIGGER_GIT_OPS: 'gitops',
+  /**
+   * ImageUpdateTriggerWebhook
+   */
+  IMAGE_UPDATE_TRIGGER_WEBHOOK: 'webhook',
+  /**
+   * ImageUpdateTriggerExtension
+   */
+  IMAGE_UPDATE_TRIGGER_EXTENSION: 'extension',
+  /**
+   * ImageUpdateTriggerRollback
+   */
+  IMAGE_UPDATE_TRIGGER_ROLLBACK: 'rollback',
+  /**
+   * ImageUpdateTriggerObserved
+   */
+  IMAGE_UPDATE_TRIGGER_OBSERVED: 'observed',
+} as const;
+
+export type PortainerImageUpdateTrigger =
+  (typeof PortainerImageUpdateTrigger)[keyof typeof PortainerImageUpdateTrigger];
+
 export type PortainerInternalAuthSettings = {
   RequiredPasswordLength?: number;
 };
@@ -3640,6 +3814,13 @@ export type PortainerStack = {
    */
   Id?: number;
   /**
+   * ImagePins keeps services on an image digest, by Compose service name. Every
+   * deployment of the stack runs these images until the pins are cleared.
+   */
+  ImagePins?: {
+    [key: string]: PortainerStackImagePin;
+  };
+  /**
    * Stack name
    */
   Name?: string;
@@ -3696,6 +3877,113 @@ export type PortainerStack = {
   WorkflowID?: number;
 };
 
+export type PortainerStackDeployment = {
+  action?:
+    | 'create'
+    | 'update'
+    | 'redeploy'
+    | 'start'
+    | 'migrate'
+    | 'rollback'
+    | 'deploy';
+  actor?: string;
+  /**
+   * ActorUserID is the user who started the deployment, 0 for the system
+   */
+  actorUserId?: number;
+  /**
+   * Commit is the Git commit of the deployed files
+   */
+  commit?: string;
+  entryPoint?: string;
+  environmentId?: number;
+  files?: Array<PortainerStackDeploymentFileInfo>;
+  /**
+   * FilesHash identifies the deployed stack files, like the Revision of the stack file endpoint
+   */
+  filesHash?: string;
+  /**
+   * FilesNote explains why no copy of the files is kept
+   */
+  filesNote?: string;
+  /**
+   * FilesStored tells whether a copy of the files is kept for this entry
+   */
+  filesStored?: boolean;
+  finishedAt?: number;
+  id?: number;
+  /**
+   * LastFinishedAt is when the last of the repeated deployments finished
+   */
+  lastFinishedAt?: number;
+  /**
+   * Message is a short, secret-free explanation, e.g. why the outcome is unknown
+   */
+  message?: string;
+  outcome?: 'pending' | 'success' | 'failed' | 'unknown';
+  referenceName?: string;
+  /**
+   * Repeats counts the later automated deployments of the same files with the same
+   * result that this entry stands for, so they do not push out older entries
+   */
+  repeats?: number;
+  /**
+   * RepositoryURL is the Git repository of a Git stack, without credentials
+   */
+  repositoryUrl?: string;
+  stackId?: number;
+  stackName?: string;
+  stackType?: PortainerStackType;
+  startedAt?: number;
+  trigger?:
+    | 'manual'
+    | 'gitops'
+    | 'webhook'
+    | 'extension'
+    | 'schedule'
+    | 'unknown';
+};
+
+export const PortainerStackDeploymentAction = {
+  /**
+   * StackDeploymentActionCreate
+   */
+  STACK_DEPLOYMENT_ACTION_CREATE: 'create',
+  /**
+   * StackDeploymentActionUpdate
+   */
+  STACK_DEPLOYMENT_ACTION_UPDATE: 'update',
+  /**
+   * StackDeploymentActionRedeploy
+   */
+  STACK_DEPLOYMENT_ACTION_REDEPLOY: 'redeploy',
+  /**
+   * StackDeploymentActionStart
+   */
+  STACK_DEPLOYMENT_ACTION_START: 'start',
+  /**
+   * StackDeploymentActionMigrate
+   */
+  STACK_DEPLOYMENT_ACTION_MIGRATE: 'migrate',
+  /**
+   * StackDeploymentActionRollback
+   */
+  STACK_DEPLOYMENT_ACTION_ROLLBACK: 'rollback',
+  /**
+   * StackDeploymentActionDeploy
+   */
+  STACK_DEPLOYMENT_ACTION_DEPLOY: 'deploy',
+} as const;
+
+export type PortainerStackDeploymentAction =
+  (typeof PortainerStackDeploymentAction)[keyof typeof PortainerStackDeploymentAction];
+
+export type PortainerStackDeploymentFileInfo = {
+  path?: string;
+  sha256?: string;
+  size?: number;
+};
+
 export type PortainerStackDeploymentInfo = {
   /**
    * AdditionalFiles are the additional files used for deploying the stack
@@ -3731,6 +4019,28 @@ export type PortainerStackDeploymentInfo = {
   Version?: number;
 };
 
+export const PortainerStackDeploymentOutcome = {
+  /**
+   * StackDeploymentOutcomePending
+   */
+  STACK_DEPLOYMENT_OUTCOME_PENDING: 'pending',
+  /**
+   * StackDeploymentOutcomeSuccess
+   */
+  STACK_DEPLOYMENT_OUTCOME_SUCCESS: 'success',
+  /**
+   * StackDeploymentOutcomeFailed
+   */
+  STACK_DEPLOYMENT_OUTCOME_FAILED: 'failed',
+  /**
+   * StackDeploymentOutcomeUnknown
+   */
+  STACK_DEPLOYMENT_OUTCOME_UNKNOWN: 'unknown',
+} as const;
+
+export type PortainerStackDeploymentOutcome =
+  (typeof PortainerStackDeploymentOutcome)[keyof typeof PortainerStackDeploymentOutcome];
+
 export type PortainerStackDeploymentStatus = {
   /**
    * populated on Error entries
@@ -3738,6 +4048,55 @@ export type PortainerStackDeploymentStatus = {
   Message?: string;
   Status?: PortainerStackStatus;
   Time?: number;
+};
+
+export const PortainerStackDeploymentTrigger = {
+  /**
+   * StackDeploymentTriggerManual
+   */
+  STACK_DEPLOYMENT_TRIGGER_MANUAL: 'manual',
+  /**
+   * StackDeploymentTriggerGitOps
+   */
+  STACK_DEPLOYMENT_TRIGGER_GIT_OPS: 'gitops',
+  /**
+   * StackDeploymentTriggerWebhook
+   */
+  STACK_DEPLOYMENT_TRIGGER_WEBHOOK: 'webhook',
+  /**
+   * StackDeploymentTriggerExtension
+   */
+  STACK_DEPLOYMENT_TRIGGER_EXTENSION: 'extension',
+  /**
+   * StackDeploymentTriggerSchedule
+   */
+  STACK_DEPLOYMENT_TRIGGER_SCHEDULE: 'schedule',
+  /**
+   * StackDeploymentTriggerUnknown
+   */
+  STACK_DEPLOYMENT_TRIGGER_UNKNOWN: 'unknown',
+} as const;
+
+export type PortainerStackDeploymentTrigger =
+  (typeof PortainerStackDeploymentTrigger)[keyof typeof PortainerStackDeploymentTrigger];
+
+export type PortainerStackImagePin = {
+  /**
+   * Digest is the pinned repository digest
+   */
+  digest?: string;
+  /**
+   * Image is the reference deployed instead of the stack file's, digest included
+   */
+  image?: string;
+  /**
+   * PinnedAt is when the pin was set, in Unix seconds
+   */
+  pinnedAt?: number;
+  /**
+   * PinnedBy is the user who set the pin
+   */
+  pinnedBy?: string;
 };
 
 export type PortainerStackOption = {
@@ -4204,6 +4563,23 @@ export type ProjectfilesManifest = {
   version?: number;
 };
 
+export type RegistriesKubernetesSecretSync = {
+  EndpointId?: number;
+  EndpointName?: string;
+  /**
+   * Why the attempt made by this request failed. Not set when listing.
+   */
+  Error?: string;
+  /**
+   * Namespaces the registry is assigned to on this environment
+   */
+  Namespaces?: Array<string>;
+  /**
+   * False for Edge environments, which are only retried on request
+   */
+  RetriesAutomatically?: boolean;
+};
+
 export type RegistriesRegistryCatalogResponse = {
   repositories?: Array<string>;
 };
@@ -4338,6 +4714,70 @@ export type RegistriesRegistryPingResponse = {
    * Success indicates if the registry connection was successful
    */
   success?: boolean;
+};
+
+export type RegistriesRegistryResponse = {
+  /**
+   * Stores temporary access token
+   */
+  AccessToken?: string;
+  AccessTokenExpiry?: number;
+  /**
+   * Is authentication against this registry enabled
+   */
+  Authentication?: boolean;
+  /**
+   * Deprecated in DBVersion == 18
+   */
+  AuthorizedTeams?: Array<number>;
+  /**
+   * Deprecated in DBVersion == 18
+   */
+  AuthorizedUsers?: Array<number>;
+  /**
+   * Base URL, introduced for ProGet registry
+   */
+  BaseURL?: string;
+  Ecr?: PortainerEcrData;
+  Github?: PortainerGithubRegistryData;
+  Gitlab?: PortainerGitlabRegistryData;
+  /**
+   * Registry Identifier
+   */
+  Id?: number;
+  ManagementConfiguration?: PortainerRegistryManagementConfiguration;
+  /**
+   * Registry Name
+   */
+  Name?: string;
+  /**
+   * Password or SecretAccessKey used to authenticate against this registry
+   */
+  Password?: string;
+  PendingKubernetesSecretSync?: Array<RegistriesKubernetesSecretSync>;
+  Quay?: PortainerQuayRegistryData;
+  RegistryAccesses?: PortainerRegistryAccesses;
+  /**
+   * Deprecated in DBVersion == 31
+   */
+  TeamAccessPolicies?: PortainerTeamAccessPolicies;
+  /**
+   * Registry Type (1 - Quay, 2 - Azure, 3 - Custom, 4 - Gitlab, 5 - ProGet, 6 - DockerHub, 7 - ECR, 8 - GitHub)
+   */
+  Type?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  /**
+   * URL or IP address of the Docker registry
+   */
+  URL?: string;
+  /**
+   * Deprecated fields
+   * Deprecated in DBVersion == 31
+   */
+  UserAccessPolicies?: PortainerUserAccessPolicies;
+  /**
+   * Username or AccessKeyID used to authenticate against this registry
+   */
+  Username?: string;
 };
 
 export type RegistriesRegistryTagsResponse = {
@@ -5185,6 +5625,21 @@ export type StacksCreateKubernetesStackResponse = {
   Output?: string;
 };
 
+export type StacksExpectedRollback = {
+  /**
+   * FromDigest is the digest the service runs now; not checked when empty
+   */
+  fromDigest?: string;
+  /**
+   * Service is the stack file service name
+   */
+  service?: string;
+  /**
+   * ToDigest is the digest the service returns to
+   */
+  toDigest?: string;
+};
+
 export type StacksKubernetesGitDeploymentPayload = {
   AdditionalFiles?: Array<string>;
   AutoUpdate?: PortainerAutoUpdateSettings;
@@ -5255,6 +5710,27 @@ export type StacksProjectArchiveResponse = {
     [key: string]: string;
   };
   manifest?: ProjectfilesManifest;
+};
+
+export type StacksStackDeploymentFile = {
+  /**
+   * Content of the file as deployed, in the given encoding
+   */
+  content?: string;
+  /**
+   * Encoding is "base64" for content that is not valid UTF-8, empty otherwise
+   */
+  encoding?: 'base64';
+  /**
+   * Path of the file relative to the stack project
+   */
+  path?: string;
+};
+
+export type StacksStackDeploymentFilesResponse = {
+  entryId?: number;
+  files?: Array<StacksStackDeploymentFile>;
+  filesHash?: string;
 };
 
 export type StacksStackFileResponse = {
@@ -5328,6 +5804,45 @@ export type StacksStackGitUpdatePayload = {
    * Deprecated: use SourceID instead. Skip TLS verification when cloning the Git repository.
    */
   TLSSkipVerify?: boolean;
+};
+
+export type StacksStackImagePinsResponse = {
+  /**
+   * ImagePins are the stack's remaining digest pins, by stack file service name
+   */
+  imagePins?: {
+    [key: string]: PortainerStackImagePin;
+  };
+};
+
+export type StacksStackImageRollbackPayload = {
+  /**
+   * Expected is the rollback the user confirmed. When set, the rollback is refused
+   * unless it moves exactly these services between these digests.
+   */
+  expected?: Array<StacksExpectedRollback>;
+  /**
+   * Services to roll back, by stack file or Swarm service name. When empty, every
+   * service with a recorded previous digest is rolled back.
+   */
+  services?: Array<string>;
+};
+
+export type StacksStackImageRollbackResponse = {
+  /**
+   * ImagePins are the stack's digest pins, by stack file service name
+   */
+  imagePins?: {
+    [key: string]: PortainerStackImagePin;
+  };
+  /**
+   * SchedulePaused tells that an automatic extension image schedule of the stack was switched to monitor-only
+   */
+  schedulePaused?: boolean;
+  /**
+   * Targets are the services being rolled back and the digests they return to
+   */
+  targets?: Array<UpdatehistoryRollbackTarget>;
 };
 
 export type StacksStackMigratePayload = {
@@ -5418,6 +5933,13 @@ export type StacksStackResponse = {
    * Stack Identifier
    */
   Id?: number;
+  /**
+   * ImagePins keeps services on an image digest, by Compose service name. Every
+   * deployment of the stack runs these images until the pins are cleared.
+   */
+  ImagePins?: {
+    [key: string]: PortainerStackImagePin;
+  };
   /**
    * Stack name
    */
@@ -5726,6 +6248,34 @@ export type UnstructuredUnstructured = {
   Object?: {
     [key: string]: unknown;
   };
+};
+
+export type UpdatehistoryRollbackTarget = {
+  /**
+   * FromDigest is the digest the service runs now
+   */
+  fromDigest?: string;
+  /**
+   * Image is the reference the service returns to, without digest
+   */
+  image?: string;
+  /**
+   * PinnedImage is the reference the service is pinned to
+   */
+  pinnedImage?: string;
+  /**
+   * Service is the service name in the stack files, which pins are keyed by
+   */
+  service?: string;
+  /**
+   * ToDigest is the digest the service ran before its last update
+   */
+  toDigest?: string;
+  /**
+   * Workload is the service name in the update history: Swarm prefixes it with the stack name
+   */
+  workload?: string;
+  workloadKey?: string;
 };
 
 export type UseractivityListResponse = {
@@ -14842,6 +15392,43 @@ export type DockerImageUpdateStatusResponses = {
 export type DockerImageUpdateStatusResponse =
   DockerImageUpdateStatusResponses[keyof DockerImageUpdateStatusResponses];
 
+export type DockerImagesUsageData = {
+  body?: never;
+  path: {
+    /**
+     * Environment identifier
+     */
+    environmentId: number;
+  };
+  query?: never;
+  url: '/docker/{environmentId}/images/usage';
+};
+
+export type DockerImagesUsageErrors = {
+  /**
+   * Bad request
+   */
+  400: unknown;
+  /**
+   * Forbidden
+   */
+  403: unknown;
+  /**
+   * Internal server error
+   */
+  500: unknown;
+};
+
+export type DockerImagesUsageResponses = {
+  /**
+   * OK
+   */
+  200: Array<ImagesImageUsageResponse>;
+};
+
+export type DockerImagesUsageResponse =
+  DockerImagesUsageResponses[keyof DockerImagesUsageResponses];
+
 export type EdgeGroupListData = {
   body?: never;
   path?: never;
@@ -16607,6 +17194,10 @@ export type EndpointForceUpdateServiceErrors = {
    * endpoint not found, or service not found or not accessible
    */
   404: unknown;
+  /**
+   * The service is pinned to a digest by a stack rollback and an image pull was asked
+   */
+  409: unknown;
   /**
    * Server error
    */
@@ -23367,9 +23958,9 @@ export type RegistryInspectErrors = {
 
 export type RegistryInspectResponses = {
   /**
-   * Success
+   * Success. For administrators, PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets still need the saved credentials.
    */
-  200: PortainerRegistry;
+  200: RegistriesRegistryResponse;
 };
 
 export type RegistryInspectResponse =
@@ -23411,9 +24002,9 @@ export type RegistryUpdateErrors = {
 
 export type RegistryUpdateResponses = {
   /**
-   * Success
+   * Success. PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets could not be updated yet; they are retried.
    */
-  200: PortainerRegistry;
+  200: RegistriesRegistryResponse;
 };
 
 export type RegistryUpdateResponse =
@@ -23462,6 +24053,43 @@ export type RegistryConfigureResponses = {
 
 export type RegistryConfigureResponse =
   RegistryConfigureResponses[keyof RegistryConfigureResponses];
+
+export type RegistryKubernetesSecretSyncData = {
+  body?: never;
+  path: {
+    /**
+     * Registry identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/registries/{id}/kubernetes-secret-sync';
+};
+
+export type RegistryKubernetesSecretSyncErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Registry not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type RegistryKubernetesSecretSyncResponses = {
+  /**
+   * Environments that still need their pull secrets updated
+   */
+  200: Array<RegistriesKubernetesSecretSync>;
+};
+
+export type RegistryKubernetesSecretSyncResponse =
+  RegistryKubernetesSecretSyncResponses[keyof RegistryKubernetesSecretSyncResponses];
 
 export type RegistryRepositoriesListData = {
   body?: never;
@@ -24283,6 +24911,92 @@ export type StackAssociateResponses = {
 export type StackAssociateResponse =
   StackAssociateResponses[keyof StackAssociateResponses];
 
+export type StackDeploymentHistoryData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/stacks/{id}/deployment_history';
+};
+
+export type StackDeploymentHistoryErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackDeploymentHistoryResponses = {
+  /**
+   * Success
+   */
+  200: Array<PortainerStackDeployment>;
+};
+
+export type StackDeploymentHistoryResponse =
+  StackDeploymentHistoryResponses[keyof StackDeploymentHistoryResponses];
+
+export type StackDeploymentHistoryFilesData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+    /**
+     * Deployment history entry identifier
+     */
+    entryId: number;
+  };
+  query?: never;
+  url: '/stacks/{id}/deployment_history/{entryId}/files';
+};
+
+export type StackDeploymentHistoryFilesErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack, entry or stored copy not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackDeploymentHistoryFilesResponses = {
+  /**
+   * Success
+   */
+  200: StacksStackDeploymentFilesResponse;
+};
+
+export type StackDeploymentHistoryFilesResponse =
+  StackDeploymentHistoryFilesResponses[keyof StackDeploymentHistoryFilesResponses];
+
 export type StackFileInspectData = {
   body?: never;
   path: {
@@ -24367,6 +25081,10 @@ export type StackUpdateGitErrors = {
    */
   404: unknown;
   /**
+   * Relative path volumes cannot be enabled while services are pinned to a digest
+   */
+  409: unknown;
+  /**
    * Server error
    */
   500: unknown;
@@ -24434,6 +25152,154 @@ export type StackGitRedeployResponses = {
 
 export type StackGitRedeployResponse =
   StackGitRedeployResponses[keyof StackGitRedeployResponses];
+
+export type StackImagePinsClearData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: {
+    /**
+     * Stack file service name to unpin; every service when omitted
+     */
+    service?: string;
+  };
+  url: '/stacks/{id}/image_pins';
+};
+
+export type StackImagePinsClearErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack or pin not found
+   */
+  404: unknown;
+  /**
+   * A deployment is in progress
+   */
+  409: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackImagePinsClearResponses = {
+  /**
+   * Success
+   */
+  200: StacksStackImagePinsResponse;
+};
+
+export type StackImagePinsClearResponse =
+  StackImagePinsClearResponses[keyof StackImagePinsClearResponses];
+
+export type StackImageRollbackData = {
+  /**
+   * Services to roll back
+   */
+  body: StacksStackImageRollbackPayload;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/stacks/{id}/image_rollback';
+};
+
+export type StackImageRollbackErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack not found
+   */
+  404: unknown;
+  /**
+   * The stack is not running, a deployment is in progress, a service cannot be rolled back, or the confirmed digests changed
+   */
+  409: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+  /**
+   * Image update history unavailable
+   */
+  503: unknown;
+};
+
+export type StackImageRollbackResponses = {
+  /**
+   * Rollback accepted
+   */
+  200: StacksStackImageRollbackResponse;
+};
+
+export type StackImageRollbackResponse =
+  StackImageRollbackResponses[keyof StackImageRollbackResponses];
+
+export type StackImageUpdateHistoryData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: {
+    /**
+     * Only list the entries of this Compose or Swarm service
+     */
+    workload?: string;
+  };
+  url: '/stacks/{id}/image_update_history';
+};
+
+export type StackImageUpdateHistoryErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackImageUpdateHistoryResponses = {
+  /**
+   * Success
+   */
+  200: Array<PortainerImageUpdateHistoryEntry>;
+};
+
+export type StackImageUpdateHistoryResponse =
+  StackImageUpdateHistoryResponses[keyof StackImageUpdateHistoryResponses];
 
 export type StackMigrateData = {
   /**
@@ -26648,6 +27514,10 @@ export type PostWebhooksByIdErrors = {
    * Bad Request
    */
   400: unknown;
+  /**
+   * The service is pinned to a digest by a stack rollback
+   */
+  409: unknown;
   /**
    * Internal Server Error
    */

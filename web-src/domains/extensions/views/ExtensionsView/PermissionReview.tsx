@@ -11,6 +11,93 @@ import type {
   ExtensionRecord,
 } from '../../models/types';
 
+/** Capabilities scoped to stacks: explicit stack IDs or stacks the extension owns. */
+const stackScoped: ExtensionPermission['capability'][] = [
+  'stacks.network.read',
+  'stacks.traffic.read',
+  'stacks.delivery.read',
+  'stacks.gitops.sync',
+  'stacks.images.read',
+  'stacks.images.update',
+  'stacks.images.configure',
+  'stacks.images.auto-update',
+  'stacks.labels.read',
+];
+const composeDeploy = 'stacks.compose.deploy';
+/** Capabilities granted without environment scopes. */
+const unscoped: ExtensionPermission['capability'][] = [
+  'ui.native',
+  'storage.read',
+  'storage.write',
+  'storage.service.read',
+  'storage.service.write',
+  'settings.service.read',
+  'settings.service.secrets.read',
+];
+
+/**
+ * The checkbox keys of the saved approval, limited to what this revision
+ * requests. A new revision has no grants, so it starts with a fresh review.
+ */
+function savedSelection(extension: ExtensionRecord) {
+  if (extension.status !== 'approved')
+    return {
+      selected: [],
+      trusted: false,
+      serviceReadEnabled: false,
+      composeAccepted: false,
+      narrowed: [],
+    };
+  const narrowed: string[] = [];
+  const selected = extension.manifest.permissions.flatMap((permission) => {
+    const grant = extension.grants.find(
+      (item) => item.capability === permission.capability
+    );
+    // Saving sends the requested label prefixes, so a grant saved with fewer
+    // prefixes is not preselected: saving it unchanged would widen it.
+    const samePrefixes =
+      (grant?.labelPrefixes ?? []).length ===
+        (permission.labelPrefixes ?? []).length &&
+      (permission.labelPrefixes ?? []).every((prefix) =>
+        grant?.labelPrefixes?.includes(prefix)
+      );
+    if (!grant) return [];
+    if (!samePrefixes) {
+      narrowed.push(permission.capability);
+      return [];
+    }
+    const { capability } = permission;
+    if (unscoped.includes(capability)) return [capability];
+    return [
+      ...permission.environmentIds
+        .filter((id) => grant.environmentIds.includes(id))
+        .map((id) => `${capability}:${id}`),
+      ...(permission.stackIds ?? [])
+        .filter((id) => grant.stackIds?.includes(id))
+        .map((id) => `${capability}:stack:${id}`),
+      ...(permission.ownedStacks && grant.ownedStacks
+        ? [`${capability}:owned`]
+        : []),
+      ...(capability === composeDeploy &&
+      permission.publishPorts &&
+      grant.publishPorts
+        ? [`${composeDeploy}:ports`]
+        : []),
+    ];
+  });
+  return {
+    selected,
+    trusted: selected.includes('ui.native') && extension.trustedNativeUI,
+    serviceReadEnabled:
+      selected.some((key) => key.startsWith('environments.read:')) &&
+      !!extension.serviceReadEnabled,
+    narrowed,
+    composeAccepted: selected.some((key) =>
+      key.startsWith(`${composeDeploy}:`)
+    ),
+  };
+}
+
 export function PermissionReview({
   extension,
   busy,
@@ -22,9 +109,13 @@ export function PermissionReview({
   onCancel: () => void;
   onApprove: (approval: ExtensionApproval) => Promise<unknown>;
 }) {
-  const [selected, setSelected] = useState<string[]>([]);
-  const [trusted, setTrusted] = useState(false);
-  const [serviceReadEnabled, setServiceReadEnabled] = useState(false);
+  const saved = savedSelection(extension);
+  const [selected, setSelected] = useState<string[]>(saved.selected);
+  const [trusted, setTrusted] = useState(saved.trusted);
+  const [serviceReadEnabled, setServiceReadEnabled] = useState(
+    saved.serviceReadEnabled
+  );
+  const [composeAccepted, setComposeAccepted] = useState(saved.composeAccepted);
   const requestsNativeUI = extension.manifest.permissions.some(
     (permission) => permission.capability === 'ui.native'
   );
@@ -32,10 +123,21 @@ export function PermissionReview({
   const environmentReadSelected = selected.some((key) =>
     key.startsWith('environments.read:')
   );
+  const requestsCompose = extension.manifest.permissions.some(
+    (permission) => permission.capability === composeDeploy
+  );
+  const composeSelected = selected.some(
+    (key) =>
+      key.startsWith(`${composeDeploy}:`) && key !== `${composeDeploy}:ports`
+  );
 
   function toggle(key: string) {
     if (key.startsWith('environments.read:')) {
       setServiceReadEnabled(false);
+    }
+    // Widening Compose access needs a fresh acknowledgement.
+    if (key.startsWith(`${composeDeploy}:`) && !selected.includes(key)) {
+      setComposeAccepted(false);
     }
     setSelected((previous) =>
       previous.includes(key)
@@ -47,17 +149,7 @@ export function PermissionReview({
   function submit() {
     const grants = extension.manifest.permissions.flatMap<ExtensionPermission>(
       (permission) => {
-        if (
-          [
-            'ui.native',
-            'storage.read',
-            'storage.write',
-            'storage.service.read',
-            'storage.service.write',
-            'settings.service.read',
-            'settings.service.secrets.read',
-          ].includes(permission.capability)
-        ) {
+        if (unscoped.includes(permission.capability)) {
           return selected.includes(permission.capability)
             ? [{ capability: permission.capability, environmentIds: [] }]
             : [];
@@ -65,24 +157,43 @@ export function PermissionReview({
         const environmentIds = permission.environmentIds.filter((id) =>
           selected.includes(`${permission.capability}:${id}`)
         );
-        if (
-          [
-            'stacks.network.read',
-            'stacks.traffic.read',
-            'stacks.delivery.read',
-            'stacks.gitops.sync',
-            'stacks.images.read',
-            'stacks.images.update',
-            'stacks.images.configure',
-            'stacks.images.auto-update',
-          ].includes(permission.capability)
-        ) {
+        if (stackScoped.includes(permission.capability)) {
           const stackIds =
             permission.stackIds?.filter((id) =>
               selected.includes(`${permission.capability}:stack:${id}`)
             ) || [];
-          return environmentIds.length && stackIds.length
-            ? [{ capability: permission.capability, environmentIds, stackIds }]
+          const ownedStacks =
+            !!permission.ownedStacks &&
+            selected.includes(`${permission.capability}:owned`);
+          return environmentIds.length && (stackIds.length || ownedStacks)
+            ? [
+                {
+                  capability: permission.capability,
+                  environmentIds,
+                  ...(stackIds.length ? { stackIds } : {}),
+                  ...(ownedStacks ? { ownedStacks } : {}),
+                  ...(permission.labelPrefixes?.length
+                    ? { labelPrefixes: permission.labelPrefixes }
+                    : {}),
+                },
+              ]
+            : [];
+        }
+        if (permission.capability === composeDeploy) {
+          const publishPorts =
+            !!permission.publishPorts &&
+            selected.includes(`${composeDeploy}:ports`);
+          return environmentIds.length && composeAccepted
+            ? [
+                {
+                  capability: composeDeploy,
+                  environmentIds,
+                  ...(permission.labelPrefixes?.length
+                    ? { labelPrefixes: permission.labelPrefixes }
+                    : {}),
+                  ...(publishPorts ? { publishPorts } : {}),
+                },
+              ]
             : [];
         }
         return environmentIds.length
@@ -106,14 +217,38 @@ export function PermissionReview({
       />
       <Widget.Body>
         <p>
-          Revision {extension.revision}. Nothing is selected automatically.
-          Select only the capabilities, environments, and stacks you approve.
+          {extension.status === 'approved'
+            ? `Revision ${extension.revision}. The saved approval is selected. Change it and save to update the approval.`
+            : `Revision ${extension.revision}. Nothing is selected automatically. Select only the capabilities, environments, and stacks you approve.`}
         </p>
+        {saved.narrowed.length > 0 && (
+          <p>
+            Saved with fewer labels than requested, so not selected:{' '}
+            {saved.narrowed.join(', ')}. Saving now removes them. Select them
+            again only if you approve all the listed labels.
+          </p>
+        )}
         {requestsNativeUI && (
           <Alert color="warn" title="Native UI is trusted code">
             Native frontend code runs inside the console and can access your
             browser session. Backend capability grants do not isolate browser
             code. Only approve packages you trust.
+          </Alert>
+        )}
+        {requestsCompose && (
+          <Alert
+            color="error"
+            title="Compose deploy is close to root on the host"
+          >
+            This lets the extension create Docker Compose stacks in the selected
+            environments and rewrite the stacks it created. Running containers
+            from any image you did not build is close to root access on that
+            host. Vessel blocks host mounts, privileged settings and host
+            networking, and shows every deployment for your confirmation, but
+            the images themselves are not checked. A malicious native package
+            can already call admin APIs from your session, so these limits
+            mainly contain mistakes and untrusted files. Only approve packages
+            you trust.
           </Alert>
         )}
         <fieldset disabled={busy} className="mt-3 space-y-2">
@@ -170,22 +305,61 @@ export function PermissionReview({
                   </label>
                 ))
               )}
-              {[
-                'stacks.network.read',
-                'stacks.traffic.read',
-                'stacks.delivery.read',
-                'stacks.gitops.sync',
-                'stacks.images.read',
-                'stacks.images.update',
-                'stacks.images.configure',
-                'stacks.images.auto-update',
-              ].includes(permission.capability) && (
+              {permission.capability === composeDeploy && (
                 <div className="mt-2 ml-4 space-y-2">
                   <p className="text-muted">
-                    Stack network and traffic reads apply only to the selected
-                    stacks in the selected environments. No stack writes or
-                    credentials are included.
+                    Creates new stacks and updates only stacks this extension
+                    created.{' '}
+                    {permission.labelPrefixes?.length
+                      ? `Labels allowed: ${permission.labelPrefixes.join(', ')}`
+                      : 'No labels allowed.'}
                   </p>
+                  {permission.publishPorts && (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(`${composeDeploy}:ports`)}
+                        onChange={() => toggle(`${composeDeploy}:ports`)}
+                      />
+                      Allow publishing ports on the host
+                    </label>
+                  )}
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={composeAccepted}
+                      onChange={(event) =>
+                        setComposeAccepted(event.target.checked)
+                      }
+                      data-cy="extension-compose-accept"
+                    />
+                    I understand Compose deploy is close to root on these hosts.
+                  </label>
+                </div>
+              )}
+              {stackScoped.includes(permission.capability) && (
+                <div className="mt-2 ml-4 space-y-2">
+                  <p className="text-muted">
+                    Applies only to the selected stacks in the selected
+                    environments.
+                    {permission.labelPrefixes?.length
+                      ? ` Labels read: ${permission.labelPrefixes.join(', ')}`
+                      : ''}
+                  </p>
+                  {permission.ownedStacks && (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(
+                          `${permission.capability}:owned`
+                        )}
+                        onChange={() =>
+                          toggle(`${permission.capability}:owned`)
+                        }
+                      />
+                      {permission.capability} — stacks this extension created
+                    </label>
+                  )}
                   {permission.stackIds?.map((id) => (
                     <label key={id} className="flex items-center gap-2">
                       <input
@@ -238,7 +412,11 @@ export function PermissionReview({
         </fieldset>
         <div className="mt-4 flex gap-2">
           <Button
-            disabled={busy || (nativeSelected && !trusted)}
+            disabled={
+              busy ||
+              (nativeSelected && !trusted) ||
+              (composeSelected && !composeAccepted)
+            }
             onClick={submit}
             data-cy="extension-approve"
           >

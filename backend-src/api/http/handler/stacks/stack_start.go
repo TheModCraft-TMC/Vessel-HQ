@@ -14,6 +14,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -142,8 +143,13 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 	// The resolved copy is never persisted.
 	handler.normalizeStackName(stack)
 
+	// The history entry covers resolution and validation too
+	history := handler.DeployHistory.Begin(r.Context(), stack, handler.requestAttempt(r, portainer.StackDeploymentActionStart))
+	defer history.Release()
+
 	resolvedStack, err := handler.StackDeployer.ResolveStackSecrets(r.Context(), stack)
 	if err != nil {
+		history.Finish(err)
 		return httperror.InternalServerError("Unable to resolve stack secret mappings", err)
 	}
 
@@ -151,15 +157,24 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 	redactor := deployments.NewSecretRedactor(stack, resolvedStack)
 
 	if err := deployments.ValidateStackForUser(r.Context(), resolvedStack, endpoint, securityContext.User, networkAccess, handler.StackDeployer, handler.FileService); err != nil {
+		history.Finish(err)
 		return httperror.Forbidden("Stack files are not allowed for this user", redactor.Redact(err))
 	}
 
 	if err := stackutils.ValidateComposeURLs(r.Context(), resolvedStack, handler.FileService); err != nil {
+		history.Finish(err)
 		return httperror.Forbidden("Stack files contain a URL blocked by the SSRF policy", redactor.Redact(err))
 	}
 
 	startCtx := deployments.ContextWithSecretRedactor(context.TODO(), redactor)
-	if err := redactor.Redact(handler.startStack(startCtx, securityContext.UserID, resolvedStack, endpoint, securityContext)); err != nil {
+	// Starting deploys the stack again, re-pulling Swarm images: record what it changed
+	trigger, actor := updateTrigger(r)
+	run := handler.UpdateHistory.Begin(startCtx, endpoint, stack, updatehistory.Options{Trigger: trigger, Actor: actor})
+	defer run.Release(startCtx)
+	startErr := redactor.Redact(handler.startStack(startCtx, securityContext.UserID, resolvedStack, endpoint, securityContext))
+	run.Finish(startCtx, startErr)
+	history.Finish(startErr)
+	if err := startErr; err != nil {
 		stack.Status = portainer.StackStatusError
 		stack.DeploymentStatus = append(stack.DeploymentStatus, portainer.StackDeploymentStatus{
 			Status:  portainer.StackStatusError,
@@ -167,6 +182,10 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 			Message: err.Error(),
 		})
 		if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+				return err
+			}
+
 			return tx.Stack().Update(stack.ID, stack)
 		}); err != nil {
 			log.Warn().Err(err).Str("context", "StackStart").Msg("Unable to update stack status after failed start attempt")
@@ -180,6 +199,9 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		{Status: portainer.StackStatusActive, Time: time.Now().Unix()},
 	}
 	err = handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+			return err
+		}
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
 			return httperror.InternalServerError("Unable to update stack status", err)
 		}

@@ -4,12 +4,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
 	gittypes "github.com/portainer/portainer/api/git/types"
+	gitopssources "github.com/portainer/portainer/api/gitops/sources"
 	"github.com/portainer/portainer/api/http/security"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -24,6 +26,8 @@ var (
 	ErrNotGitSource          = errors.New("source is not a Git source")
 	ErrUnsupportedSourceType = errors.New("unsupported source type")
 	ErrInvalidSourceUpdate   = errors.New("invalid source update")
+	// ErrSecretSourceAccess refuses a repository change for a stack whose Vault sources the user may not read
+	ErrSecretSourceAccess = errors.New("a stack that uses this source maps Vault secrets you may not read")
 )
 
 // GitSourceUpdatePayload holds the parameters for updating a git-backed source
@@ -109,8 +113,18 @@ func (h *Handler) gitSourceUpdate(w http.ResponseWriter, r *http.Request) *httpe
 				return errors.Join(ErrInvalidSourceUpdate, err)
 			}
 
+			previousURL := ""
+			if src.Git != nil {
+				previousURL = src.Git.URL
+			}
 			if err := ApplyGitSourceChanges(src, payload); err != nil {
 				return err
+			}
+
+			if src.Git.URL != previousURL {
+				if err := checkStacksSecretAccess(tx, userContext, src.ID); err != nil {
+					return err
+				}
 			}
 		case portainer.SourceTypeVault:
 			var payload VaultSourceUpdatePayload
@@ -141,6 +155,8 @@ func (h *Handler) gitSourceUpdate(w http.ResponseWriter, r *http.Request) *httpe
 		return httperror.BadRequest("Source is not a Vault source", err)
 	} else if errors.Is(err, ErrUnsupportedSourceType) {
 		return httperror.BadRequest("Unsupported source type", err)
+	} else if errors.Is(err, ErrSecretSourceAccess) {
+		return httperror.Forbidden("A stack that uses this source maps Vault secrets you may not read", err)
 	} else if errors.Is(err, source.ErrNotEnoughPermission) {
 		return httperror.Forbidden("Not enough permissions to update source", err)
 	} else if errors.Is(err, source.ErrDuplicateSource) {
@@ -161,6 +177,44 @@ func (h *Handler) gitSourceUpdate(w http.ResponseWriter, r *http.Request) *httpe
 	redactVaultSource(src)
 
 	return response.JSON(w, src)
+}
+
+// checkStacksSecretAccess refuses a repository change unless the user may read the Vault sources
+// of every stack the source deploys: the new repository decides what those stacks run.
+func checkStacksSecretAccess(tx dataservices.DataStoreTx, userContext source.UserContext, sourceID portainer.SourceID) error {
+	if userContext.IsAdmin() {
+		return nil
+	}
+
+	workflows, err := tx.Workflow().ReadAll(func(wf portainer.Workflow) bool {
+		return slices.ContainsFunc(wf.Artifacts, func(artifact portainer.Artifact) bool {
+			return slices.ContainsFunc(artifact.Files, func(f portainer.ArtifactFile) bool { return f.SourceID == sourceID })
+		})
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, wf := range workflows {
+		for _, artifact := range wf.Artifacts {
+			if artifact.StackID == 0 || !slices.ContainsFunc(artifact.Files, func(f portainer.ArtifactFile) bool { return f.SourceID == sourceID }) {
+				continue
+			}
+
+			stack, err := tx.Stack().Read(artifact.StackID)
+			if tx.IsErrObjectNotFound(err) {
+				continue
+			} else if err != nil {
+				return err
+			}
+
+			if httpErr := gitopssources.ValidateSecretMappingsAccess(tx, userContext, stack.SecretMappings); httpErr != nil {
+				return ErrSecretSourceAccess
+			}
+		}
+	}
+
+	return nil
 }
 
 func isJSONDecodeError(err error) bool {

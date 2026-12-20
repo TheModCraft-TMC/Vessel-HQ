@@ -9,6 +9,14 @@ import (
 	"github.com/portainer/portainer/api/filesystem"
 )
 
+var stackNameNormalizeRegex = regexp.MustCompile("[^-_a-z0-9]+")
+
+// NormalizeStackName returns the stack name as Docker Compose and Swarm use it:
+// lowercased, with unsupported characters removed.
+func NormalizeStackName(name string) string {
+	return stackNameNormalizeRegex.ReplaceAllString(strings.ToLower(name), "")
+}
+
 func UserIsAdminOrEndpointAdmin(user *portainer.User) bool {
 	return user.Role == portainer.AdministratorRole
 }

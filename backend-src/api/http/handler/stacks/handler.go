@@ -21,9 +21,11 @@ import (
 	"github.com/portainer/portainer/api/internal/endpointutils"
 	"github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/api/stacks/teardown"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 
 	"github.com/gorilla/mux"
@@ -46,7 +48,11 @@ type Handler struct {
 	KubernetesClientFactory *cli.ClientFactory
 	SourceScheduler         *scheduling.SourceScheduler
 	StackDeployer           deployments.StackDeployer
-	teardownService         teardown.Service
+	// UpdateHistory records image update history for Compose and Swarm deployments; nil disables it
+	UpdateHistory *updatehistory.Recorder
+	// DeployHistory records one entry per stack deployment attempt; nil disables it
+	DeployHistory   *deployhistory.Recorder
+	teardownService teardown.Service
 }
 
 func stackExistsError(name string) *httperror.HandlerError {
@@ -73,6 +79,16 @@ func NewHandler(bouncer security.BouncerService, teardownService teardown.Servic
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackInspect))).Methods(http.MethodGet)
 	h.Handle("/stacks/{id}/images_status",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImagesStatus))).Methods(http.MethodGet)
+	h.Handle("/stacks/{id}/image_update_history",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImageUpdateHistory))).Methods(http.MethodGet)
+	h.Handle("/stacks/{id}/deployment_history",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackDeploymentHistory))).Methods(http.MethodGet)
+	h.Handle("/stacks/{id}/deployment_history/{entryId}/files",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackDeploymentHistoryFiles))).Methods(http.MethodGet)
+	h.Handle("/stacks/{id}/image_rollback",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImageRollback))).Methods(http.MethodPost)
+	h.Handle("/stacks/{id}/image_pins",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImagePinsClear))).Methods(http.MethodDelete)
 	h.Handle("/stacks/{id}",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackDelete))).Methods(http.MethodDelete)
 	h.Handle("/stacks/{id}/associate",

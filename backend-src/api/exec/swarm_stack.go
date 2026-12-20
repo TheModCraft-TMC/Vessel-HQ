@@ -74,10 +74,11 @@ func (manager *SwarmStackManager) Deploy(
 	}
 
 	if err := manager.deployer.Deploy(context.TODO(), filePaths, swarm.DeployOptions{
-		Options:       options,
-		RemoveOrphans: prune,
-		PullImage:     pullImage,
-		ForceRecreate: pullImage,
+		Options:        options,
+		RemoveOrphans:  prune,
+		PullImage:      pullImage,
+		ForceRecreate:  pullImage,
+		ImageOverrides: stackutils.ImageOverrides(stack),
 	}); err != nil {
 		return err
 	}

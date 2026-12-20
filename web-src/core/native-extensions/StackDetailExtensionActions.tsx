@@ -22,7 +22,9 @@ import {
 } from '@/domains/extensions';
 import { ButtonWithRef } from '@/ui/components/buttons';
 import { Widget, WidgetBody, WidgetTitle } from '@/ui/components/Widget';
+import { Alert } from '@/ui/components/feedback/Alert';
 
+import { findRegistration, isSlotBuilt, stackActionSlot } from './availability';
 import { nativeExtensionRegistrations } from './generated/registrations';
 import type { NativeExtensionRegistration } from './types';
 import type {
@@ -33,8 +35,7 @@ import type {
 import { useVerifiedExtensionData } from './useVerifiedExtensionData';
 import { useRuntimeWatchdog } from './useRuntimeWatchdog';
 import type { RuntimeWatchdog } from './runtime-watchdog';
-
-const actionSlot = 'docker.stack.detail.action';
+import { createComposeHost } from './compose-host';
 
 /** Slot metadata comes from the authenticated host, never the extension bundle. */
 export function StackDetailExtensionActions({
@@ -45,40 +46,46 @@ export function StackDetailExtensionActions({
   const query = useExtensionSlots(context.environmentId, context.stackId);
   const data = useVerifiedExtensionData(query);
   if (!data?.length) return null;
-  const actions = data.flatMap((record) => {
-    const registration = nativeExtensionRegistrations.find(
-      (item) =>
-        item.id === record.manifest.id &&
-        item.packageDigest === record.manifest.packageDigest &&
-        item.uiEntry === record.manifest.ui.entry
+  const cards = data.flatMap((record) => {
+    const registration = findRegistration(
+      record.manifest,
+      nativeExtensionRegistrations
     );
-    if (!registration) return [];
     return record.manifest.ui.slots
-      .filter(
-        (slot) =>
-          slot.slot === actionSlot &&
-          registration.slots?.some(
-            (built) =>
-              built.id === slot.id &&
-              built.slot === actionSlot &&
-              built.title === slot.title
-          )
-      )
-      .map((slot) => (
-        <ExtensionAction
-          key={`${record.id}:${record.revision}:${slot.id}:${context.environmentId}:${context.stackId}`}
-          record={record}
-          registration={registration}
-          slotId={slot.id}
-          title={slot.title}
-          context={context}
-        />
-      ));
+      .filter((slot) => slot.slot === stackActionSlot)
+      .map((slot) => {
+        const key = `${record.id}:${record.revision}:${slot.id}:${context.environmentId}:${context.stackId}`;
+        // The server approved this card, but this console cannot run the
+        // exact package. Say so instead of hiding the card.
+        if (!registration || !isSlotBuilt(registration, slot))
+          return (
+            <Alert
+              key={key}
+              color="warn"
+              title={`${slot.title} is not available`}
+            >
+              {record.manifest.name} is approved for this stack, but this
+              console build does not include the approved package. An
+              administrator can see the reason in Extensions →{' '}
+              {record.manifest.name} → Settings.
+            </Alert>
+          );
+        return (
+          <ExtensionAction
+            key={key}
+            record={record}
+            registration={registration}
+            slotId={slot.id}
+            title={slot.title}
+            context={context}
+          />
+        );
+      });
   });
-  if (!actions.length) return null;
+  if (!cards.length) return null;
   return (
     <div className="row">
-      <div className="col-sm-12 space-y-4">{actions}</div>
+      <div className="col-sm-12 space-y-4">{cards}</div>
     </div>
   );
 }
@@ -112,7 +119,7 @@ class ExtensionBoundary extends Component<
 
   render() {
     const { View } = this;
-    const { context, invoke, watchTraffic } = this.props;
+    const { context, invoke, watchTraffic, compose } = this.props;
     const { failed } = this.state;
     if (failed)
       return (
@@ -123,7 +130,12 @@ class ExtensionBoundary extends Component<
       );
     return (
       <Suspense fallback={<p role="status">Loading extension…</p>}>
-        <View context={context} invoke={invoke} watchTraffic={watchTraffic} />
+        <View
+          context={context}
+          invoke={invoke}
+          watchTraffic={watchTraffic}
+          compose={compose}
+        />
       </Suspense>
     );
   }
@@ -198,7 +210,8 @@ function ExtensionAction({
         | 'stacks.gitops.sync'
         | 'stacks.images.read'
         | 'stacks.images.update'
-        | 'stacks.images.configure',
+        | 'stacks.images.configure'
+        | 'stacks.labels.read',
       input: {
         environmentId: number;
         stackId: number;
@@ -208,6 +221,8 @@ function ExtensionAction({
           enabled: boolean;
           mode: 'monitor-only' | 'automatic';
           intervalMinutes: number;
+          /** Write-only webhook target. Omit to keep the stored one, `''` removes it. */
+          notifyWebhookUrl?: string;
         };
       }
     ) => {
@@ -226,6 +241,7 @@ function ExtensionAction({
           'stacks.images.read',
           'stacks.images.update',
           'stacks.images.configure',
+          'stacks.labels.read',
         ].includes(operation) ||
         scopedInput.environmentId !== environmentId ||
         scopedInput.stackId !== stackId
@@ -277,6 +293,25 @@ function ExtensionAction({
     <T,>(...args: Parameters<NativeExtensionProps['invoke']>) =>
       guard!.run(() => invokeUnchecked<T>(...args)),
     [guard, invokeUnchecked]
+  );
+  // The server refuses Compose operations the package was not granted.
+  const compose = useMemo(
+    () =>
+      createComposeHost(
+        {
+          id: record.id,
+          revision: record.revision,
+          packageDigest: record.manifest.packageDigest,
+          name: record.manifest.name,
+        },
+        guard,
+        () =>
+          Promise.all([
+            client.invalidateQueries(['stacks']),
+            client.invalidateQueries(['docker', environmentId]),
+          ])
+      ),
+    [record, guard, client, environmentId]
   );
 
   const watchTraffic = useCallback<
@@ -373,6 +408,7 @@ function ExtensionAction({
               context={scopedContext}
               invoke={invoke}
               watchTraffic={watchTraffic}
+              compose={compose}
               watchdog={guard}
             />
           </section>

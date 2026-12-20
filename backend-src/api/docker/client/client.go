@@ -18,7 +18,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/client"
 	"github.com/segmentio/encoding/json"
 )
@@ -28,6 +27,10 @@ var errUnsupportedEnvironmentType = errors.New("environment not supported")
 const defaultDockerRequestTimeout = 60 * time.Second
 
 type NodeNamesCtxKey struct{}
+
+// ContainerNodeNamesCtxKey holds a map[string]string that a container list fills with
+// the Portainer agent node name of each container ID.
+type ContainerNodeNamesCtxKey struct{}
 
 // ClientFactory is used to create Docker clients
 type ClientFactory struct {
@@ -182,12 +185,50 @@ type NodeNameTransport struct {
 	*http.Transport
 }
 
+// agentNodeItem is an image or container list entry decorated by the Portainer agent.
+type agentNodeItem struct {
+	ID        string `json:"Id"`
+	Portainer struct {
+		Agent struct {
+			NodeName string
+		}
+	}
+}
+
 func (t *NodeNameTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.Transport.RoundTrip(req)
 	if err != nil ||
 		resp.StatusCode != http.StatusOK ||
-		resp.ContentLength == 0 ||
-		!strings.HasSuffix(req.URL.Path, "/images/json") {
+		resp.ContentLength == 0 {
+		return resp, err
+	}
+
+	var record func([]agentNodeItem)
+	switch {
+	case strings.HasSuffix(req.URL.Path, "/images/json"):
+		nodeNames, ok := req.Context().Value(NodeNamesCtxKey{}).(map[string]string)
+		if !ok {
+			return resp, err
+		}
+		record = func(rs []agentNodeItem) {
+			for idx, r := range rs {
+				// as there is no way to differentiate the same image available in multiple nodes only by their ID
+				// we append the index of the image in the payload response to match the node name later
+				// from the image.Summary[] list returned by docker's client.ImageList()
+				nodeNames[fmt.Sprintf("%s-%d", r.ID, idx)] = r.Portainer.Agent.NodeName
+			}
+		}
+	case strings.HasSuffix(req.URL.Path, "/containers/json"):
+		nodeNames, ok := req.Context().Value(ContainerNodeNamesCtxKey{}).(map[string]string)
+		if !ok {
+			return resp, err
+		}
+		record = func(rs []agentNodeItem) {
+			for _, r := range rs {
+				nodeNames[r.ID] = r.Portainer.Agent.NodeName
+			}
+		}
+	default:
 		return resp, err
 	}
 
@@ -206,28 +247,11 @@ func (t *NodeNameTransport) RoundTrip(req *http.Request) (*http.Response, error)
 
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 
-	var rs []struct {
-		image.Summary
-		Portainer struct {
-			Agent struct {
-				NodeName string
-			}
-		}
-	}
-
+	var rs []agentNodeItem
 	if err = json.Unmarshal(body, &rs); err != nil {
 		return resp, nil
 	}
-
-	nodeNames, ok := req.Context().Value(NodeNamesCtxKey{}).(map[string]string)
-	if ok {
-		for idx, r := range rs {
-			// as there is no way to differentiate the same image available in multiple nodes only by their ID
-			// we append the index of the image in the payload response to match the node name later
-			// from the image.Summary[] list returned by docker's client.ImageList()
-			nodeNames[fmt.Sprintf("%s-%d", r.ID, idx)] = r.Portainer.Agent.NodeName
-		}
-	}
+	record(rs)
 
 	return resp, err
 }

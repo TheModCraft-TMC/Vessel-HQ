@@ -4,11 +4,16 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/moby/moby/client"
+
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/docker/consts"
 	"github.com/portainer/portainer/api/docker/images"
 	"github.com/portainer/portainer/api/http/middlewares"
+	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
+	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -47,7 +52,10 @@ func (handler *Handler) recreate(w http.ResponseWriter, r *http.Request) *httper
 
 	agentTargetHeader := r.Header.Get(portainer.PortainerAgentTargetHeader)
 
+	run := handler.beginRecreateHistory(r, endpoint, containerID, agentTargetHeader, payload.PullImage)
+	defer run.Release(r.Context())
 	newContainer, err := handler.containerService.Recreate(context.TODO(), endpoint, containerID, payload.PullImage, "", agentTargetHeader)
+	run.Finish(r.Context(), err)
 	if err != nil {
 		return httperror.InternalServerError("Error recreating container", err)
 	}
@@ -95,4 +103,33 @@ func (handler *Handler) updateWebhook(oldContainerId string, newContainerId stri
 	if err := handler.dataStore.Webhook().Update(webhook.ID, webhook); err != nil {
 		log.Error().Err(err).Int("webhookId", int(webhook.ID)).Msg("cannot update webhook")
 	}
+}
+
+// beginRecreateHistory records the recreate as an update of the Compose stack the
+// container belongs to, if Vessel manages it.
+func (handler *Handler) beginRecreateHistory(r *http.Request, endpoint *portainer.Endpoint, containerID, nodeName string, pull bool) *updatehistory.Run {
+	if handler.updateHistory == nil {
+		return nil
+	}
+
+	cli, err := handler.dockerClientFactory.CreateClientWithContext(r.Context(), endpoint, nodeName, nil)
+	if err != nil {
+		return nil
+	}
+	defer logs.CloseAndLogErr(cli)
+
+	inspect, err := cli.ContainerInspect(r.Context(), containerID, client.ContainerInspectOptions{})
+	if err != nil || inspect.Container.Config == nil {
+		return nil
+	}
+
+	actor := updatehistory.System
+	if securityContext, err := security.RetrieveRestrictedRequestContext(r); err == nil {
+		actor = updatehistory.UserActor(securityContext.User)
+	}
+
+	labels := inspect.Container.Config.Labels
+
+	return handler.updateHistory.BeginWorkload(r.Context(), endpoint, portainer.DockerComposeStack, labels[consts.ComposeStackNameLabel], labels["com.docker.compose.service"],
+		updatehistory.Options{Trigger: portainer.ImageUpdateTriggerManual, Actor: actor, Repull: pull})
 }

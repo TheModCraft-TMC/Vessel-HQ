@@ -53,7 +53,9 @@ import (
 	"github.com/portainer/portainer/api/pendingactions/handlers"
 	"github.com/portainer/portainer/api/platform"
 	"github.com/portainer/portainer/api/scheduler"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/deployments"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"github.com/portainer/portainer/pkg/build"
 	"github.com/portainer/portainer/pkg/featureflags"
 	"github.com/portainer/portainer/pkg/fips"
@@ -516,6 +518,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	pendingActionsService.RegisterHandler(actions.CleanNAPWithOverridePolicies, handlers.NewHandlerCleanNAPWithOverridePolicies(authorizationService, dataStore))
 	pendingActionsService.RegisterHandler(actions.CleanupNamespaceRecords, handlers.NewHandlerCleanupNamespaceRecords(dataStore, kubernetesClientFactory))
 	pendingActionsService.RegisterHandler(actions.DeletePortainerK8sRegistrySecrets, handlers.NewHandlerDeleteRegistrySecrets(authorizationService, dataStore, kubernetesClientFactory))
+	pendingActionsService.RegisterHandler(actions.SyncPortainerK8sRegistrySecrets, handlers.NewHandlerSyncK8sRegistrySecrets(dataStore, kubernetesClientFactory))
 	pendingActionsService.RegisterHandler(actions.PostInitMigrateEnvironment, handlers.NewHandlerPostInitMigrateEnvironment(authorizationService, dataStore, kubernetesClientFactory, dockerClientFactory, *flags.Assets, kubernetesDeployer))
 
 	snapshotService, err := initSnapshotService(*flags.SnapshotInterval, dataStore, dockerClientFactory, kubernetesClientFactory, pendingActionsService)
@@ -597,8 +600,25 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	vaultTokenRenewer := gitopssecrets.NewVaultTokenRenewer(dataStore)
 	vaultTokenRenewer.Start(shutdownCtx)
 	stackDeployer := deployments.NewStackDeployer(swarmStackManager, composeStackManager, kubernetesDeployer, dockerClientFactory, dataStore)
+	// One recorder for all deployments, so overlapping updates of a stack see each other
+	updateHistory := updatehistory.NewRecorder(dataStore, updatehistory.NewDockerInspector(dockerClientFactory))
+	deployHistory := deployhistory.NewRecorder(dataStore)
+	// Deployments the previous process left pending have no known result
+	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return deployhistory.FinalizeInterruptedTx(tx, time.Now())
+	}); err != nil {
+		log.Warn().Err(err).Msg("unable to finalize interrupted stack deployments")
+	}
+	// Updates the previous process left pending have no known result; settle
+	// them before GitOps polling can start new ones
+	if err := dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return updatehistory.FinalizeInterruptedTx(tx, time.Now())
+	}); err != nil {
+		log.Warn().Err(err).Msg("unable to finalize interrupted image updates")
+	}
 	sourceScheduler := scheduling.NewSourceScheduler(sched, dataStore, scheduling.Deployers{
 		Stack: func(ctx context.Context, stackID portainer.StackID) error {
+			ctx = deployhistory.WithRecorder(updatehistory.WithRecorder(ctx, updateHistory), deployHistory)
 			return deployments.RedeployWhenChanged(ctx, stackID, stackDeployer, dataStore, gitService, fileService)
 		},
 		StackExists: dataStore.Stack().Exists,
@@ -695,6 +715,8 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		SourceScheduler:             sourceScheduler,
 		ShutdownTrigger:             shutdownTrigger,
 		StackDeployer:               stackDeployer,
+		UpdateHistory:               updateHistory,
+		DeployHistory:               deployHistory,
 		UpgradeService:              upgradeService,
 		AdminCreationDone:           adminCreationDone,
 		PendingActionsService:       pendingActionsService,

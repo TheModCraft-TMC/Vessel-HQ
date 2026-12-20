@@ -65,6 +65,9 @@ func (h *HandlerDeleteK8sRegistrySecrets) Execute(pa portainer.PendingAction, en
 
 	secretName := registryutils.RegistrySecretName(registryData.RegistryID)
 
+	unlock := LockRegistrySync(registryData.RegistryID, endpoint.ID)
+	defer unlock()
+
 	for _, namespace := range registryData.Namespaces {
 		if err = kubeClient.RemoveImagePullSecretFromServiceAccount(namespace, "default", secretName); err != nil {
 			return err

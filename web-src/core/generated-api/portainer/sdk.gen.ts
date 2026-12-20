@@ -135,6 +135,9 @@ import type {
   DockerImagesListData,
   DockerImagesListErrors,
   DockerImagesListResponses,
+  DockerImagesUsageData,
+  DockerImagesUsageErrors,
+  DockerImagesUsageResponses,
   DockerImageUpdateStatusData,
   DockerImageUpdateStatusErrors,
   DockerImageUpdateStatusResponses,
@@ -622,6 +625,9 @@ import type {
   RegistryInspectData,
   RegistryInspectErrors,
   RegistryInspectResponses,
+  RegistryKubernetesSecretSyncData,
+  RegistryKubernetesSecretSyncErrors,
+  RegistryKubernetesSecretSyncResponses,
   RegistryListData,
   RegistryListErrors,
   RegistryListResponses,
@@ -730,12 +736,27 @@ import type {
   StackDeleteKubernetesByNameErrors,
   StackDeleteKubernetesByNameResponses,
   StackDeleteResponses,
+  StackDeploymentHistoryData,
+  StackDeploymentHistoryErrors,
+  StackDeploymentHistoryFilesData,
+  StackDeploymentHistoryFilesErrors,
+  StackDeploymentHistoryFilesResponses,
+  StackDeploymentHistoryResponses,
   StackFileInspectData,
   StackFileInspectErrors,
   StackFileInspectResponses,
   StackGitRedeployData,
   StackGitRedeployErrors,
   StackGitRedeployResponses,
+  StackImagePinsClearData,
+  StackImagePinsClearErrors,
+  StackImagePinsClearResponses,
+  StackImageRollbackData,
+  StackImageRollbackErrors,
+  StackImageRollbackResponses,
+  StackImageUpdateHistoryData,
+  StackImageUpdateHistoryErrors,
+  StackImageUpdateHistoryResponses,
   StackInspectData,
   StackInspectErrors,
   StackInspectResponses,
@@ -1004,6 +1025,8 @@ import {
   zDockerImagesListPath,
   zDockerImagesListQuery,
   zDockerImagesListResponse,
+  zDockerImagesUsagePath,
+  zDockerImagesUsageResponse,
   zDockerImageUpdateStatusHeaders,
   zDockerImageUpdateStatusPath,
   zDockerImageUpdateStatusQuery,
@@ -1372,6 +1395,8 @@ import {
   zRegistryDeleteResponse,
   zRegistryInspectPath,
   zRegistryInspectResponse,
+  zRegistryKubernetesSecretSyncPath,
+  zRegistryKubernetesSecretSyncResponse,
   zRegistryListResponse,
   zRegistryPingBody,
   zRegistryPingResponse,
@@ -1457,6 +1482,10 @@ import {
   zStackDeletePath,
   zStackDeleteQuery,
   zStackDeleteResponse,
+  zStackDeploymentHistoryFilesPath,
+  zStackDeploymentHistoryFilesResponse,
+  zStackDeploymentHistoryPath,
+  zStackDeploymentHistoryResponse,
   zStackFileInspectPath,
   zStackFileInspectQuery,
   zStackFileInspectResponse,
@@ -1464,6 +1493,15 @@ import {
   zStackGitRedeployPath,
   zStackGitRedeployQuery,
   zStackGitRedeployResponse,
+  zStackImagePinsClearPath,
+  zStackImagePinsClearQuery,
+  zStackImagePinsClearResponse,
+  zStackImageRollbackBody,
+  zStackImageRollbackPath,
+  zStackImageRollbackResponse,
+  zStackImageUpdateHistoryPath,
+  zStackImageUpdateHistoryQuery,
+  zStackImageUpdateHistoryResponse,
   zStackInspectPath,
   zStackInspectResponse,
   zStackListQuery,
@@ -2223,6 +2261,41 @@ export const dockerImageUpdateStatus = <ThrowOnError extends boolean = true>(
       await zDockerImageUpdateStatusResponse.parseAsync(data),
     security: [{ name: 'Authorization', type: 'apiKey' }],
     url: '/docker/{environmentId}/images/status',
+    ...options,
+  });
+
+/**
+ * List the workloads that use each image
+ *
+ * Lists the containers, Compose stacks and Swarm services of the environment per image ID and Agent node.
+ * Workloads the user cannot access are only counted. Images without workloads are omitted.
+ * **Access policy**: authenticated user with access to the Docker environment
+ */
+export const dockerImagesUsage = <ThrowOnError extends boolean = true>(
+  options: Options<DockerImagesUsageData, ThrowOnError>
+): RequestResult<
+  DockerImagesUsageResponses,
+  DockerImagesUsageErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    DockerImagesUsageResponses,
+    DockerImagesUsageErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zDockerImagesUsagePath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zDockerImagesUsageResponse.parseAsync(data),
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/docker/{environmentId}/images/usage',
     ...options,
   });
 
@@ -9519,6 +9592,46 @@ export const registryConfigure = <ThrowOnError extends boolean = true>(
   });
 
 /**
+ * Retry the Kubernetes pull secret sync of a registry
+ *
+ * Write the saved registry credentials into the pull secrets of every Kubernetes environment still waiting for them.
+ * Returns the environments that still failed.
+ * **Access policy**: administrator
+ */
+export const registryKubernetesSecretSync = <
+  ThrowOnError extends boolean = true,
+>(
+  options: Options<RegistryKubernetesSecretSyncData, ThrowOnError>
+): RequestResult<
+  RegistryKubernetesSecretSyncResponses,
+  RegistryKubernetesSecretSyncErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    RegistryKubernetesSecretSyncResponses,
+    RegistryKubernetesSecretSyncErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zRegistryKubernetesSecretSyncPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zRegistryKubernetesSecretSyncResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/registries/{id}/kubernetes-secret-sync',
+    ...options,
+  });
+
+/**
  * List registry repositories
  *
  * List repositories visible with the configured registry credentials.
@@ -10291,6 +10404,87 @@ export const stackAssociate = <ThrowOnError extends boolean = true>(
   });
 
 /**
+ * List the deployment history of a stack
+ *
+ * List the recorded deployment attempts of a stack, newest first: what started each one, who
+ * started it, the Git commit and the hash of the declared stack files it deployed, and how it ended.
+ * At most 20 finished entries are kept per stack. Automated deployments that repeat the newest
+ * entry (same commit, files and result) are counted in its "repeats" instead of adding entries.
+ * The history follows the stack when it is migrated to another environment.
+ * **Access policy**: restricted
+ */
+export const stackDeploymentHistory = <ThrowOnError extends boolean = true>(
+  options: Options<StackDeploymentHistoryData, ThrowOnError>
+): RequestResult<
+  StackDeploymentHistoryResponses,
+  StackDeploymentHistoryErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    StackDeploymentHistoryResponses,
+    StackDeploymentHistoryErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackDeploymentHistoryPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackDeploymentHistoryResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/deployment_history',
+    ...options,
+  });
+
+/**
+ * Retrieve the stored copy of the files a stack deployment used
+ *
+ * Get the declared stack files of one deployment history entry, as they were deployed.
+ * Files the stack files reference, such as .env, env_file, include or build contexts, are not part of the copy.
+ * **Access policy**: restricted, the same as reading the stack file
+ */
+export const stackDeploymentHistoryFiles = <
+  ThrowOnError extends boolean = true,
+>(
+  options: Options<StackDeploymentHistoryFilesData, ThrowOnError>
+): RequestResult<
+  StackDeploymentHistoryFilesResponses,
+  StackDeploymentHistoryFilesErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    StackDeploymentHistoryFilesResponses,
+    StackDeploymentHistoryFilesErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackDeploymentHistoryFilesPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackDeploymentHistoryFilesResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/deployment_history/{entryId}/files',
+    ...options,
+  });
+
+/**
  * Retrieve the content of the Stack file for the specified stack
  *
  * Get Stack file content.
@@ -10403,6 +10597,132 @@ export const stackGitRedeploy = <ThrowOnError extends boolean = true>(
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+/**
+ * Clear the image digest pins of a stack
+ *
+ * Clear the digest pin of one service, or of every service, so that later deployments and
+ * image updates use the image of the stack file again. Nothing is redeployed. An extension
+ * image schedule a rollback switched to monitor-only stays so until it is changed.
+ * **Access policy**: restricted, same as updating the stack
+ */
+export const stackImagePinsClear = <ThrowOnError extends boolean = true>(
+  options: Options<StackImagePinsClearData, ThrowOnError>
+): RequestResult<
+  StackImagePinsClearResponses,
+  StackImagePinsClearErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).delete<
+    StackImagePinsClearResponses,
+    StackImagePinsClearErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackImagePinsClearPath,
+          query: zStackImagePinsClearQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackImagePinsClearResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/image_pins',
+    ...options,
+  });
+
+/**
+ * Roll services of a stack back to their previous image digest
+ *
+ * Roll back Compose or Swarm services to the digest they ran before their last recorded image
+ * update, and pin them to it: every later deployment, Git sync, webhook or image update keeps
+ * them on that digest until the pin is cleared. An automatic extension image schedule of the
+ * stack is switched to monitor-only. The stored stack files are deployed as they are, without a
+ * Git fetch; only the pinned images are pulled. A service is refused when it no longer runs the
+ * digest its last update deployed, or when no previous digest is recorded.
+ * The deployment is asynchronous: its outcome is written to the update history.
+ * **Access policy**: restricted, same as updating the stack
+ */
+export const stackImageRollback = <ThrowOnError extends boolean = true>(
+  options: Options<StackImageRollbackData, ThrowOnError>
+): RequestResult<
+  StackImageRollbackResponses,
+  StackImageRollbackErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    StackImageRollbackResponses,
+    StackImageRollbackErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStackImageRollbackBody,
+          path: zStackImageRollbackPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackImageRollbackResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/image_rollback',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * List the image update history of a stack
+ *
+ * List the recorded image updates of a Compose or Swarm stack, newest first: the digest each
+ * service ran before and after, what started the update, who started it and the outcome.
+ * Changes Vessel detected but did not start have the trigger and outcome "observed".
+ * At most 20 entries are kept per service.
+ * **Access policy**: restricted
+ */
+export const stackImageUpdateHistory = <ThrowOnError extends boolean = true>(
+  options: Options<StackImageUpdateHistoryData, ThrowOnError>
+): RequestResult<
+  StackImageUpdateHistoryResponses,
+  StackImageUpdateHistoryErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    StackImageUpdateHistoryResponses,
+    StackImageUpdateHistoryErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackImageUpdateHistoryPath,
+          query: zStackImageUpdateHistoryQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackImageUpdateHistoryResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/image_update_history',
+    ...options,
   });
 
 /**

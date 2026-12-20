@@ -17,9 +17,17 @@ export interface ExtensionPermission {
     | 'stacks.images.configure'
     | 'stacks.images.auto-update'
     | 'stacks.network.read'
-    | 'stacks.traffic.read';
+    | 'stacks.traffic.read'
+    | 'stacks.compose.deploy'
+    | 'stacks.labels.read';
   environmentIds: number[];
   stackIds?: number[];
+  /** Applies to stacks this extension created through `stacks.compose.deploy`. */
+  ownedStacks?: boolean;
+  /** Label namespaces the extension may write (deploy) or read (`stacks.labels.read`). */
+  labelPrefixes?: string[];
+  /** `stacks.compose.deploy` only: allows `ports:` that publish on the host. */
+  publishPorts?: boolean;
 }
 
 export interface ExtensionManifest {

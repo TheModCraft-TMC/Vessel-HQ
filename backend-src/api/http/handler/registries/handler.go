@@ -3,6 +3,7 @@ package registries
 import (
 	"context"
 	"net/http"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -55,6 +56,8 @@ type Handler struct {
 	listRepositories      func(context.Context, *portainer.Registry) ([]string, error)
 	listTags              func(context.Context, *portainer.Registry, string) ([]string, error)
 	newRegistryClient     func(portainer.Registry) (registryPingClient, error)
+	// How long a request waits for one environment's Kubernetes secret sync
+	secretSyncWait time.Duration
 }
 
 // NewHandler creates a handler to manage registry operations.
@@ -71,6 +74,7 @@ func newHandler(bouncer security.BouncerService) *Handler {
 		requestBouncer:   bouncer,
 		listRepositories: listRegistryRepositories,
 		listTags:         listRegistryTags,
+		secretSyncWait:   15 * time.Second,
 	}
 }
 
@@ -81,6 +85,7 @@ func (handler *Handler) initRouter(bouncer accessGuard) {
 	adminRouter.Handle("/registries", httperror.LoggerHandler(handler.registryCreate)).Methods(http.MethodPost)
 	adminRouter.Handle("/registries/{id}", httperror.LoggerHandler(handler.registryUpdate)).Methods(http.MethodPut)
 	adminRouter.Handle("/registries/{id}/configure", httperror.LoggerHandler(handler.registryConfigure)).Methods(http.MethodPost)
+	adminRouter.Handle("/registries/{id}/kubernetes-secret-sync", httperror.LoggerHandler(handler.registryKubernetesSecretSync)).Methods(http.MethodPost)
 	adminRouter.Handle("/registries/{id}", httperror.LoggerHandler(handler.registryDelete)).Methods(http.MethodDelete)
 	adminRouter.PathPrefix("/registries/proxies/gitlab").Handler(httperror.LoggerHandler(handler.proxyRequestsToGitlabAPIWithoutRegistry))
 

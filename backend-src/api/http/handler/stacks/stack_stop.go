@@ -112,6 +112,10 @@ func (handler *Handler) stackStop(w http.ResponseWriter, r *http.Request) *httpe
 	if stopErr != nil {
 		if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 			stackutils.UpdateStackStatusFromUndeploymentResult(stack, stopErr)
+			if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+				return err
+			}
+
 			return tx.Stack().Update(stack.ID, stack)
 		}); err != nil {
 			log.Warn().Err(err).Str("context", "StackStop").Msg("Unable to update stack status after failed stop attempt")
@@ -122,6 +126,9 @@ func (handler *Handler) stackStop(w http.ResponseWriter, r *http.Request) *httpe
 
 	err = handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		stackutils.UpdateStackStatusFromUndeploymentResult(stack, nil)
+		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+			return err
+		}
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
 			return httperror.InternalServerError("Unable to update stack status", err)
 		}

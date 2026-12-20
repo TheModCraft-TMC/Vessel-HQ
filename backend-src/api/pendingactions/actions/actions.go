@@ -5,4 +5,5 @@ const (
 	CleanupNamespaceRecords           = "CleanupNamespaceRecords"
 	DeletePortainerK8sRegistrySecrets = "DeletePortainerK8sRegistrySecrets"
 	PostInitMigrateEnvironment        = "PostInitMigrateEnvironment"
+	SyncPortainerK8sRegistrySecrets   = "SyncPortainerK8sRegistrySecrets"
 )

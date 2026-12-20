@@ -155,6 +155,40 @@ func TestStackUpdateGitRelativePathSettings(t *testing.T) {
 		assert.Equal(t, "/mnt/stacks", updated.FilesystemPath)
 	})
 
+	t.Run("refuses relative paths while services are pinned", func(t *testing.T) {
+		t.Parallel()
+
+		handler, store, stack, endpoint, user := setupStackUpdateGitRelativePathTest(t)
+		pins := map[string]portainer.StackImagePin{"web": {Image: "nginx@sha256:aaaa", Digest: "sha256:aaaa"}}
+		stack.ImagePins = pins
+		require.NoError(t, store.Stack().Update(stack.ID, stack))
+
+		payload := map[string]any{
+			"ConfigFilePath":          "docker-compose.yml",
+			"RepositoryReferenceName": "refs/heads/main",
+			"SupportRelativePath":     true,
+			"FilesystemPath":          "/mnt/stacks",
+			"env":                     []portainer.Pair{},
+		}
+
+		rr := serveStackUpdateGit(t, handler, stack, endpoint, user, payload)
+
+		require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+		require.Contains(t, rr.Body.String(), "unpin")
+		updated, err := store.Stack().Read(stack.ID)
+		require.NoError(t, err)
+		assert.False(t, updated.SupportRelativePath)
+		assert.Equal(t, pins, updated.ImagePins)
+
+		// Other Git settings keep the pins
+		payload["SupportRelativePath"] = false
+		rr = serveStackUpdateGit(t, handler, stack, endpoint, user, payload)
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		updated, err = store.Stack().Read(stack.ID)
+		require.NoError(t, err)
+		assert.Equal(t, pins, updated.ImagePins)
+	})
+
 	t.Run("requires filesystem path when enabling relative paths", func(t *testing.T) {
 		t.Parallel()
 

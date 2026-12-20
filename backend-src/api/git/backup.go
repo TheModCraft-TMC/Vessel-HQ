@@ -62,6 +62,13 @@ func CloneWithBackupAndCommit(ctx context.Context, gitService portainer.GitServi
 	})
 }
 
+// RestoreBackup puts back the checkout CloneWithBackup or CloneWithBackupAndCommit
+// moved aside, replacing a clone that must not be used after all. Call it before
+// their clean function.
+func RestoreBackup(projectPath string) error {
+	return filesystem.MoveDirectory(projectPath+"-old", projectPath, true)
+}
+
 func cloneWithBackup(fileService portainer.FileService, options CloneOptions, clone func() (string, error)) (string, func(), error) {
 	backupProjectPath := options.ProjectPath + "-old"
 	cleanUp := false

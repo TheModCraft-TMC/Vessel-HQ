@@ -43,7 +43,7 @@ func newDashboardAuthTestHandler(t *testing.T) (*Handler, *jwt.Service, *datasto
 	authorizationService := authorization.NewService(store)
 	containerService := dockerdomain.NewContainerService(factory, store)
 
-	handler := NewHandler(bouncer, authorizationService, store, factory, containerService)
+	handler := NewHandler(bouncer, authorizationService, store, factory, containerService, nil)
 
 	return handler, jwtService, store
 }

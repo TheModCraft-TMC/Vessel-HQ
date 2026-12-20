@@ -18,6 +18,14 @@ func (tx *StoreTx) ActivityLog() dataservices.ActivityLogService {
 	return tx.store.ActivityLogService.Tx(tx.tx)
 }
 
+func (tx *StoreTx) StackDeployment() dataservices.StackDeploymentService {
+	return tx.store.StackDeploymentService.Tx(tx.tx)
+}
+
+func (tx *StoreTx) ImageUpdateHistory() dataservices.ImageUpdateHistoryService {
+	return tx.store.ImageUpdateHistoryService.Tx(tx.tx)
+}
+
 func (tx *StoreTx) AllowList() dataservices.AllowListService {
 	return tx.store.AllowListService.Tx(tx.tx)
 }

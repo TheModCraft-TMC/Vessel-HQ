@@ -22,9 +22,12 @@ import styles from './ExtensionDetailsView.module.css';
 
 export function ExtensionDetailsView({
   extensionId,
+  uiStatus,
   children,
 }: {
   extensionId: string;
+  /** Injected by the console host: whether this build runs the extension UI. */
+  uiStatus?: ReactNode;
   children: ReactNode;
 }) {
   const isAdmin = useIsPureAdmin();
@@ -37,15 +40,19 @@ export function ExtensionDetailsView({
       </PageContent>
     );
   return (
-    <ExtensionDetails extensionId={extensionId}>{children}</ExtensionDetails>
+    <ExtensionDetails extensionId={extensionId} uiStatus={uiStatus}>
+      {children}
+    </ExtensionDetails>
   );
 }
 
 function ExtensionDetails({
   extensionId,
+  uiStatus,
   children,
 }: {
   extensionId: string;
+  uiStatus?: ReactNode;
   children: ReactNode;
 }) {
   const query = useExtensions();
@@ -105,6 +112,7 @@ function ExtensionDetails({
           <ExtensionSettings
             key={`${extension.id}:${extension.revision}`}
             extension={extension}
+            uiStatus={uiStatus}
             onDismiss={() => setSettingsOpen(false)}
           />
         )}
@@ -115,9 +123,11 @@ function ExtensionDetails({
 
 function ExtensionSettings({
   extension,
+  uiStatus,
   onDismiss,
 }: {
   extension: ExtensionRecord;
+  uiStatus?: ReactNode;
   onDismiss: () => void;
 }) {
   const actions = useExtensionActions();
@@ -174,7 +184,6 @@ function ExtensionSettings({
   const packageDetails = [
     ['Approved capabilities', String(extension.grants.length)],
     ['Native UI trust', extension.trustedNativeUI ? 'Granted' : 'Not granted'],
-    ['UI activation', 'Not activated'],
     ...(extension.manifest.backend
       ? [
           [
@@ -218,12 +227,21 @@ function ExtensionSettings({
               ))}
             </tbody>
           </table>
+          {uiStatus}
           <ExtensionConfiguration
             extension={extension}
             disabled={busy}
             onBusyChange={setConfigurationBusy}
           />
           <PermissionReview
+            // Start again from the saved approval whenever it changes, for
+            // example after a safety stop or another administrator's approval.
+            key={JSON.stringify([
+              extension.status,
+              extension.trustedNativeUI,
+              extension.serviceReadEnabled,
+              extension.grants,
+            ])}
             extension={extension}
             busy={busy}
             onCancel={onDismiss}

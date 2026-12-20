@@ -74,8 +74,10 @@ import (
 	extensiontopology "github.com/portainer/portainer/api/nativeextensions/topology"
 	"github.com/portainer/portainer/api/pendingactions"
 	"github.com/portainer/portainer/api/platform"
+	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/teardown"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"github.com/portainer/portainer/api/webhookgateway"
 	libhelmtypes "github.com/portainer/portainer/pkg/libhelm/types"
 
@@ -119,6 +121,8 @@ type Server struct {
 	SourceScheduler             *scheduling.SourceScheduler
 	ShutdownTrigger             context.CancelFunc
 	StackDeployer               deployments.StackDeployer
+	UpdateHistory               *updatehistory.Recorder
+	DeployHistory               *deployhistory.Recorder
 	UpgradeService              upgrade.Service
 	AdminCreationDone           chan struct{}
 	PendingActionsService       *pendingactions.PendingActionsService
@@ -252,6 +256,7 @@ func (server *Server) Start(ctx context.Context) error {
 	endpointHandler.SnapshotService = server.SnapshotService
 	endpointHandler.K8sClientFactory = server.KubernetesClientFactory
 	endpointHandler.DockerClientFactory = server.DockerClientFactory
+	endpointHandler.UpdateHistory = server.UpdateHistory
 	endpointHandler.ReverseTunnelService = server.ReverseTunnelService
 	endpointHandler.ComposeStackManager = server.ComposeStackManager
 	endpointHandler.AuthorizationService = server.AuthorizationService
@@ -276,7 +281,7 @@ func (server *Server) Start(ctx context.Context) error {
 
 	containerService := docker.NewContainerService(server.DockerClientFactory, server.DataStore)
 
-	var dockerHandler = dockerhandler.NewHandler(requestBouncer, server.AuthorizationService, server.DataStore, server.DockerClientFactory, containerService)
+	var dockerHandler = dockerhandler.NewHandler(requestBouncer, server.AuthorizationService, server.DataStore, server.DockerClientFactory, containerService, server.UpdateHistory)
 	dockerHandler.Start(ctx)
 
 	var fileHandler = file.NewHandler(filesystem.JoinPaths(server.AssetsPath, "public"), server.CSP, adminMonitor.WasInstanceDisabled)
@@ -372,10 +377,19 @@ func (server *Server) Start(ctx context.Context) error {
 	stackHandler.SwarmStackManager = server.SwarmStackManager
 	stackHandler.ComposeStackManager = server.ComposeStackManager
 	stackHandler.StackDeployer = server.StackDeployer
+	stackHandler.UpdateHistory = server.UpdateHistory
+	stackHandler.DeployHistory = server.DeployHistory
 	nativeExtensionsHandler.Redeploy = stackHandler.RedeployFromExtension
+	nativeExtensionsHandler.ComposeStacks = stackHandler
+	nativeExtensionsHandler.LabelsRead = func(ctx context.Context, env, stack int, prefixes []string) (extensiondelivery.LabelSnapshot, error) {
+		return extensiondelivery.ReadLabels(ctx, server.DataStore, server.DockerClientFactory, env, stack, prefixes)
+	}
+	nativeExtensionsHandler.AuthorizeEnvironment = func(ctx context.Context, user, env int) error {
+		return extensiontopology.AuthorizeAdminEnvironment(ctx, server.DataStore, user, env)
+	}
 	nativeExtensionsHandler.DeliveryRead = func(ctx context.Context, env, stack int, checkImages bool) (extensiondelivery.Snapshot, error) {
 		if checkImages {
-			return extensiondelivery.ReadImages(ctx, server.DataStore, server.DockerClientFactory, env, stack)
+			return extensiondelivery.ReadImages(ctx, server.DataStore, server.DockerClientFactory, server.UpdateHistory, env, stack)
 		}
 		return extensiondelivery.Read(ctx, server.DataStore, env, stack)
 	}
@@ -437,6 +451,7 @@ func (server *Server) Start(ctx context.Context) error {
 	var webhookHandler = webhooks.NewHandler(requestBouncer)
 	webhookHandler.DataStore = server.DataStore
 	webhookHandler.DockerClientFactory = server.DockerClientFactory
+	webhookHandler.UpdateHistory = server.UpdateHistory
 	reserveWebhook, completeWebhook := webhookgateway.PersistentAudit(server.DataStore)
 	webhookGateway, err := webhookgateway.FromEnvironment(webhookgateway.LocalDispatch(stackHandler, webhookHandler), reserveWebhook, completeWebhook)
 	if err != nil {

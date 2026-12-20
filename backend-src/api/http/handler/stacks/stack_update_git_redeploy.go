@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
@@ -16,6 +17,7 @@ import (
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
 	k "github.com/portainer/portainer/api/kubernetes"
+	"github.com/portainer/portainer/api/stacks/checkoutlock"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -164,6 +166,10 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 	if err := request.DecodeAndValidateJSONPayload(r, &payload); err != nil {
 		return httperror.BadRequest("Invalid request payload", err)
 	}
+
+	if httpErr := checkSecretMappingsAccess(handler.DataStore, r, stack.SecretMappings); httpErr != nil {
+		return httpErr
+	}
 	payload.RepullImageAndRedeploy = payload.RepullImageAndRedeploy || payload.PullImage
 
 	gitConfig.ReferenceName = cmp.Or(payload.RepositoryReferenceName, gitConfig.ReferenceName)
@@ -196,9 +202,35 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		TLSSkipVerify: gitConfig.TLSSkipVerify,
 	}
 
+	// Another deployment, such as a rollback, may have started meanwhile: its files
+	// must not change under it
+	if busy, httpErr := handler.stackDeploying(stack.ID); httpErr != nil {
+		return httpErr
+	} else if busy {
+		return errRedeployInProgress()
+	}
+
+	// Held until the stack is marked as deploying, so a GitOps fetch waiting for it
+	// sees this deployment; deployments that start meanwhile keep no copy of files
+	// being replaced. A fetch that hangs ends this request instead of holding it.
+	unlockCheckout, locked := checkoutlock.TryLock(r.Context(), stack.ID, deployments.CheckoutWait)
+	defer unlockCheckout()
+	if !locked {
+		return httperror.Conflict("Unable to redeploy the stack", errors.New("Another Git fetch of this stack is still running"))
+	}
+
+	// A GitOps deployment that held the checkout is marked as deploying by now
+	if busy, httpErr := handler.stackDeploying(stack.ID); httpErr != nil {
+		return httpErr
+	} else if busy {
+		return errRedeployInProgress()
+	}
+
 	// Record the commit of this checkout: validation reads it and the remote unpacker deploys it
 	newHash, clean, err := git.CloneWithBackupAndCommit(r.Context(), handler.GitService, handler.FileService, cloneOptions)
 	if err != nil {
+		handler.DeployHistory.Failed(stack, handler.requestAttempt(r, portainer.StackDeploymentActionRedeploy), gitConfig.URL, gitConfig.ReferenceName)
+
 		if persistErr := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 			return persistSourceSyncError(tx, securityContext, sourceID, err)
 		}); persistErr != nil {
@@ -208,14 +240,56 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		return httperror.InternalServerError("Unable to clone git repository directory", err)
 	}
 
+	// Remove the backup before the checkout is let go: the next clone moves its own
+	// backup to the same folder
+	clean = sync.OnceFunc(clean)
 	defer clean()
+	releaseCheckout := func() {
+		clean()
+		unlockCheckout()
+	}
+
+	// previousCheckout is the commit of the files in the backup, read under the lock
+	previousCheckout := ""
+
+	// abandonCheckout puts the previous checkout back when another deployment
+	// started while the repository was cloned. The checkout lock is still held.
+	abandonCheckout := func() {
+		if err := git.RestoreBackup(stack.ProjectPath); err != nil {
+			log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to restore the previous checkout")
+			return
+		}
+
+		if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			return stackutils.RecordGitCheckoutCommit(tx, stack.ID, previousCheckout)
+		}); err != nil {
+			log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to record the restored checkout")
+		}
+	}
 
 	// ProjectPath now holds newHash: record it before anything else can fail
 	stack.GitCheckoutCommit = newHash
+	busy := false
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		live, err := tx.Stack().Read(stack.ID)
+		if err != nil {
+			return err
+		}
+		previousCheckout = live.GitCheckoutCommit
+		if busy = live.Status == portainer.StackStatusDeploying; busy {
+			return nil
+		}
+
 		return stackutils.RecordGitCheckoutCommit(tx, stack.ID, newHash)
 	}); err != nil {
 		return httperror.InternalServerError("Unable to persist the cloned commit", err)
+	}
+	if busy {
+		if err := git.RestoreBackup(stack.ProjectPath); err != nil {
+			log.Warn().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to restore the previous checkout")
+		}
+
+		return errRedeployInProgress()
 	}
 
 	oldConfigHash := gitConfig.ConfigHash
@@ -270,8 +344,14 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 	if httpErr != nil {
 		return httpErr
 	}
+	deploymentConfig = handler.recordedDeployment(r, stack, endpoint, deploymentConfig, payload.RepullImageAndRedeploy, portainer.StackDeploymentActionRedeploy)
 
 	if stack.Type == portainer.KubernetesStack {
+		// The inline deployment records its files, which needs the checkout lock.
+		// Kubernetes stacks are never marked as deploying, so a GitOps fetch can
+		// still start here.
+		releaseCheckout()
+
 		// Inline deployment workflow for Kubernetes stacks
 		if err := handler.deployKubernetesStackInline(deploymentConfig, stack, securityContext, gitConfig, sourceID, postDeploy); err != nil {
 			return err
@@ -289,6 +369,13 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		if reviewErr := checkExtensionReview(tx, r, live); reviewErr != nil {
 			return reviewErr
 		}
+		// Another deployment, such as a rollback, started while the repository was cloned
+		if live.Status == portainer.StackStatusDeploying {
+			busy = true
+			return errRedeployInProgress()
+		}
+		// Pins set or cleared while the repository was cloned stay as they are
+		stack.ImagePins = live.ImagePins
 		if err := tx.Stack().Update(stack.ID, stack); err != nil {
 			return err
 		}
@@ -303,8 +390,22 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 
 		return fillStackGitConfig(tx, userContext, stack)
 	}); err != nil {
+		if busy {
+			abandonCheckout()
+		}
+		releaseCheckout()
+
+		var handlerErr *httperror.HandlerError
+		if errors.As(err, &handlerErr) {
+			return handlerErr
+		}
+
 		return httperror.InternalServerError("Unable to persist the stack changes inside the database", errors.Wrap(err, "failed to update the stack"))
 	}
+
+	// The stack is marked as deploying now: a GitOps fetch waiting for the
+	// checkout sees it and skips
+	releaseCheckout()
 
 	if deploymentConfig != nil {
 		go stackDeploy(handler.DataStore, stack.ID, deploymentConfig, postDeploy)
@@ -427,4 +528,26 @@ func resolveGitAuthFromRedeployPayload(gitConfig *gittypes.RepoConfig, payload s
 		auth.Password = payload.RepositoryPassword
 	}
 	return auth
+}
+
+func errRedeployInProgress() *httperror.HandlerError {
+	return httperror.Conflict("Unable to redeploy the stack", errors.New("Stack deployment is already in progress"))
+}
+
+// stackDeploying tells whether a deployment of the stack is in progress.
+func (handler *Handler) stackDeploying(stackID portainer.StackID) (bool, *httperror.HandlerError) {
+	var deploying bool
+	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+		deploying = stack.Status == portainer.StackStatusDeploying
+
+		return nil
+	}); err != nil {
+		return false, httperror.InternalServerError("Unable to read the stack", err)
+	}
+
+	return deploying, nil
 }

@@ -103,6 +103,9 @@ func (handler *Handler) stackAssociate(w http.ResponseWriter, r *http.Request) *
 
 	stack.EndpointID = portainer.EndpointID(endpointID)
 	stack.SwarmID = swarmId
+	// Extension ownership and resource claims belong to one environment.
+	stack.ExtensionOwner = nil
+	stack.ExtensionResources = nil
 
 	if orphanedRunning {
 		stack.Status = portainer.StackStatusActive
@@ -115,7 +118,13 @@ func (handler *Handler) stackAssociate(w http.ResponseWriter, r *http.Request) *
 	stack.UpdateDate = 0
 	stack.UpdatedBy = ""
 
-	err = handler.DataStore.Stack().Update(stack.ID, stack)
+	err = handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		if err := stackutils.KeepStoredImagePinsTx(tx, stack); err != nil {
+			return err
+		}
+
+		return tx.Stack().Update(stack.ID, stack)
+	})
 	if err != nil {
 		return httperror.InternalServerError("Unable to persist the stack changes inside the database", err)
 	}

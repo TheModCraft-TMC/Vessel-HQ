@@ -176,3 +176,23 @@ func TestBackendELFPlatformAndInventory(t *testing.T) {
 	manifest.Backend.Entrypoints["darwin-arm64"] = "backend/darwin-arm64/extension"
 	require.Error(t, manifest.Validate())
 }
+
+func TestPackageComposeScopes(t *testing.T) {
+	inputs := referenceInputs(t)
+	var manifest Manifest
+	require.NoError(t, json.Unmarshal(inputs[0].data, &manifest))
+	manifest.Permissions = append(manifest.Permissions,
+		Permission{Capability: ComposeDeployCapability, EnvironmentIDs: []int{1}, LabelPrefixes: []string{"example."}, PublishPorts: true},
+		Permission{Capability: LabelsReadCapability, EnvironmentIDs: []int{1}, OwnedStacks: true, LabelPrefixes: []string{"example."}},
+	)
+	var err error
+	inputs[0].data, err = json.Marshal(manifest)
+	require.NoError(t, err)
+	bundle, err := InspectPackage(makeArchive(t, inputs))
+	require.NoError(t, err)
+	require.Equal(t, manifest.Permissions, bundle.Manifest.Permissions)
+	// Field names are exact, as for the builder.
+	inputs[0].data = bytes.ReplaceAll(inputs[0].data, []byte(`"ownedStacks"`), []byte(`"OwnedStacks"`))
+	_, err = InspectPackage(makeArchive(t, inputs))
+	require.Error(t, err)
+}

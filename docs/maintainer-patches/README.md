@@ -11,6 +11,7 @@ The consolidated architecture and operations handoff for the current fork is in 
 | GitHub Container Registry       | First-class `ghcr.io` registry type, PAT authentication, organization scope, create/edit UI, API persistence  | [GHCR](github-container-registry.md)                 |
 | User activity logs              | Persistent seven-day audit trail for authenticated mutations, administrator list/filter/export UI             | [Activity logs](activity-logs.md)                    |
 | GitOps lifecycle                | Ignores deleted workflow references and preserves usable stacks/sources while cleanup catches up              | [GitOps and redeploy](gitops-redeploy.md)            |
+| Stack deployment history        | One record per stack deployment attempt with its commit and a bounded copy of the deployed files (API only)    | [Deployment history](stack-deployment-history.md)    |
 | Re-pull and force redeploy      | Makes the combined action pull images and force service/container recreation for local and remote deployments | [GitOps and redeploy](gitops-redeploy.md)            |
 | Relative-path volumes           | Keeps source/deployment directory flags intact during remote repull, prune, and forced redeployment           | [Relative paths](relative-path-volumes.md)           |
 | Roles and synchronized teams    | Enables all five environment roles and preserves locally assigned team-leader privileges with team sync       | [Roles and team sync](rbac-team-sync.md)             |

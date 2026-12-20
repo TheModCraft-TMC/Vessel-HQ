@@ -298,6 +298,12 @@ export const zImagesImageResponse = z.object({
   used: z.boolean().optional(),
 });
 
+export const zImagesImageWorkloadType = z.enum([
+  'container',
+  'stack',
+  'service',
+]);
+
 export const zImagesStatus = z.enum([
   'processing',
   'outdated',
@@ -1187,6 +1193,61 @@ export const zPortainerHelmUserRepository = z.object({
   UserId: z.int().optional(),
 });
 
+export const zPortainerImageUpdateHistoryEntry = z.object({
+  actor: z.string().optional(),
+  actorUserId: z.int().optional(),
+  attemptedImage: z.string().optional(),
+  deployedDigest: z.string().optional(),
+  environmentId: z.int().optional(),
+  finishedAt: z.int().optional(),
+  id: z.int().optional(),
+  image: z.string().optional(),
+  message: z.string().optional(),
+  outcome: z
+    .enum(['pending', 'success', 'failed', 'observed', 'unknown'])
+    .optional(),
+  previousDigest: z.string().optional(),
+  previousImage: z.string().optional(),
+  runId: z.string().optional(),
+  stackId: z.int().optional(),
+  stackName: z.string().optional(),
+  startedAt: z.int().optional(),
+  trigger: z
+    .enum([
+      'manual',
+      'schedule',
+      'gitops',
+      'webhook',
+      'extension',
+      'rollback',
+      'observed',
+    ])
+    .optional(),
+  workload: z.string().optional(),
+  workloadKey: z.string().optional(),
+  workloadKind: z
+    .enum(['compose-service', 'swarm-service', 'container', 'stack'])
+    .optional(),
+});
+
+export const zPortainerImageUpdateOutcome = z.enum([
+  'pending',
+  'success',
+  'failed',
+  'observed',
+  'unknown',
+]);
+
+export const zPortainerImageUpdateTrigger = z.enum([
+  'manual',
+  'schedule',
+  'gitops',
+  'webhook',
+  'extension',
+  'rollback',
+  'observed',
+]);
+
 export const zPortainerInternalAuthSettings = z.object({
   RequiredPasswordLength: z.int().optional(),
 });
@@ -1448,6 +1509,22 @@ export const zPortainerSourceType = z.union([
   z.literal(4),
 ]);
 
+export const zPortainerStackDeploymentAction = z.enum([
+  'create',
+  'update',
+  'redeploy',
+  'start',
+  'migrate',
+  'rollback',
+  'deploy',
+]);
+
+export const zPortainerStackDeploymentFileInfo = z.object({
+  path: z.string().optional(),
+  sha256: z.string().optional(),
+  size: z.int().optional(),
+});
+
 export const zPortainerStackDeploymentInfo = z.object({
   AdditionalFiles: z.array(z.string()).optional(),
   ConfigFilePath: z.string().optional(),
@@ -1486,6 +1563,29 @@ export const zPortainerEdgeStack = z.object({
   Version: z.int().optional(),
 });
 
+export const zPortainerStackDeploymentOutcome = z.enum([
+  'pending',
+  'success',
+  'failed',
+  'unknown',
+]);
+
+export const zPortainerStackDeploymentTrigger = z.enum([
+  'manual',
+  'gitops',
+  'webhook',
+  'extension',
+  'schedule',
+  'unknown',
+]);
+
+export const zPortainerStackImagePin = z.object({
+  digest: z.string().optional(),
+  image: z.string().optional(),
+  pinnedAt: z.int().optional(),
+  pinnedBy: z.string().optional(),
+});
+
 export const zPortainerStackOption = z.object({
   HelmAtomic: z.boolean().optional(),
   Prune: z.boolean().optional(),
@@ -1518,6 +1618,61 @@ export const zPortainerStackType = z.union([
   z.literal(2),
   z.literal(3),
 ]);
+
+export const zImagesImageWorkload = z.object({
+  id: z.string().optional(),
+  name: z.string(),
+  nodeName: z.string().optional(),
+  services: z.array(z.string()).optional(),
+  stackId: z.int().optional(),
+  stackType: zPortainerStackType.optional(),
+  type: z.enum(['container', 'stack', 'service']),
+});
+
+export const zImagesImageUsageResponse = z.object({
+  hiddenCount: z.int(),
+  imageId: z.string(),
+  nodeName: z.string().optional(),
+  workloads: z.array(zImagesImageWorkload),
+});
+
+export const zPortainerStackDeployment = z.object({
+  action: z
+    .enum([
+      'create',
+      'update',
+      'redeploy',
+      'start',
+      'migrate',
+      'rollback',
+      'deploy',
+    ])
+    .optional(),
+  actor: z.string().optional(),
+  actorUserId: z.int().optional(),
+  commit: z.string().optional(),
+  entryPoint: z.string().optional(),
+  environmentId: z.int().optional(),
+  files: z.array(zPortainerStackDeploymentFileInfo).optional(),
+  filesHash: z.string().optional(),
+  filesNote: z.string().optional(),
+  filesStored: z.boolean().optional(),
+  finishedAt: z.int().optional(),
+  id: z.int().optional(),
+  lastFinishedAt: z.int().optional(),
+  message: z.string().optional(),
+  outcome: z.enum(['pending', 'success', 'failed', 'unknown']).optional(),
+  referenceName: z.string().optional(),
+  repeats: z.int().optional(),
+  repositoryUrl: z.string().optional(),
+  stackId: z.int().optional(),
+  stackName: z.string().optional(),
+  stackType: zPortainerStackType.optional(),
+  startedAt: z.int().optional(),
+  trigger: z
+    .enum(['manual', 'gitops', 'webhook', 'extension', 'schedule', 'unknown'])
+    .optional(),
+});
 
 export const zPortainerTlsConfiguration = z.object({
   TLS: z.boolean(),
@@ -1877,6 +2032,7 @@ export const zPortainerStack = z.object({
   GitCheckoutCommit: z.string().optional(),
   GitConfig: zGittypesRepoConfig.optional(),
   Id: z.int().optional(),
+  ImagePins: z.record(z.string(), zPortainerStackImagePin).optional(),
   Name: z.string().optional(),
   Namespace: z.string().optional(),
   Option: zPortainerStackOption.optional(),
@@ -1968,6 +2124,14 @@ export const zProjectfilesManifest = z.object({
   files: z.array(zProjectfilesFile).optional(),
   requirements: z.array(z.string()).optional(),
   version: z.int().optional(),
+});
+
+export const zRegistriesKubernetesSecretSync = z.object({
+  EndpointId: z.int().optional(),
+  EndpointName: z.string().optional(),
+  Error: z.string().optional(),
+  Namespaces: z.array(z.string()).optional(),
+  RetriesAutomatically: z.boolean().optional(),
 });
 
 export const zRegistriesRegistryCatalogResponse = z.object({
@@ -2063,6 +2227,43 @@ export const zRegistriesRegistryPingPayload = z.object({
 export const zRegistriesRegistryPingResponse = z.object({
   message: z.string().optional(),
   success: z.boolean().optional(),
+});
+
+export const zRegistriesRegistryResponse = z.object({
+  AccessToken: z.string().optional(),
+  AccessTokenExpiry: z.int().optional(),
+  Authentication: z.boolean().optional(),
+  AuthorizedTeams: z.array(z.int()).optional(),
+  AuthorizedUsers: z.array(z.int()).optional(),
+  BaseURL: z.string().optional(),
+  Ecr: zPortainerEcrData.optional(),
+  Github: zPortainerGithubRegistryData.optional(),
+  Gitlab: zPortainerGitlabRegistryData.optional(),
+  Id: z.int().optional(),
+  ManagementConfiguration: zPortainerRegistryManagementConfiguration.optional(),
+  Name: z.string().optional(),
+  Password: z.string().optional(),
+  PendingKubernetesSecretSync: z
+    .array(zRegistriesKubernetesSecretSync)
+    .optional(),
+  Quay: zPortainerQuayRegistryData.optional(),
+  RegistryAccesses: zPortainerRegistryAccesses.optional(),
+  TeamAccessPolicies: zPortainerTeamAccessPolicies.optional(),
+  Type: z
+    .union([
+      z.literal(1),
+      z.literal(2),
+      z.literal(3),
+      z.literal(4),
+      z.literal(5),
+      z.literal(6),
+      z.literal(7),
+      z.literal(8),
+    ])
+    .optional(),
+  URL: z.string().optional(),
+  UserAccessPolicies: zPortainerUserAccessPolicies.optional(),
+  Username: z.string().optional(),
 });
 
 export const zRegistriesRegistryTagsResponse = z.object({
@@ -2409,6 +2610,12 @@ export const zStacksCreateKubernetesStackResponse = z.object({
   Output: z.string().optional(),
 });
 
+export const zStacksExpectedRollback = z.object({
+  fromDigest: z.string().optional(),
+  service: z.string().optional(),
+  toDigest: z.string().optional(),
+});
+
 export const zStacksKubernetesGitDeploymentPayload = z.object({
   AdditionalFiles: z.array(z.string()).optional(),
   AutoUpdate: zPortainerAutoUpdateSettings.optional(),
@@ -2448,6 +2655,18 @@ export const zStacksProjectArchiveResponse = z.object({
   manifest: zProjectfilesManifest.optional(),
 });
 
+export const zStacksStackDeploymentFile = z.object({
+  content: z.string().optional(),
+  encoding: z.enum(['base64']).optional(),
+  path: z.string().optional(),
+});
+
+export const zStacksStackDeploymentFilesResponse = z.object({
+  entryId: z.int().optional(),
+  files: z.array(zStacksStackDeploymentFile).optional(),
+  filesHash: z.string().optional(),
+});
+
 export const zStacksStackFileResponse = z.object({
   Revision: z.string().optional(),
   StackFileContent: z.string().optional(),
@@ -2483,6 +2702,15 @@ export const zStacksStackGitUpdatePayload = z.object({
   TLSSkipVerify: z.boolean().optional(),
 });
 
+export const zStacksStackImagePinsResponse = z.object({
+  imagePins: z.record(z.string(), zPortainerStackImagePin).optional(),
+});
+
+export const zStacksStackImageRollbackPayload = z.object({
+  expected: z.array(zStacksExpectedRollback).optional(),
+  services: z.array(z.string()).optional(),
+});
+
 export const zStacksStackMigratePayload = z.object({
   EndpointID: z.int(),
   Name: z.string().optional(),
@@ -2506,6 +2734,7 @@ export const zStacksStackResponse = z.object({
   GitConfig: zGittypesRepoConfig.optional(),
   GitSourceId: z.int().optional(),
   Id: z.int().optional(),
+  ImagePins: z.record(z.string(), zPortainerStackImagePin).optional(),
   Name: z.string().optional(),
   Namespace: z.string().optional(),
   Option: zPortainerStackOption.optional(),
@@ -2669,6 +2898,22 @@ export const zReleaseRelease = z.object({
   stackID: z.int().optional(),
   values: zReleaseValues.optional(),
   version: z.int().optional(),
+});
+
+export const zUpdatehistoryRollbackTarget = z.object({
+  fromDigest: z.string().optional(),
+  image: z.string().optional(),
+  pinnedImage: z.string().optional(),
+  service: z.string().optional(),
+  toDigest: z.string().optional(),
+  workload: z.string().optional(),
+  workloadKey: z.string().optional(),
+});
+
+export const zStacksStackImageRollbackResponse = z.object({
+  imagePins: z.record(z.string(), zPortainerStackImagePin).optional(),
+  schedulePaused: z.boolean().optional(),
+  targets: z.array(zUpdatehistoryRollbackTarget).optional(),
 });
 
 export const zUseractivityListResponse = z.object({
@@ -4986,6 +5231,15 @@ export const zDockerImageUpdateStatusQuery = z.object({
  */
 export const zDockerImageUpdateStatusResponse =
   zImagesImageUpdateStatusResponse;
+
+export const zDockerImagesUsagePath = z.object({
+  environmentId: z.int(),
+});
+
+/**
+ * OK
+ */
+export const zDockerImagesUsageResponse = z.array(zImagesImageUsageResponse);
 
 /**
  * EdgeGroups
@@ -7390,9 +7644,9 @@ export const zRegistryInspectPath = z.object({
 });
 
 /**
- * Success
+ * Success. For administrators, PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets still need the saved credentials.
  */
-export const zRegistryInspectResponse = zPortainerRegistry;
+export const zRegistryInspectResponse = zRegistriesRegistryResponse;
 
 /**
  * Registry details
@@ -7404,9 +7658,9 @@ export const zRegistryUpdatePath = z.object({
 });
 
 /**
- * Success
+ * Success. PendingKubernetesSecretSync lists the Kubernetes environments whose pull secrets could not be updated yet; they are retried.
  */
-export const zRegistryUpdateResponse = zPortainerRegistry;
+export const zRegistryUpdateResponse = zRegistriesRegistryResponse;
 
 /**
  * Registry configuration
@@ -7421,6 +7675,17 @@ export const zRegistryConfigurePath = z.object({
  * Success
  */
 export const zRegistryConfigureResponse = z.void();
+
+export const zRegistryKubernetesSecretSyncPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Environments that still need their pull secrets updated
+ */
+export const zRegistryKubernetesSecretSyncResponse = z.array(
+  zRegistriesKubernetesSecretSync
+);
 
 export const zRegistryRepositoriesListPath = z.object({
   id: z.int(),
@@ -7645,6 +7910,28 @@ export const zStackAssociateQuery = z.object({
  */
 export const zStackAssociateResponse = zPortainerStack;
 
+export const zStackDeploymentHistoryPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zStackDeploymentHistoryResponse = z.array(
+  zPortainerStackDeployment
+);
+
+export const zStackDeploymentHistoryFilesPath = z.object({
+  id: z.int(),
+  entryId: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zStackDeploymentHistoryFilesResponse =
+  zStacksStackDeploymentFilesResponse;
+
 export const zStackFileInspectPath = z.object({
   id: z.int(),
 });
@@ -7693,6 +7980,48 @@ export const zStackGitRedeployQuery = z.object({
  * Success
  */
 export const zStackGitRedeployResponse = zPortainerStack;
+
+export const zStackImagePinsClearPath = z.object({
+  id: z.int(),
+});
+
+export const zStackImagePinsClearQuery = z.object({
+  service: z.string().optional(),
+});
+
+/**
+ * Success
+ */
+export const zStackImagePinsClearResponse = zStacksStackImagePinsResponse;
+
+/**
+ * Services to roll back
+ */
+export const zStackImageRollbackBody = zStacksStackImageRollbackPayload;
+
+export const zStackImageRollbackPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Rollback accepted
+ */
+export const zStackImageRollbackResponse = zStacksStackImageRollbackResponse;
+
+export const zStackImageUpdateHistoryPath = z.object({
+  id: z.int(),
+});
+
+export const zStackImageUpdateHistoryQuery = z.object({
+  workload: z.string().optional(),
+});
+
+/**
+ * Success
+ */
+export const zStackImageUpdateHistoryResponse = z.array(
+  zPortainerImageUpdateHistoryEntry
+);
 
 /**
  * Stack migration details

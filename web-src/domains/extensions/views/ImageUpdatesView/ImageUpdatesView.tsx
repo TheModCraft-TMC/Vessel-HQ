@@ -6,9 +6,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useIsPureAdmin } from '@/core/session/useUser';
 import { statusIcon } from '@/core/docker/components/ImageStatus/helpers';
-import type { StackDeliverySnapshot } from '@/core/native-extensions/sdk';
+import type {
+  StackDeliverySnapshot,
+  StackImageUpdateResult,
+} from '@/core/native-extensions/sdk';
 import { StackStatus, StackType, useStacks } from '@/domains/stacks';
 import { Button } from '@/ui/components/buttons';
+import { Alert } from '@/ui/components/feedback/Alert';
 import { Icon } from '@/ui/components/icons/Icon';
 
 import type { ExtensionPermission, ExtensionRecord } from '../../models/types';
@@ -162,7 +166,7 @@ function SelectedStack({
   );
   const update = useMutation(
     (version: string) =>
-      invokeStackExtension(
+      invokeStackExtension<StackImageUpdateResult>(
         extension.id,
         'stacks.images.update',
         { ...context, version },
@@ -287,7 +291,9 @@ function SelectedStack({
         )}
         {update.isSuccess && (
           <p role="status">
-            Redeployment accepted. Reload indicators to check the result.
+            {'outcome' in update.data
+              ? 'No update is available for the services that are not pinned. Nothing was redeployed.'
+              : 'Redeployment accepted. Reload indicators to check the result.'}
           </p>
         )}
         {update.isError && (
@@ -313,10 +319,20 @@ function SelectedStack({
           }}
         />
       ) : (
-        <p>
-          This approval allows image checks. Editing schedules requires a
-          schedule configuration grant.
-        </p>
+        <>
+          {data.automation?.notifyNeedsConfiguration &&
+            !data.automation.notifyConfigured && (
+              <Alert color="warn" title="Alerts need configuration">
+                This schedule sent webhook alerts, but its URL is not kept in
+                backups. No alerts are sent until the webhook URL is entered
+                again.
+              </Alert>
+            )}
+          <p>
+            This approval allows image checks. Editing schedules requires a
+            schedule configuration grant.
+          </p>
+        </>
       )}
     </div>
   );
@@ -333,7 +349,18 @@ function statusLabel(status: string) {
 type Schedule = Pick<
   NonNullable<StackDeliverySnapshot['automation']>,
   'version' | 'enabled' | 'mode' | 'intervalMinutes'
->;
+> & { notifyWebhookUrl?: string };
+
+/** The host answers 400 for a refused target; the error carries only the status. */
+function rejectedWebhook(error: unknown, schedule?: Schedule) {
+  return (
+    !!schedule?.notifyWebhookUrl &&
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    error.status === 400
+  );
+}
 
 function ScheduleForm({
   policy,
@@ -353,10 +380,18 @@ function ScheduleForm({
   const [interval, setInterval] = useState(
     policy?.intervalMinutes.toString() ?? '60'
   );
+  // The webhook URL is write-only: the host only reports whether one is set.
+  const [webhook, setWebhook] = useState('');
+  const [removeWebhook, setRemoveWebhook] = useState(false);
   const save = useMutation(onSave);
   const modeId = useId();
   const intervalId = useId();
+  const webhookId = useId();
   const scheduleAllowed = canSchedule && (mode !== 'automatic' || canUpdate);
+  // Backups leave webhook URLs out: after a restore the target is entered again.
+  const needsWebhook =
+    !policy?.notifyConfigured && !!policy?.notifyNeedsConfiguration;
+  const storedWebhook = !!policy?.notifyConfigured || needsWebhook;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -368,11 +403,17 @@ function ScheduleForm({
       intervalMinutes > 1440
     )
       return;
+    const target = webhook.trim();
     save.mutate({
       version: policy?.version || 0,
       enabled,
       mode,
       intervalMinutes,
+      ...(removeWebhook
+        ? { notifyWebhookUrl: '' }
+        : target
+          ? { notifyWebhookUrl: target }
+          : {}),
     });
   }
 
@@ -422,6 +463,54 @@ function ScheduleForm({
           onChange={(event) => setInterval(event.target.value)}
         />
       </div>
+      <div className="flex flex-col gap-2">
+        {needsWebhook && (
+          <Alert color="warn" title="Alerts need configuration">
+            This schedule sent webhook alerts, but its URL is not kept in
+            backups. Enter the webhook URL again, or remove the webhook to turn
+            alerts off. No alerts are sent until then.
+          </Alert>
+        )}
+        <label htmlFor={webhookId}>Notification webhook</label>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            id={webhookId}
+            type="url"
+            className="w-full max-w-xl"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={
+              policy?.notifyConfigured
+                ? 'Configured. Enter a new URL to replace it'
+                : needsWebhook
+                  ? 'Enter the webhook URL again'
+                  : 'https://hooks.example.com/…'
+            }
+            value={webhook}
+            disabled={save.isLoading || removeWebhook}
+            onChange={(event) => setWebhook(event.target.value)}
+          />
+          {storedWebhook && (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={removeWebhook}
+                disabled={save.isLoading}
+                onChange={(event) => setRemoveWebhook(event.target.checked)}
+              />
+              Remove webhook
+            </label>
+          )}
+        </div>
+        <p>
+          {policy?.notifyConfigured
+            ? 'Scheduled checks send one webhook notification per new image digest. The stored URL is not shown.'
+            : needsWebhook
+              ? 'Scheduled checks send one notification per new image digest to a public http or https URL.'
+              : 'Optional. Scheduled checks send one notification per new image digest to a public http or https URL.'}
+        </p>
+      </div>
       {enabled && mode === 'automatic' && (
         <p>Automatic redeployment can restart this stack’s workloads.</p>
       )}
@@ -445,8 +534,9 @@ function ScheduleForm({
       </Button>
       {save.isError && (
         <p role="alert">
-          Schedule could not be saved. Reload image indicators and verify the
-          current grants.
+          {rejectedWebhook(save.error, save.variables)
+            ? 'The webhook URL was not accepted. Use an http or https URL with a public host; local, private and link-local addresses are refused.'
+            : 'Schedule could not be saved. Reload image indicators and verify the current grants.'}
         </p>
       )}
     </form>

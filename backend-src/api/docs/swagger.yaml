@@ -1452,6 +1452,72 @@ definitions:
       status:
         $ref: '#/definitions/images.Status'
     type: object
+  images.ImageUsageResponse:
+    properties:
+      hiddenCount:
+        description: Number of workloads (containers for stacks not managed by Vessel)
+          using the image that the current user cannot access
+        type: integer
+      imageId:
+        type: string
+      nodeName:
+        description: Agent node hosting the image; empty outside Agent environments
+        type: string
+      workloads:
+        description: Workloads the current user can access
+        items:
+          $ref: '#/definitions/images.ImageWorkload'
+        type: array
+    required:
+    - hiddenCount
+    - imageId
+    - workloads
+    type: object
+  images.ImageWorkload:
+    properties:
+      id:
+        description: Container or Swarm service identifier; empty for stacks
+        type: string
+      name:
+        type: string
+      nodeName:
+        description: Agent node running the container
+        type: string
+      services:
+        description: Compose services of the stack that use the image and that the
+          user can access
+        items:
+          type: string
+        type: array
+      stackId:
+        description: Vessel stack identifier; 0 when the stack is not managed by Vessel
+        type: integer
+      stackType:
+        allOf:
+        - $ref: '#/definitions/portainer.StackType'
+        description: Type of the Vessel stack; 0 when the stack is not managed by
+          Vessel
+      type:
+        allOf:
+        - $ref: '#/definitions/images.ImageWorkloadType'
+        enum:
+        - container
+        - stack
+        - service
+    required:
+    - name
+    - type
+    type: object
+  images.ImageWorkloadType:
+    enum:
+    - container
+    - stack
+    - service
+    type: string
+    x-enum-varnames:
+    - ImageWorkloadContainer
+    - ImageWorkloadStack
+    - ImageWorkloadService
   images.Status:
     enum:
     - processing
@@ -4093,6 +4159,134 @@ definitions:
         example: 1
         type: integer
     type: object
+  portainer.ImageUpdateHistoryEntry:
+    properties:
+      actor:
+        example: admin
+        type: string
+      actorUserId:
+        description: ActorUserID is the user who started the update, 0 for the system
+        example: 1
+        type: integer
+      attemptedImage:
+        description: AttemptedImage is the reference a failed update tried to deploy,
+          when it differs from Image
+        example: nginx:1.28
+        type: string
+      deployedDigest:
+        example: sha256:9a1b...
+        type: string
+      environmentId:
+        example: 1
+        type: integer
+      finishedAt:
+        example: 1765100030
+        type: integer
+      id:
+        example: 1
+        type: integer
+      image:
+        description: Image is the image reference without digest, e.g. nginx:1.27
+        example: nginx:1.27
+        type: string
+      message:
+        description: Message is a short, secret-free explanation, e.g. why an update
+          failed
+        type: string
+      outcome:
+        allOf:
+        - $ref: '#/definitions/portainer.ImageUpdateOutcome'
+        enum:
+        - pending
+        - success
+        - failed
+        - observed
+        - unknown
+        example: success
+      previousDigest:
+        example: sha256:4f2c...
+        type: string
+      previousImage:
+        description: PreviousImage is the reference without digest the workload ran
+          before the update, when known
+        example: nginx:1.27
+        type: string
+      runId:
+        description: RunID groups the entries written by one stack deployment
+        type: string
+      stackId:
+        example: 2
+        type: integer
+      stackName:
+        example: web
+        type: string
+      startedAt:
+        example: 1765100000
+        type: integer
+      trigger:
+        allOf:
+        - $ref: '#/definitions/portainer.ImageUpdateTrigger'
+        enum:
+        - manual
+        - schedule
+        - gitops
+        - webhook
+        - extension
+        - rollback
+        - observed
+        example: manual
+      workload:
+        description: Workload is the Compose or Swarm service name, or the container
+          name
+        example: nginx
+        type: string
+      workloadKey:
+        description: |-
+          WorkloadKey is stable across container recreation: environment, stack and
+          service name, or environment and container name for standalone containers
+        example: 1/web/nginx
+        type: string
+      workloadKind:
+        enum:
+        - compose-service
+        - swarm-service
+        - container
+        - stack
+        example: compose-service
+        type: string
+    type: object
+  portainer.ImageUpdateOutcome:
+    enum:
+    - pending
+    - success
+    - failed
+    - observed
+    - unknown
+    type: string
+    x-enum-varnames:
+    - ImageUpdateOutcomePending
+    - ImageUpdateOutcomeSuccess
+    - ImageUpdateOutcomeFailed
+    - ImageUpdateOutcomeObserved
+    - ImageUpdateOutcomeUnknown
+  portainer.ImageUpdateTrigger:
+    enum:
+    - manual
+    - schedule
+    - gitops
+    - webhook
+    - extension
+    - rollback
+    - observed
+    type: string
+    x-enum-varnames:
+    - ImageUpdateTriggerManual
+    - ImageUpdateTriggerSchedule
+    - ImageUpdateTriggerGitOps
+    - ImageUpdateTriggerWebhook
+    - ImageUpdateTriggerExtension
+    - ImageUpdateTriggerRollback
+    - ImageUpdateTriggerObserved
   portainer.InternalAuthSettings:
     properties:
       RequiredPasswordLength:
@@ -4952,6 +5146,13 @@ definitions:
         description: Stack Identifier
         example: 1
         type: integer
+      ImagePins:
+        additionalProperties:
+          $ref: '#/definitions/portainer.StackImagePin'
+        description: |-
+          ImagePins keeps services on an image digest, by Compose service name. Every
+          deployment of the stack runs these images until the pins are cleared.
+        type: object
       Name:
         description: Stack name
         example: myStack
@@ -5015,6 +5216,146 @@ definitions:
           this stack.
         type: integer
     type: object
+  portainer.StackDeployment:
+    properties:
+      action:
+        allOf:
+        - $ref: '#/definitions/portainer.StackDeploymentAction'
+        enum:
+        - create
+        - update
+        - redeploy
+        - start
+        - migrate
+        - rollback
+        - deploy
+        example: redeploy
+      actor:
+        example: admin
+        type: string
+      actorUserId:
+        description: ActorUserID is the user who started the deployment, 0 for the
+          system
+        example: 1
+        type: integer
+      commit:
+        description: Commit is the Git commit of the deployed files
+        example: bc4c183d756879ea4d173315338110b31004b8e0
+        type: string
+      entryPoint:
+        example: docker-compose.yml
+        type: string
+      environmentId:
+        example: 1
+        type: integer
+      files:
+        items:
+          $ref: '#/definitions/portainer.StackDeploymentFileInfo'
+        type: array
+      filesHash:
+        description: FilesHash identifies the deployed stack files, like the Revision
+          of the stack file endpoint
+        example: sha256:4f2c...
+        type: string
+      filesNote:
+        description: FilesNote explains why no copy of the files is kept
+        type: string
+      filesStored:
+        description: FilesStored tells whether a copy of the files is kept for this
+          entry
+        example: true
+        type: boolean
+      finishedAt:
+        example: 1765100030
+        type: integer
+      id:
+        example: 1
+        type: integer
+      lastFinishedAt:
+        description: LastFinishedAt is when the last of the repeated deployments finished
+        example: 1765103600
+        type: integer
+      message:
+        description: Message is a short, secret-free explanation, e.g. why the outcome
+          is unknown
+        type: string
+      outcome:
+        allOf:
+        - $ref: '#/definitions/portainer.StackDeploymentOutcome'
+        enum:
+        - pending
+        - success
+        - failed
+        - unknown
+        example: success
+      referenceName:
+        example: refs/heads/main
+        type: string
+      repeats:
+        description: |-
+          Repeats counts the later automated deployments of the same files with the same
+          result that this entry stands for, so they do not push out older entries
+        example: 3
+        type: integer
+      repositoryUrl:
+        description: RepositoryURL is the Git repository of a Git stack, without credentials
+        example: https://github.com/example/stacks.git
+        type: string
+      stackId:
+        example: 2
+        type: integer
+      stackName:
+        example: web
+        type: string
+      stackType:
+        allOf:
+        - $ref: '#/definitions/portainer.StackType'
+        example: 2
+      startedAt:
+        example: 1765100000
+        type: integer
+      trigger:
+        allOf:
+        - $ref: '#/definitions/portainer.StackDeploymentTrigger'
+        enum:
+        - manual
+        - gitops
+        - webhook
+        - extension
+        - schedule
+        - unknown
+        example: gitops
+    type: object
+  portainer.StackDeploymentAction:
+    enum:
+    - create
+    - update
+    - redeploy
+    - start
+    - migrate
+    - rollback
+    - deploy
+    type: string
+    x-enum-varnames:
+    - StackDeploymentActionCreate
+    - StackDeploymentActionUpdate
+    - StackDeploymentActionRedeploy
+    - StackDeploymentActionStart
+    - StackDeploymentActionMigrate
+    - StackDeploymentActionRollback
+    - StackDeploymentActionDeploy
+  portainer.StackDeploymentFileInfo:
+    properties:
+      path:
+        example: docker-compose.yml
+        type: string
+      sha256:
+        example: 4f2c...
+        type: string
+      size:
+        example: 512
+        type: integer
+    type: object
   portainer.StackDeploymentInfo:
     properties:
       AdditionalFiles:
@@ -5051,6 +5392,18 @@ definitions:
           version in edge agent
         type: integer
     type: object
+  portainer.StackDeploymentOutcome:
+    enum:
+    - pending
+    - success
+    - failed
+    - unknown
+    type: string
+    x-enum-varnames:
+    - StackDeploymentOutcomePending
+    - StackDeploymentOutcomeSuccess
+    - StackDeploymentOutcomeFailed
+    - StackDeploymentOutcomeUnknown
   portainer.StackDeploymentStatus:
     properties:
       Message:
@@ -5060,6 +5413,42 @@ definitions:
         $ref: '#/definitions/portainer.StackStatus'
       Time:
         type: integer
+    type: object
+  portainer.StackDeploymentTrigger:
+    enum:
+    - manual
+    - gitops
+    - webhook
+    - extension
+    - schedule
+    - unknown
+    type: string
+    x-enum-varnames:
+    - StackDeploymentTriggerManual
+    - StackDeploymentTriggerGitOps
+    - StackDeploymentTriggerWebhook
+    - StackDeploymentTriggerExtension
+    - StackDeploymentTriggerSchedule
+    - StackDeploymentTriggerUnknown
+  portainer.StackImagePin:
+    properties:
+      digest:
+        description: Digest is the pinned repository digest
+        example: sha256:4f2c...
+        type: string
+      image:
+        description: Image is the reference deployed instead of the stack file's,
+          digest included
+        example: nginx:1.27@sha256:4f2c...
+        type: string
+      pinnedAt:
+        description: PinnedAt is when the pin was set, in Unix seconds
+        example: 1765100000
+        type: integer
+      pinnedBy:
+        description: PinnedBy is the user who set the pin
+        example: admin
+        type: string
     type: object
   portainer.StackOption:
     properties:
@@ -5574,6 +5963,28 @@ definitions:
       version:
         type: integer
     type: object
+  registries.kubernetesSecretSync:
+    properties:
+      EndpointId:
+        example: 2
+        type: integer
+      EndpointName:
+        example: production
+        type: string
+      Error:
+        description: Why the attempt made by this request failed. Not set when listing.
+        example: 'dial tcp: connect: no route to host'
+        type: string
+      Namespaces:
+        description: Namespaces the registry is assigned to on this environment
+        items:
+          type: string
+        type: array
+      RetriesAutomatically:
+        description: False for Edge environments, which are only retried on request
+        example: true
+        type: boolean
+    type: object
   registries.registryCatalogResponse:
     properties:
       repositories:
@@ -5746,6 +6157,93 @@ definitions:
         description: Success indicates if the registry connection was successful
         example: true
         type: boolean
+    type: object
+  registries.registryResponse:
+    properties:
+      AccessToken:
+        description: Stores temporary access token
+        type: string
+      AccessTokenExpiry:
+        type: integer
+      Authentication:
+        description: Is authentication against this registry enabled
+        example: true
+        type: boolean
+      AuthorizedTeams:
+        description: Deprecated in DBVersion == 18
+        items:
+          type: integer
+        type: array
+      AuthorizedUsers:
+        description: Deprecated in DBVersion == 18
+        items:
+          type: integer
+        type: array
+      BaseURL:
+        description: Base URL, introduced for ProGet registry
+        example: registry.mydomain.tld:2375
+        type: string
+      Ecr:
+        $ref: '#/definitions/portainer.EcrData'
+      Github:
+        $ref: '#/definitions/portainer.GithubRegistryData'
+      Gitlab:
+        $ref: '#/definitions/portainer.GitlabRegistryData'
+      Id:
+        description: Registry Identifier
+        example: 1
+        type: integer
+      ManagementConfiguration:
+        $ref: '#/definitions/portainer.RegistryManagementConfiguration'
+      Name:
+        description: Registry Name
+        example: my-registry
+        type: string
+      Password:
+        description: Password or SecretAccessKey used to authenticate against this
+          registry
+        example: registry_password
+        type: string
+      PendingKubernetesSecretSync:
+        items:
+          $ref: '#/definitions/registries.kubernetesSecretSync'
+        type: array
+      Quay:
+        $ref: '#/definitions/portainer.QuayRegistryData'
+      RegistryAccesses:
+        $ref: '#/definitions/portainer.RegistryAccesses'
+      TeamAccessPolicies:
+        allOf:
+        - $ref: '#/definitions/portainer.TeamAccessPolicies'
+        description: Deprecated in DBVersion == 31
+      Type:
+        allOf:
+        - $ref: '#/definitions/portainer.RegistryType'
+        description: Registry Type (1 - Quay, 2 - Azure, 3 - Custom, 4 - Gitlab, 5
+          - ProGet, 6 - DockerHub, 7 - ECR, 8 - GitHub)
+        enum:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+        - 6
+        - 7
+        - 8
+      URL:
+        description: URL or IP address of the Docker registry
+        example: registry.mydomain.tld:2375
+        type: string
+      UserAccessPolicies:
+        allOf:
+        - $ref: '#/definitions/portainer.UserAccessPolicies'
+        description: |-
+          Deprecated fields
+          Deprecated in DBVersion == 31
+      Username:
+        description: Username or AccessKeyID used to authenticate against this registry
+        example: registry user
+        type: string
     type: object
   registries.registryTagsResponse:
     properties:
@@ -6840,6 +7338,22 @@ definitions:
       Output:
         type: string
     type: object
+  stacks.expectedRollback:
+    properties:
+      fromDigest:
+        description: FromDigest is the digest the service runs now; not checked when
+          empty
+        example: sha256:9a1b...
+        type: string
+      service:
+        description: Service is the stack file service name
+        example: web
+        type: string
+      toDigest:
+        description: ToDigest is the digest the service returns to
+        example: sha256:4f2c...
+        type: string
+    type: object
   stacks.kubernetesGitDeploymentPayload:
     properties:
       AdditionalFiles:
@@ -6934,6 +7448,40 @@ definitions:
         type: object
       manifest:
         $ref: '#/definitions/projectfiles.Manifest'
+    type: object
+  stacks.stackDeploymentFile:
+    properties:
+      content:
+        description: Content of the file as deployed, in the given encoding
+        example: |-
+          services:
+            web:
+              image: nginx
+        type: string
+      encoding:
+        description: Encoding is "base64" for content that is not valid UTF-8, empty
+          otherwise
+        enum:
+        - base64
+        example: base64
+        type: string
+      path:
+        description: Path of the file relative to the stack project
+        example: docker-compose.yml
+        type: string
+    type: object
+  stacks.stackDeploymentFilesResponse:
+    properties:
+      entryId:
+        example: 3
+        type: integer
+      files:
+        items:
+          $ref: '#/definitions/stacks.stackDeploymentFile'
+        type: array
+      filesHash:
+        example: sha256:4f2c...
+        type: string
     type: object
   stacks.stackFileResponse:
     properties:
@@ -7032,6 +7580,53 @@ definitions:
         description: 'Deprecated: use SourceID instead. Skip TLS verification when
           cloning the Git repository.'
         type: boolean
+    type: object
+  stacks.stackImagePinsResponse:
+    properties:
+      imagePins:
+        additionalProperties:
+          $ref: '#/definitions/portainer.StackImagePin'
+        description: ImagePins are the stack's remaining digest pins, by stack file
+          service name
+        type: object
+    type: object
+  stacks.stackImageRollbackPayload:
+    properties:
+      expected:
+        description: |-
+          Expected is the rollback the user confirmed. When set, the rollback is refused
+          unless it moves exactly these services between these digests.
+        items:
+          $ref: '#/definitions/stacks.expectedRollback'
+        type: array
+      services:
+        description: |-
+          Services to roll back, by stack file or Swarm service name. When empty, every
+          service with a recorded previous digest is rolled back.
+        example:
+        - web
+        items:
+          type: string
+        type: array
+    type: object
+  stacks.stackImageRollbackResponse:
+    properties:
+      imagePins:
+        additionalProperties:
+          $ref: '#/definitions/portainer.StackImagePin'
+        description: ImagePins are the stack's digest pins, by stack file service
+          name
+        type: object
+      schedulePaused:
+        description: SchedulePaused tells that an automatic extension image schedule
+          of the stack was switched to monitor-only
+        type: boolean
+      targets:
+        description: Targets are the services being rolled back and the digests they
+          return to
+        items:
+          $ref: '#/definitions/updatehistory.RollbackTarget'
+        type: array
     type: object
   stacks.stackMigratePayload:
     properties:
@@ -7139,6 +7734,13 @@ definitions:
         description: Stack Identifier
         example: 1
         type: integer
+      ImagePins:
+        additionalProperties:
+          $ref: '#/definitions/portainer.StackImagePin'
+        description: |-
+          ImagePins keeps services on an image digest, by Compose service name. Every
+          deployment of the stack runs these images until the pins are cleared.
+        type: object
       Name:
         description: Stack name
         example: myStack
@@ -7536,6 +8138,38 @@ definitions:
           map[string]interface{}
           children.
         type: object
+    type: object
+  updatehistory.RollbackTarget:
+    properties:
+      fromDigest:
+        description: FromDigest is the digest the service runs now
+        example: sha256:9a1b...
+        type: string
+      image:
+        description: Image is the reference the service returns to, without digest
+        example: nginx:1.27
+        type: string
+      pinnedImage:
+        description: PinnedImage is the reference the service is pinned to
+        example: nginx:1.27@sha256:4f2c...
+        type: string
+      service:
+        description: Service is the service name in the stack files, which pins are
+          keyed by
+        example: web
+        type: string
+      toDigest:
+        description: ToDigest is the digest the service ran before its last update
+        example: sha256:4f2c...
+        type: string
+      workload:
+        description: 'Workload is the service name in the update history: Swarm prefixes
+          it with the stack name'
+        example: web
+        type: string
+      workloadKey:
+        example: 1/demo/web
+        type: string
     type: object
   useractivity.listResponse:
     properties:
@@ -16548,6 +17182,39 @@ paths:
       summary: Check an installed image tag for updates
       tags:
       - docker
+  /docker/{environmentId}/images/usage:
+    get:
+      description: |-
+        Lists the containers, Compose stacks and Swarm services of the environment per image ID and Agent node.
+        Workloads the user cannot access are only counted. Images without workloads are omitted.
+        **Access policy**: authenticated user with access to the Docker environment
+      operationId: dockerImagesUsage
+      parameters:
+      - description: Environment identifier
+        in: path
+        name: environmentId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/images.ImageUsageResponse'
+            type: array
+        "400":
+          description: Bad request
+        "403":
+          description: Forbidden
+        "500":
+          description: Internal server error
+      security:
+      - jwt: []
+      summary: List the workloads that use each image
+      tags:
+      - docker
   /edge_groups:
     get:
       description: '**Access policy**: administrator'
@@ -18301,6 +18968,9 @@ paths:
           description: Permission denied
         "404":
           description: endpoint not found, or service not found or not accessible
+        "409":
+          description: The service is pinned to a digest by a stack rollback and an
+            image pull was asked
         "500":
           description: Server error
       security:
@@ -24747,9 +25417,10 @@ paths:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Success. For administrators, PendingKubernetesSecretSync lists
+            the Kubernetes environments whose pull secrets still need the saved credentials.
           schema:
-            $ref: '#/definitions/portainer.Registry'
+            $ref: '#/definitions/registries.registryResponse'
         "400":
           description: Invalid request
         "403":
@@ -24787,9 +25458,10 @@ paths:
       - application/json
       responses:
         "200":
-          description: Success
+          description: Success. PendingKubernetesSecretSync lists the Kubernetes environments
+            whose pull secrets could not be updated yet; they are retried.
           schema:
-            $ref: '#/definitions/portainer.Registry'
+            $ref: '#/definitions/registries.registryResponse'
         "400":
           description: Invalid request
         "404":
@@ -24842,6 +25514,40 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: Configures a registry
+      tags:
+      - registries
+  /registries/{id}/kubernetes-secret-sync:
+    post:
+      description: |-
+        Write the saved registry credentials into the pull secrets of every Kubernetes environment still waiting for them.
+        Returns the environments that still failed.
+        **Access policy**: administrator
+      operationId: RegistryKubernetesSecretSync
+      parameters:
+      - description: Registry identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Environments that still need their pull secrets updated
+          schema:
+            items:
+              $ref: '#/definitions/registries.kubernetesSecretSync'
+            type: array
+        "400":
+          description: Invalid request
+        "404":
+          description: Registry not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Retry the Kubernetes pull secret sync of a registry
       tags:
       - registries
   /registries/{id}/v2/_catalog:
@@ -25559,6 +26265,84 @@ paths:
       summary: Associate an orphaned stack to a new environment(endpoint)
       tags:
       - stacks
+  /stacks/{id}/deployment_history:
+    get:
+      description: |-
+        List the recorded deployment attempts of a stack, newest first: what started each one, who
+        started it, the Git commit and the hash of the declared stack files it deployed, and how it ended.
+        At most 20 finished entries are kept per stack. Automated deployments that repeat the newest
+        entry (same commit, files and result) are counted in its "repeats" instead of adding entries.
+        The history follows the stack when it is migrated to another environment.
+        **Access policy**: restricted
+      operationId: StackDeploymentHistory
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            items:
+              $ref: '#/definitions/portainer.StackDeployment'
+            type: array
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: List the deployment history of a stack
+      tags:
+      - stacks
+  /stacks/{id}/deployment_history/{entryId}/files:
+    get:
+      description: |-
+        Get the declared stack files of one deployment history entry, as they were deployed.
+        Files the stack files reference, such as .env, env_file, include or build contexts, are not part of the copy.
+        **Access policy**: restricted, the same as reading the stack file
+      operationId: StackDeploymentHistoryFiles
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Deployment history entry identifier
+        in: path
+        name: entryId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/stacks.stackDeploymentFilesResponse'
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack, entry or stored copy not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Retrieve the stored copy of the files a stack deployment used
+      tags:
+      - stacks
   /stacks/{id}/file:
     get:
       description: |-
@@ -25640,6 +26424,9 @@ paths:
           description: Permission denied
         "404":
           description: Not found
+        "409":
+          description: Relative path volumes cannot be enabled while services are
+            pinned to a digest
         "500":
           description: Server error
       security:
@@ -25697,6 +26484,141 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: Redeploy a stack
+      tags:
+      - stacks
+  /stacks/{id}/image_pins:
+    delete:
+      description: |-
+        Clear the digest pin of one service, or of every service, so that later deployments and
+        image updates use the image of the stack file again. Nothing is redeployed. An extension
+        image schedule a rollback switched to monitor-only stays so until it is changed.
+        **Access policy**: restricted, same as updating the stack
+      operationId: StackImagePinsClear
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Stack file service name to unpin; every service when omitted
+        in: query
+        name: service
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/stacks.stackImagePinsResponse'
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack or pin not found
+        "409":
+          description: A deployment is in progress
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Clear the image digest pins of a stack
+      tags:
+      - stacks
+  /stacks/{id}/image_rollback:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Roll back Compose or Swarm services to the digest they ran before their last recorded image
+        update, and pin them to it: every later deployment, Git sync, webhook or image update keeps
+        them on that digest until the pin is cleared. An automatic extension image schedule of the
+        stack is switched to monitor-only. The stored stack files are deployed as they are, without a
+        Git fetch; only the pinned images are pulled. A service is refused when it no longer runs the
+        digest its last update deployed, or when no previous digest is recorded.
+        The deployment is asynchronous: its outcome is written to the update history.
+        **Access policy**: restricted, same as updating the stack
+      operationId: StackImageRollback
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Services to roll back
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/stacks.stackImageRollbackPayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Rollback accepted
+          schema:
+            $ref: '#/definitions/stacks.stackImageRollbackResponse'
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack not found
+        "409":
+          description: The stack is not running, a deployment is in progress, a service
+            cannot be rolled back, or the confirmed digests changed
+        "500":
+          description: Server error
+        "503":
+          description: Image update history unavailable
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Roll services of a stack back to their previous image digest
+      tags:
+      - stacks
+  /stacks/{id}/image_update_history:
+    get:
+      description: |-
+        List the recorded image updates of a Compose or Swarm stack, newest first: the digest each
+        service ran before and after, what started the update, who started it and the outcome.
+        Changes Vessel detected but did not start have the trigger and outcome "observed".
+        At most 20 entries are kept per service.
+        **Access policy**: restricted
+      operationId: StackImageUpdateHistory
+      parameters:
+      - description: Stack identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Only list the entries of this Compose or Swarm service
+        in: query
+        name: workload
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            items:
+              $ref: '#/definitions/portainer.ImageUpdateHistoryEntry'
+            type: array
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: List the image update history of a stack
       tags:
       - stacks
   /stacks/{id}/migrate:
@@ -27680,6 +28602,8 @@ paths:
           description: Webhook executed
         "400":
           description: Bad Request
+        "409":
+          description: The service is pinned to a digest by a stack rollback
         "500":
           description: Internal Server Error
       summary: Execute a webhook

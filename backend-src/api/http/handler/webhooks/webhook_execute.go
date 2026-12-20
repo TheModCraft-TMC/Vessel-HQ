@@ -9,8 +9,12 @@ import (
 	"github.com/moby/moby/client"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/docker/consts"
 	"github.com/portainer/portainer/api/internal/registryutils"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/api/stacks/updatehistory"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -24,6 +28,7 @@ import (
 // @param id path string true "Webhook token"
 // @success 202 "Webhook executed"
 // @failure 400
+// @failure 409 "The service is pinned to a digest by a stack rollback"
 // @failure 500
 // @router /webhooks/{id} [post]
 func (handler *Handler) webhookExecute(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -81,6 +86,20 @@ func (handler *Handler) executeServiceWebhook(
 		return httperror.InternalServerError("Error looking up service", err)
 	}
 
+	// The webhook resolves the tag again: it would move a pinned service off its digest
+	var pin portainer.StackImagePin
+	var pinned bool
+	if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		pin, pinned, err = stackutils.SwarmServicePinTx(tx, endpoint.ID, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name)
+		return err
+	}); err != nil {
+		return httperror.InternalServerError("Unable to read the stack's image pins", err)
+	} else if pinned {
+		msg := stackutils.PinnedServiceMessage(service.Spec.Name, pin)
+		return httperror.Conflict(msg, errors.New(msg))
+	}
+
 	service.Spec.TaskTemplate.ForceUpdate++
 
 	imageName, _, _ := strings.Cut(service.Spec.TaskTemplate.ContainerSpec.Image, "@sha")
@@ -117,9 +136,16 @@ func (handler *Handler) executeServiceWebhook(
 		}
 	}
 
+	// Record it as an update of the stack the service belongs to, if Vessel manages it,
+	// including a pull of the new tag that fails
+	run := handler.UpdateHistory.BeginWorkload(ctx, endpoint, portainer.DockerSwarmStack, service.Spec.Labels[consts.SwarmStackNameLabel], service.Spec.Name,
+		updatehistory.Options{Trigger: portainer.ImageUpdateTriggerWebhook, Actor: updatehistory.System, Repull: true})
+	defer run.Release(ctx)
+
 	if imageTag != "" {
 		rc, err := dockerClient.ImagePull(ctx, service.Spec.TaskTemplate.ContainerSpec.Image, client.ImagePullOptions{RegistryAuth: serviceUpdateOptions.EncodedRegistryAuth})
 		if err != nil {
+			run.Finish(ctx, err)
 			return httperror.NotFound("Error pulling image with the specified tag", err)
 		}
 		defer logs.CloseAndLogErr(rc)
@@ -127,7 +153,9 @@ func (handler *Handler) executeServiceWebhook(
 
 	serviceUpdateOptions.Version = service.Version
 	serviceUpdateOptions.Spec = service.Spec
-	if _, err := dockerClient.ServiceUpdate(ctx, resourceID, serviceUpdateOptions); err != nil {
+	_, err = dockerClient.ServiceUpdate(ctx, resourceID, serviceUpdateOptions)
+	run.Finish(ctx, err)
+	if err != nil {
 		return httperror.InternalServerError("Error updating service", err)
 	}
 

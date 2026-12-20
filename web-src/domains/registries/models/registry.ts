@@ -58,6 +58,17 @@ interface RegistryManagementConfiguration {
   AccessTokenExpiry?: number;
 }
 
+/** A Kubernetes environment whose pull secrets for a registry still hold old credentials. */
+export interface KubernetesSecretSync {
+  EndpointId: number;
+  EndpointName: string;
+  Namespaces: string[];
+  /** False for Edge environments, which are only retried on request. */
+  RetriesAutomatically: boolean;
+  /** Why the latest attempt failed. Not set when listing. */
+  Error?: string;
+}
+
 export type RegistryId = number;
 export interface Registry {
   Id: RegistryId;
@@ -73,4 +84,6 @@ export interface Registry {
   Github: Github;
   Ecr: Ecr;
   ManagementConfiguration?: RegistryManagementConfiguration;
+  /** Only returned to administrators, and only when not empty. */
+  PendingKubernetesSecretSync?: KubernetesSecretSync[];
 }

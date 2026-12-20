@@ -14,10 +14,26 @@ import { extensionStorage, useNativeExtensions } from '@/domains/extensions';
 
 import { nativeExtensionRegistrations } from './generated/registrations';
 import type { NativeExtensionRegistration } from './types';
-import type { NativeExtensionStorage } from './sdk';
+import type { NativeExtensionCompose, NativeExtensionStorage } from './sdk';
 import { useVerifiedExtensionData } from './useVerifiedExtensionData';
 import { useRuntimeWatchdog } from './useRuntimeWatchdog';
 import type { RuntimeWatchdog } from './runtime-watchdog';
+import { createComposeHost } from './compose-host';
+
+/** Grants that make the host Compose object available to a page. */
+const composeCapabilities = new Set([
+  'stacks.compose.deploy',
+  'stacks.labels.read',
+]);
+
+/** True when the package only renders inside Docker stack details. */
+function isStackOnly(registration?: NativeExtensionRegistration) {
+  const slots = registration?.slots ?? [];
+  return (
+    slots.some((slot) => slot.slot === 'docker.stack.detail.action') &&
+    !slots.some((slot) => slot.slot === 'extension.page')
+  );
+}
 
 function subscribeToBrowser() {
   return () => undefined;
@@ -33,6 +49,7 @@ class PreviewBoundary extends Component<
   {
     registration: NativeExtensionRegistration;
     storage: NativeExtensionStorage;
+    compose?: NativeExtensionCompose;
     watchdog?: RuntimeWatchdog;
   },
   { failed: boolean }
@@ -51,6 +68,7 @@ class PreviewBoundary extends Component<
       return {
         default: module.default as ComponentType<{
           storage: NativeExtensionStorage;
+          compose?: NativeExtensionCompose;
         }>,
       };
     });
@@ -68,7 +86,7 @@ class PreviewBoundary extends Component<
   render() {
     const { failed } = this.state;
     const { Preview } = this;
-    const { storage } = this.props;
+    const { storage, compose } = this.props;
     if (failed) {
       return (
         <p role="alert">
@@ -78,7 +96,7 @@ class PreviewBoundary extends Component<
     }
     return (
       <Suspense fallback={<p>Loading extension…</p>}>
-        <Preview storage={storage} />
+        <Preview storage={storage} compose={compose} />
       </Suspense>
     );
   }
@@ -126,13 +144,25 @@ function ApprovedPreview({ extensionId }: { extensionId: string }) {
       record.status === 'approved' &&
       record.trustedNativeUI &&
       registration?.packageDigest === record.manifest.packageDigest &&
-      !registration?.slots?.some(
-        (slot) => slot.slot === 'docker.stack.detail.action'
-      )
+      !isStackOnly(registration)
   );
   const storage = useMemo(
     () => guardStorage(extensionStorage(id, revision, packageDigest), guard),
     [id, revision, packageDigest, guard]
+  );
+  const name = record?.manifest.name ?? extensionId;
+  const hasCompose = !!record?.grants.some((p) =>
+    composeCapabilities.has(p.capability)
+  );
+  const canDeploy = !!record?.grants.some(
+    (p) => p.capability === 'stacks.compose.deploy'
+  );
+  const compose = useMemo(
+    () =>
+      hasCompose
+        ? createComposeHost({ id, revision, packageDigest, name }, guard)
+        : undefined,
+    [hasCompose, id, revision, packageDigest, name, guard]
   );
   const allowed =
     !query.isError &&
@@ -153,11 +183,7 @@ function ApprovedPreview({ extensionId }: { extensionId: string }) {
   if (!registration) {
     return <p>This extension is not included in this console build.</p>;
   }
-  if (
-    registration.slots?.some(
-      (slot) => slot.slot === 'docker.stack.detail.action'
-    )
-  ) {
+  if (isStackOnly(registration)) {
     return (
       <p>This extension opens from the details of an approved Docker stack.</p>
     );
@@ -184,13 +210,16 @@ function ApprovedPreview({ extensionId }: { extensionId: string }) {
   return (
     <>
       <p role="status">
-        Native extension preview. Infrastructure runtime access is unavailable.
+        {canDeploy
+          ? 'Native extension page with approved Compose deployment. Every deployment opens a Vessel review first.'
+          : 'Native extension preview. Infrastructure runtime access is unavailable.'}{' '}
         This code is trusted to run in your console browser context.
       </p>
       <PreviewBoundary
         key={`${extensionId}:${record?.revision}`}
         registration={registration}
         storage={storage}
+        compose={compose}
         watchdog={guard}
       />
     </>

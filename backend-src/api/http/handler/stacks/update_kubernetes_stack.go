@@ -188,5 +188,5 @@ func (handler *Handler) updateKubernetesStack(tx dataservices.DataStoreTx, r *ht
 		}
 	}
 
-	return k8sDeploymentConfig, postDeploy, nil
+	return handler.historyDeployment(k8sDeploymentConfig, &copyStack, handler.requestAttempt(r, portainer.StackDeploymentActionUpdate)), postDeploy, nil
 }
