@@ -1,0 +1,15 @@
+{
+  "checks": [
+    "authenticated-remote-environment",
+    "external-container-change-before-refresh-fallback",
+    "live-git-refs-files-and-source-denial",
+    "settings-schema-secrets-conflict-reset-and-role-denial",
+    "activity-validation-csv-no-store-and-secret-redaction",
+    "live-session-revocation-closes-event-stream",
+    "ha-standby-waits-before-http-and-datastore",
+    "signed-gateway-local-delivery-and-replay-denial",
+    "ha-abrupt-process-takeover-and-persisted-replay-ledger"
+  ],
+  "externalEventLatencyMs": 229,
+  "status": "passed"
+}

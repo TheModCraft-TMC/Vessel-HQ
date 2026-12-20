@@ -1,0 +1,196 @@
+- generic:
+  - alert
+  - generic [aria-hidden]:
+    - navigation:
+      - generic:
+        - navigation:
+          - generic:
+            - link:
+              - /url: /
+          - generic:
+            - list:
+              - listitem:
+                - link:
+                  - /url: /
+                  - generic: Home
+              - generic:
+                - listitem:
+                  - generic:
+                    - generic: "Environment:"
+                    - generic: None selected
+              - generic:
+                - listitem: App Delivery
+                - navigation:
+                  - list:
+                    - listitem:
+                      - link:
+                        - /url: /workflows
+                        - generic: Workflows
+                    - listitem:
+                      - link:
+                        - /url: /sources
+                        - generic: Sources
+              - generic:
+                - listitem: Administration
+                - navigation:
+                  - list:
+                    - listitem:
+                      - generic:
+                        - link:
+                          - /url: /users
+                          - generic: User-related
+                        - button
+                    - listitem:
+                      - generic:
+                        - link:
+                          - /url: /environments
+                          - generic: Environment-related
+                        - button
+                    - listitem:
+                      - link:
+                        - /url: /registries
+                        - generic: Registries
+                    - listitem:
+                      - link:
+                        - /url: /activity-logs
+                        - generic: Activity logs
+                    - listitem:
+                      - link:
+                        - /url: /extensions
+                        - generic: Extensions
+                    - listitem:
+                      - link:
+                        - /url: /notifications
+                        - generic: Notifications
+                    - listitem:
+                      - generic:
+                        - link:
+                          - /url: /settings
+                          - generic: Settings
+                        - button
+          - generic:
+            - generic:
+              - generic:
+                - generic: ©
+                - generic: Vessel HQ
+    - banner:
+      - generic:
+        - button [expanded]
+        - navigation:
+          - link:
+            - /url: /
+          - list:
+            - listitem:
+              - link:
+                - /url: /extensions
+                - text: Extensions
+            - listitem:
+              - strong: Org.example.settings
+      - generic:
+        - button:
+          - generic: Search
+          - generic: /
+        - button
+        - generic:
+          - link:
+            - /url: https://docs.portainer.io/
+        - button:
+          - generic: ui-fixture
+    - main:
+      - generic:
+        - generic:
+          - generic:
+            - heading [level=1]: Extensions
+          - generic:
+            - generic:
+              - link:
+                - /url: /extensions
+                - text: ← Extensions
+              - generic:
+                - generic:
+                  - heading [level=2]: Inspector
+                  - generic: Version 1
+                - button: Settings
+              - paragraph: This extension is not included in this console build.
+  - dialog "Inspector settings" [ref=f2e178]:
+    - generic [ref=f2e179]:
+      - heading "Inspector settings" [level=2] [ref=f2e181]
+      - generic [ref=f2e183]:
+        - table "Current extension configuration" [ref=f2e184]:
+          - caption [ref=f2e185]: Current extension configuration
+          - rowgroup [ref=f2e186]:
+            - row [ref=f2e187]:
+              - columnheader "Setting" [ref=f2e188]
+              - columnheader "Value" [ref=f2e189]
+          - rowgroup [ref=f2e190]:
+            - row [ref=f2e191]:
+              - rowheader "Package" [ref=f2e192]
+              - cell "Uploaded" [ref=f2e193]
+            - row [ref=f2e194]:
+              - rowheader "Permission status" [ref=f2e195]
+              - cell "Disabled" [ref=f2e196]
+            - row [ref=f2e197]:
+              - rowheader "Unattended environment metadata reads" [ref=f2e198]
+              - cell "Not approved" [ref=f2e199]
+            - row [ref=f2e200]:
+              - rowheader "Backend" [ref=f2e201]
+              - cell "Not bundled" [ref=f2e202]
+        - region "Saved extension settings" [ref=f2e203]:
+          - heading "Saved settings" [level=3] [ref=f2e204]
+          - paragraph [ref=f2e205]: Configure this extension without enabling it or changing its permissions. Approved services can read settings through the gateway with explicit settings permissions. Secret access requires a separate permission.
+          - group "Settings schema" [ref=f2e206]:
+            - heading "Declared settings" [level=4] [ref=f2e207]
+            - paragraph [ref=f2e208]: Only these keys are accepted. Boolean values use true or false; integers use decimal whole numbers.
+            - list [ref=f2e209]:
+              - listitem [ref=f2e210]:
+                - code [ref=f2e211]: enabled
+                - text: ": boolean, public, required"
+              - listitem [ref=f2e212]:
+                - code [ref=f2e213]: token
+                - text: ": string, secret, optional"
+          - button "Reload settings" [ref=f2e214] [cursor=pointer]
+          - generic [ref=f2e215]:
+            - paragraph [ref=f2e216]: Public values are readable. Saved secrets cannot be viewed; leave an existing secret blank to keep it. Removing an entry deletes it on save. Keys use letters, numbers, dots, underscores or hyphens and start with a letter.
+            - paragraph [ref=f2e217]: Up to 64 settings, 16 KiB per value and 64 KiB total. Trusted native UI runs in this browser context and may observe values while you enter them.
+            - group "Extension setting values" [ref=f2e218]:
+              - generic [ref=f2e220]:
+                - generic [ref=f2e221]:
+                  - text: Key 1
+                  - textbox "Setting key 1" [ref=f2e222]: enabled
+                - generic [ref=f2e223]:
+                  - text: Public value 1
+                  - textbox "Public value 1" [ref=f2e224]: "true"
+                - generic [ref=f2e225]:
+                  - checkbox "Remove enabled" [ref=f2e226]
+                  - text: Remove enabled
+              - generic [ref=f2e227]:
+                - generic [ref=f2e228]:
+                  - text: Key 2
+                  - textbox "Setting key 2" [ref=f2e229]: token
+                - generic [ref=f2e230]:
+                  - text: Secret value 2
+                  - textbox "Secret value 2" [ref=f2e231]:
+                    - /placeholder: Unchanged
+                - generic [ref=f2e232]:
+                  - checkbox "Remove token" [ref=f2e233]
+                  - text: Remove token
+              - generic [ref=f2e234]:
+                - button "Add public setting" [ref=f2e235] [cursor=pointer]
+                - button "Add secret" [ref=f2e236] [cursor=pointer]
+                - button "Save settings" [ref=f2e237] [cursor=pointer]
+                - button "Reset all settings" [ref=f2e238] [cursor=pointer]
+        - region "Review Inspector permissions" [ref=f2e239]:
+          - heading "Review Inspector permissions" [level=2] [ref=f2e247]
+          - generic [ref=f2e249]:
+            - paragraph [ref=f2e250]: Revision 4. Nothing is selected automatically. Select only the capabilities, environments, and stacks you approve.
+            - group "Requested permissions" [ref=f2e251]:
+              - paragraph [ref=f2e253]: No permissions requested.
+            - generic [ref=f2e254]:
+              - button "Save permission approval" [active] [ref=f2e255] [cursor=pointer]
+              - button "Cancel" [ref=f2e256] [cursor=pointer]
+        - generic [ref=f2e257]:
+          - button "Disable and revoke grants" [disabled] [ref=f2e258]
+          - button "Remove extension" [ref=f2e259] [cursor=pointer]
+        - group [ref=f2e260]:
+          - generic "Package details" [ref=f2e261] [cursor=pointer]
+    - button "Close dialog" [ref=f2e262] [cursor=pointer]: ×

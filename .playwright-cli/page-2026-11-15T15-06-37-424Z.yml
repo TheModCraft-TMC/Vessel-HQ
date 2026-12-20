@@ -1,0 +1,25 @@
+- generic [ref=e3]:
+  - heading "Import Compose project" [level=1] [ref=e4]
+  - paragraph [ref=e5]: Disposable preview fixture. No engine or deployment is connected.
+  - generic [ref=e19]:
+    - generic [ref=e6] [cursor=pointer]: Upload
+    - generic [ref=e20]: You can upload a Compose file from your computer. You can also import a portable Vessel project ZIP, preserving its Compose overrides.
+    - generic [ref=e9]:
+      - button "Select a file" [active] [ref=e10] [cursor=pointer]
+      - generic [ref=e14]: vessel-compose-review-fixture.zip
+  - status [ref=e22]:
+    - heading "Review imported Compose project" [level=4] [ref=e23]
+    - generic [ref=e26]:
+      - paragraph [ref=e27]: "Archive integrity and YAML syntax passed. Review the files in their deployment order:"
+      - list [ref=e28]:
+        - listitem [ref=e29]: compose.yaml
+        - listitem [ref=e30]: overrides/été.yaml
+      - generic [ref=e31]: Review file content
+      - combobox "Review file content" [ref=e32]:
+        - option "compose.yaml" [selected]
+        - option "overrides/été.yaml"
+      - generic [ref=e33]: "services: app: image: app:${APP_TAG}"
+      - paragraph [ref=e34]: "Environment names: APP_TAG."
+      - paragraph [ref=e35]: Supply values, bind directories, build contexts, secret/config files, includes and external networks/volumes separately. Literal source values may contain secrets. Preview does not resolve these dependencies or deploy anything.
+      - generic "I reviewed this project and supplied its external requirements" [ref=e36]:
+        - checkbox "I reviewed this project and supplied its external requirements" [ref=e37]

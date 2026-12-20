@@ -1,0 +1,160 @@
+- generic [ref=e4]:
+  - generic [ref=e7]:
+    - generic [ref=e8]:
+      - button "Collapse sidebar" [expanded] [ref=e9] [cursor=pointer]
+      - generic [ref=e14]:
+        - link [ref=e15] [cursor=pointer]:
+          - /url: /
+        - generic [ref=e21]: User activity logs
+    - generic [ref=e22]:
+      - button "Notifications menu toggle" [ref=e23] [cursor=pointer]
+      - link "Documentation" [ref=e29] [cursor=pointer]:
+        - /url: https://docs.portainer.io/
+      - button "User menu toggle" [ref=e33] [cursor=pointer]:
+        - generic [ref=e38]: test
+  - generic [ref=e41]:
+    - heading "User activity logs" [level=1] [ref=e42]
+    - button "Refresh page" [ref=e44] [cursor=pointer]
+  - generic [ref=e50]:
+    - region [ref=e51]:
+      - generic [ref=e54]:
+        - generic [ref=e55]:
+          - generic [ref=e56]: Date range
+          - generic [ref=e60]:
+            - generic [ref=e61]:
+              - spinbutton "----" [ref=e62]
+              - text: "-"
+              - spinbutton "--" [ref=e63]
+              - text: "-"
+              - spinbutton "--" [ref=e64]
+            - generic [ref=e65]: –
+            - generic [ref=e66]:
+              - spinbutton "----" [ref=e67]
+              - text: "-"
+              - spinbutton "--" [ref=e68]
+              - text: "-"
+              - spinbutton "--" [ref=e69]
+            - button [ref=e70] [cursor=pointer]
+            - button [ref=e74] [cursor=pointer]
+        - status [ref=e77]:
+          - generic [ref=e80]: Portainer user activity logs have a maximum retention of 7 days.
+        - button "Export as CSV" [ref=e82] [cursor=pointer]
+    - region "Activity logs" [ref=e87]:
+      - generic [ref=e89]:
+        - generic [ref=e91]:
+          - heading [level=2] [ref=e92]
+          - generic [ref=e99]:
+            - textbox "Search input" [ref=e103]:
+              - /placeholder: Search...
+            - button [disabled] [ref=e104]
+        - table "Activity logs table" [ref=e109]:
+          - rowgroup [ref=e110]:
+            - row [ref=e111]:
+              - columnheader [ref=e112]:
+                - button "Sort column" [ref=e114] [cursor=pointer]:
+                  - generic [ref=e115]: Time
+              - columnheader [ref=e121]:
+                - button "Sort column" [ref=e123] [cursor=pointer]:
+                  - generic [ref=e124]: User
+              - columnheader [ref=e130]:
+                - button "Sort column" [ref=e132] [cursor=pointer]:
+                  - generic [ref=e133]: Environment
+              - columnheader [ref=e139]:
+                - button "Sort column" [ref=e141] [cursor=pointer]:
+                  - generic [ref=e142]: Action
+              - columnheader "Payload" [ref=e148]
+          - rowgroup [ref=e150]:
+            - row [ref=e271]:
+              - cell "2026-10-28 13:00:10" [ref=e272]
+              - cell "bob" [ref=e273]
+              - cell "/example/10" [ref=e274]
+              - cell "POST" [ref=e275]
+              - cell [ref=e276]:
+                - button "inspect" [ref=e277] [cursor=pointer]
+            - row [ref=e281]:
+              - cell "2026-10-28 13:00:11" [ref=e282]
+              - cell "alice" [ref=e283]
+              - cell "/example/11" [ref=e284]
+              - cell "POST" [ref=e285]
+              - cell [ref=e286]:
+                - button "inspect" [ref=e287] [cursor=pointer]
+            - row [ref=e291]:
+              - cell "2026-10-28 13:00:12" [ref=e292]
+              - cell "bob" [ref=e293]
+              - cell "/example/12" [ref=e294]
+              - cell "POST" [ref=e295]
+              - cell [ref=e296]:
+                - button "inspect" [ref=e297] [cursor=pointer]
+            - row [ref=e301]:
+              - cell "2026-10-28 13:00:13" [ref=e302]
+              - cell "alice" [ref=e303]
+              - cell "/example/13" [ref=e304]
+              - cell "POST" [ref=e305]
+              - cell [ref=e306]:
+                - button "inspect" [ref=e307] [cursor=pointer]
+            - row [ref=e311]:
+              - cell "2026-10-28 13:00:14" [ref=e312]
+              - cell "bob" [ref=e313]
+              - cell "/example/14" [ref=e314]
+              - cell "POST" [ref=e315]
+              - cell [ref=e316]:
+                - button "inspect" [ref=e317] [cursor=pointer]
+            - row [ref=e321]:
+              - cell "2026-10-28 13:00:15" [ref=e322]
+              - cell "alice" [ref=e323]
+              - cell "/example/15" [ref=e324]
+              - cell "POST" [ref=e325]
+              - cell [ref=e326]:
+                - button "inspect" [ref=e327] [cursor=pointer]
+            - row [ref=e331]:
+              - cell "2026-10-28 13:00:16" [ref=e332]
+              - cell "bob" [ref=e333]
+              - cell "/example/16" [ref=e334]
+              - cell "POST" [ref=e335]
+              - cell [ref=e336]:
+                - button "inspect" [ref=e337] [cursor=pointer]
+            - row [ref=e341]:
+              - cell "2026-10-28 13:00:17" [ref=e342]
+              - cell "alice" [ref=e343]
+              - cell "/example/17" [ref=e344]
+              - cell "POST" [ref=e345]
+              - cell [ref=e346]:
+                - button "inspect" [ref=e347] [cursor=pointer]
+            - row [ref=e351]:
+              - cell "2026-10-28 13:00:18" [ref=e352]
+              - cell "bob" [ref=e353]
+              - cell "/example/18" [ref=e354]
+              - cell "POST" [ref=e355]
+              - cell [ref=e356]:
+                - button "inspect" [ref=e357] [cursor=pointer]
+            - row [ref=e361]:
+              - cell "2026-10-28 13:00:19" [ref=e362]
+              - cell "alice" [ref=e363]
+              - cell "/example/19" [ref=e364]
+              - cell "POST" [ref=e365]
+              - cell [ref=e366]:
+                - button "inspect" [ref=e367] [cursor=pointer]
+        - generic [ref=e253]:
+          - generic [ref=e254]:
+            - generic [ref=e255]: Items per page
+            - combobox "Items per page" [ref=e256]:
+              - option "All"
+              - option "10" [selected]
+              - option "25"
+              - option "50"
+              - option "100"
+          - list [ref=e257]:
+            - listitem [ref=e258]:
+              - button "‹" [ref=e371] [cursor=pointer]
+            - listitem [ref=e259]:
+              - button "1" [ref=e260] [cursor=pointer]
+            - listitem [ref=e261]:
+              - button "2" [active] [ref=e262]
+            - listitem [ref=e263]:
+              - button "3" [ref=e264] [cursor=pointer]
+            - listitem [ref=e265]:
+              - button "4" [ref=e266] [cursor=pointer]
+            - listitem [ref=e267]:
+              - button "5" [ref=e268] [cursor=pointer]
+            - listitem [ref=e269]:
+              - button "›" [ref=e270] [cursor=pointer]

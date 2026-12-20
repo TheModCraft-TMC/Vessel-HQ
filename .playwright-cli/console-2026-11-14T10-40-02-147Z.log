@@ -1,0 +1,197 @@
+[     521ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18999/favicon.ico:1
+[     521ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:18999/api/settings/public:1
+[     523ms] [ERROR] t: Unable to retrieve application settings: Internal Server Error
+    at o (http://127.0.0.1:18999/_next/static/chunks/274-e64da69115a28283.js:1:555)
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:3396
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at l (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218396) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[   55971ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[   57256ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[   59442ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/extensions:1
+[   60260ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[   65094ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[   73468ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[   87321ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[   88464ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[   90373ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/extensions/org.example.settings:1
+[   91271ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[   96198ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[  104909ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[  121440ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[  141865ms] [VERBOSE] [DOM] Password field is not contained in a form: (More info: https://goo.gl/9p2vKq) %o @ http://127.0.0.1:18999/extensions/org.example.settings:1
+[  144763ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/extensions/org.example.settings:1
+[  151829ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[  182670ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[  187758ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/extensions/org.example.settings:1
+[  212871ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[  242936ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[  273289ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:18999/api/websocket/events' failed: Error during WebSocket handshake: net::ERR_INVALID_HTTP_RESPONSE @ http://127.0.0.1:18999/_next/static/chunks/9133-cb17b2a4ba15d6b7.js:1
+[  307277ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  308275ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  308301ms] [ERROR] TypeError: e.some is not a function
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:5222
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  314325ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  315328ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  321355ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  322357ms] [ERROR] TypeError: e.some is not a function
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:5222
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  322358ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  328384ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  329385ms] [ERROR] TypeError: e.some is not a function
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:5222
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  329386ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  335412ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  336413ms] [ERROR] TypeError: e.some is not a function
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:5222
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  336414ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  342441ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  343444ms] [ERROR] TypeError: e.some is not a function
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:5222
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  343446ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  349472ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  350475ms] [ERROR] TypeError: e.some is not a function
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:5222
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  350477ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  356503ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  357504ms] [ERROR] TypeError: e.some is not a function
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:5222
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  357505ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  363529ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  364532ms] [ERROR] TypeError: e.some is not a function
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:5222
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  364533ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  370558ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  371560ms] [ERROR] TypeError: e.some is not a function
+    at http://127.0.0.1:18999/_next/static/chunks/2245-5bc2c4f5442ea2ae.js:1:5222
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  371561ms] [ERROR] ZodError
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119914
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540)
+    at n (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218163)
+    at i (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218360)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218419
+    at new Promise (<anonymous>)
+    at http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:19:218301
+    at Object.responseValidator (http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:119959)
+    at http://127.0.0.1:18999/_next/static/chunks/9474-9db9f4e504ea4663.js:1:8996
+    at Object.<anonymous> (http://127.0.0.1:18999/_next/static/chunks/370-af71e23966efa69b.js:1:9540) @ http://127.0.0.1:18999/_next/static/chunks/6897-d34d4d4c5ea6ddc2.js:1
+[  377586ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  381458ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/images:1
+[  514185ms] [WARNING] The resource http://127.0.0.1:18999/_next/static/css/8285f0681dd41d20.css was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally. @ http://127.0.0.1:18999/1/docker/volumes:1

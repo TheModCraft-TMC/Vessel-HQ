@@ -1,0 +1,9 @@
+- generic [ref=e3]:
+  - heading "Import Compose project" [level=1] [ref=e4]
+  - paragraph [ref=e5]: Disposable preview fixture. No engine or deployment is connected.
+  - generic:
+    - generic [ref=e6] [cursor=pointer]: Upload
+    - generic: You can upload a Compose file from your computer. You can also import a portable Vessel project ZIP, preserving its Compose overrides.
+    - generic [ref=e9]:
+      - button "Select a file" [active] [ref=e10] [cursor=pointer]
+      - generic [ref=e14]: compose.yaml

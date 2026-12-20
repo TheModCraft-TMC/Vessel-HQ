@@ -1,0 +1,70 @@
+[   24189ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[   24230ms] [LOG] [HMR] connected @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[   24384ms] [ERROR] Failed to load resource: the server responded with a status of 401 (Unauthorized) @ http://127.0.0.1:19632/api/users/me:1
+[   24386ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:19632/favicon.ico:1
+[   46098ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[   50024ms] [LOG] [Fast Refresh] done in 4027ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[   52129ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[   53587ms] [LOG] [Fast Refresh] done in 1560ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[   81420ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[   85802ms] [LOG] [Fast Refresh] done in 4484ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  101852ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  101863ms] [LOG] [Fast Refresh] done in 111ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  102640ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  108096ms] [LOG] [Fast Refresh] done in 5557ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  108366ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  108431ms] [LOG] [Fast Refresh] done in 167ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  109131ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  109196ms] [LOG] [Fast Refresh] done in 167ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  203486ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  203940ms] [LOG] [Fast Refresh] done in 556ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  204691ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  204856ms] [LOG] [Fast Refresh] done in 265ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  205058ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  205087ms] [LOG] [Fast Refresh] done in 130ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  206352ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  208636ms] [LOG] [Fast Refresh] done in 2385ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  210449ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  210555ms] [LOG] [Fast Refresh] done in 206ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  211584ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  212621ms] [LOG] [Fast Refresh] done in 1137ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  212916ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  212926ms] [LOG] [Fast Refresh] done in 112ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  213836ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  214967ms] [LOG] [Fast Refresh] done in 1232ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  215992ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  216086ms] [LOG] [Fast Refresh] done in 196ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  216303ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  217117ms] [LOG] [Fast Refresh] done in 915ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  218161ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  218198ms] [LOG] [Fast Refresh] done in 138ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  218485ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  219225ms] [LOG] [Fast Refresh] done in 841ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  220727ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  221690ms] [LOG] [Fast Refresh] done in 1063ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  222929ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  222937ms] [LOG] [Fast Refresh] done in 107ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  223249ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  224161ms] [LOG] [Fast Refresh] done in 1012ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  224667ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  224715ms] [LOG] [Fast Refresh] done in 150ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  224978ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  225853ms] [LOG] [Fast Refresh] done in 977ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  226186ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  226247ms] [LOG] [Fast Refresh] done in 162ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  226580ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  226632ms] [LOG] [Fast Refresh] done in 153ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  226848ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  227491ms] [LOG] [Fast Refresh] done in 744ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  228097ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  228098ms] [LOG] [Fast Refresh] done in 103ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  265217ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  268116ms] [LOG] [Fast Refresh] done in 2999ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  725355ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  726470ms] [LOG] [Fast Refresh] done in 1217ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  726829ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  727861ms] [LOG] [Fast Refresh] done in 1133ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  774512ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  775602ms] [LOG] [Fast Refresh] done in 1190ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  775854ms] [LOG] [Fast Refresh] rebuilding @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781
+[  776942ms] [LOG] [Fast Refresh] done in 1189ms @ http://127.0.0.1:19632/_next/static/chunks/1eu9_next_dist_0sw0i2gno4fzs._.js:781

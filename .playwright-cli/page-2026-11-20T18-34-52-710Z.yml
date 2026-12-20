@@ -1,0 +1,20 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e4]:
+    - img "Vessel HQ" [ref=e6]
+    - generic [ref=e7]:
+      - paragraph [ref=e8]: Log in to your account
+      - paragraph [ref=e9]: Welcome back! Please enter your details
+    - generic [ref=e12]:
+      - generic [ref=e13]: Username
+      - textbox "Username" [ref=e14]:
+        - /placeholder: Enter your username
+      - generic [ref=e15]: Password
+      - generic [ref=e16]:
+        - textbox "Password" [ref=e17]:
+          - /placeholder: Enter your password
+        - button "Show password" [ref=e18] [cursor=pointer]
+      - button "Login in progress..." [disabled] [ref=e26]:
+        - img [aria-hidden] [ref=e27]:
+          - status [ref=e28]
+        - text: Login in progress...
+  - alert [ref=e31]

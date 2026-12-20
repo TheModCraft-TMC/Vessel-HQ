@@ -1,0 +1,5 @@
+[   11112ms] [LOG] %cDocumentation: %chttps://mswjs.io/docs font-weight:bold font-weight:normal @ http://127.0.0.1:18746/assets/iframe-Zm8yh1q7.js:1126
+[   11112ms] [LOG] Found an issue? https://github.com/mswjs/msw/issues @ http://127.0.0.1:18746/assets/iframe-Zm8yh1q7.js:1126
+[   11112ms] [LOG] Worker script URL: http://127.0.0.1:18746/mockServiceWorker.js @ http://127.0.0.1:18746/assets/iframe-Zm8yh1q7.js:1126
+[   11112ms] [LOG] Worker scope: http://127.0.0.1:18746/ @ http://127.0.0.1:18746/assets/iframe-Zm8yh1q7.js:1126
+[   11112ms] [LOG] Client ID: %s (%s) c8b2a5da-f1b2-4902-ba3a-21fc695fb542 nested @ http://127.0.0.1:18746/assets/iframe-Zm8yh1q7.js:1126

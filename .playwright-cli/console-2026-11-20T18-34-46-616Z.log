@@ -1,0 +1,8 @@
+[    5731ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:18748/favicon.ico:1
+[    6000ms] [ERROR] Failed to load resource: the server responded with a status of 500 (Internal Server Error) @ http://127.0.0.1:18748/api/settings/public:1
+[    6018ms] [ERROR] t: Unable to retrieve application settings: Internal Server Error
+    at o (http://127.0.0.1:18748/_next/static/chunks/2542-e34752f55f4dba56.js:1:456)
+    at http://127.0.0.1:18748/_next/static/chunks/3797-e31124dcf01fa670.js:1:16166
+    at Object.<anonymous> (http://127.0.0.1:18748/_next/static/chunks/9658-e67eab02957294c3.js:1:94900)
+    at n (http://127.0.0.1:18748/_next/static/chunks/9658-e67eab02957294c3.js:20:15667)
+    at l (http://127.0.0.1:18748/_next/static/chunks/9658-e67eab02957294c3.js:20:15900) @ http://127.0.0.1:18748/_next/static/chunks/1957-a4fe9910a02e8295.js:1
