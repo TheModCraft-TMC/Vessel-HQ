@@ -107,7 +107,7 @@ jobs:
           cache-dependency-path: backend-src/go.sum
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
       - name: Check recorded npm security regressions
         run: bun run check:npm-security
       - name: Check fresh npm advisories (moderate or higher blocks)
@@ -296,7 +296,7 @@ jobs:
         with:
           node-version: 24.21.0
       - name: Install frozen dependencies
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
       - name: Check recorded npm security regressions
         run: bun run check:npm-security
       - name: Check fresh npm advisories (moderate or higher blocks)

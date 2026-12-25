@@ -13,7 +13,7 @@ fi
 cd "$repository_root"
 
 echo "Building Vessel HQ $release_version for linux/amd64 and linux/arm64"
-CI=true bun install --frozen-lockfile
+CI=true bun install --frozen-lockfile --ignore-scripts
 NODE_ENV=production bun run build
 
 rm -rf "$release_context"

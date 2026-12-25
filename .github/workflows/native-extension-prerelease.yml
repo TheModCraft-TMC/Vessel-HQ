@@ -42,7 +42,7 @@ jobs:
           go-version-file: backend-src/go.mod
           cache-dependency-path: backend-src/go.sum
       - name: Install frontend dependencies
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
       - name: Check recorded npm security regressions
         run: bun run check:npm-security
       - name: Check fresh npm advisories (moderate or higher blocks)
