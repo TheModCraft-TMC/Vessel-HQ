@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 
 import { server } from '@/core/test-support/setup/server';
-import { withTestQueryProvider } from '@/core/query/test-support/withTestQuery';
 import { login } from '@/domains/auth';
 
+import InitAdminLayout from '../../init/admin/layout';
 import Page from '../../init/admin/page';
 
 const routerReplace = vi.hoisted(() => vi.fn());
@@ -139,7 +139,11 @@ it('explains an expired setup window when creation is refused', async () => {
   expect(login).not.toHaveBeenCalled();
 });
 
+// Render through the route layout: setup must work with no signed-in user.
 function renderPage() {
-  const Wrapped = withTestQueryProvider(Page);
-  return render(<Wrapped />);
+  return render(
+    <InitAdminLayout>
+      <Page />
+    </InitAdminLayout>
+  );
 }
