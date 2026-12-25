@@ -66,6 +66,24 @@ docker buildx imagetools create \
 
 The immutable version is published and verified before the channel alias is moved. The workflows use `scripts/publish-release-mirrors.sh` with Skopeo to copy all manifests and blobs while preserving the index digest across both registries. Both registry references and channel aliases must resolve to the same OCI index digest and contain `linux/amd64` and `linux/arm64` manifests. `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets authorize Docker Hub; Actions uses `GITHUB_TOKEN` for GHCR. The Linux image workflow also accepts `mirror_source_digest` with a beta `version_tag` to mirror an already successful canonical tagged prerelease without rebuilding. This mode verifies the successful release workflow and refuses conflicting immutable destination tags.
 
+## Upgrade to the non-root runtime
+
+Starting with 1.3.5-beta.6, Vessel runs as UID and GID `10001`. Fresh Docker
+named volumes inherit the image's `/data` ownership. For an existing volume or
+bind mount, stop Vessel, archive the data with its original ownership and modes,
+and change the data tree's ownership to `10001:10001` without following
+symlinks. For Kubernetes, ensure the mounted PVC supports the same ownership
+and that any separately mounted certificate or configuration is readable by
+UID `10001`.
+
+If the container uses a local Docker or Podman socket, add the socket's
+numeric group to the container's supplementary groups. Use
+`stat -c %g /var/run/docker.sock` on the Docker host to get the GID for
+`docker run --group-add` or Compose `group_add`. Check that the socket allows
+its group to connect and that its group is limited to users trusted to
+administer the engine. Agent-based and remote API connections need no socket
+group change.
+
 ## Node 4 deployment
 
 Node 4 runs the AMD64 image as a standalone Docker container named `portainer`. Preserve these runtime settings during replacement:
@@ -78,14 +96,21 @@ Node 4 runs the AMD64 image as a standalone Docker container named `portainer`. 
 
 Credentials stay outside this repository. The service-account descriptor refers to a macOS Keychain entry; never copy the password into scripts, documentation, shell history, or environment files.
 
-Before replacement, pull the immutable tag and verify its selected architecture and registry digest. Stop and rename the prior container to `portainer-rollback-<version>`, then start the new container with the same settings. Verify `https://127.0.0.1:9443/api/status`, the running image digest, restart policy, and startup logs.
+Before replacement, pull the immutable image digest and verify its selected
+architecture. Stop the prior container and back up the volume. Apply the
+ownership migration when upgrading from a root-based release. Rename the prior
+container to `portainer-rollback-<version>` and start the replacement with the
+socket's supplementary group. Verify `https://127.0.0.1:9443/api/status`,
+login, local Docker access, the running image digest, restart policy and startup
+logs.
 
 ## Rollback
 
 If startup or the HTTPS check fails:
 
 1. stop and remove only the failed new `portainer` container;
-2. rename the retained rollback container to `portainer`;
-3. start it and verify `/api/status`.
+2. restore the pre-upgrade datastore backup with its original ownership and permissions if the replacement migrated or opened the data;
+3. rename the retained rollback container to `portainer`;
+4. start it and verify `/api/status`.
 
 The named `portainer_data` volume is never removed during deployment or rollback.

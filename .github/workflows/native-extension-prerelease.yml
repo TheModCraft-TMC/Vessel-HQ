@@ -106,6 +106,8 @@ jobs:
           for arch in amd64 arm64; do
             docker buildx build --platform "linux/$arch" --load \
               -t "vessel-prerelease-check:$arch" dist/release-context
+            test "$(docker run --rm --platform "linux/$arch" --entrypoint id "vessel-prerelease-check:$arch" -u)" = 10001
+            docker run --rm --platform "linux/$arch" --entrypoint sh "vessel-prerelease-check:$arch" -ec 'test -w /data'
             docker run --rm --platform "linux/$arch" "vessel-prerelease-check:$arch" --version
             python3 - "$arch" <<'PY'
           import json
@@ -198,6 +200,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.application }}
         run: |
-          gh release create "v$VERSION" --repo TheModCraft-TMC/Vessel-HQ --verify-tag \
-            --prerelease --title "Vessel HQ $VERSION" \
-            --notes-file dist/prerelease/README.md dist/prerelease/*
+          tag="v$VERSION"
+          if release=$(gh release view "$tag" --json isDraft,isPrerelease); then
+            jq -e '.isDraft and .isPrerelease' <<< "$release" >/dev/null
+            gh release upload "$tag" dist/prerelease/*
+          else
+            gh release create "$tag" --repo TheModCraft-TMC/Vessel-HQ --verify-tag \
+              --prerelease --title "Vessel HQ $VERSION" \
+              --notes-file dist/prerelease/README.md dist/prerelease/*
+          fi

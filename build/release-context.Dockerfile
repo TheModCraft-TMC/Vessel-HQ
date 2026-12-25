@@ -16,9 +16,6 @@ RUN apk add --no-cache openssl \
      done \
   && test "$(grep -c 'BEGIN CERTIFICATE' /ca-certificates.crt)" -gt 100
 
-# Security review (docker:S6471): root is intentional for existing /data volumes
-# and local Docker/Podman sockets. A fixed non-root UID would break host socket
-# access and upgrades. Deploy only with trusted sockets; --user may override it.
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 ARG TARGETARCH
@@ -42,7 +39,10 @@ LABEL org.opencontainers.image.title="Vessel HQ" \
 COPY --chmod=0755 ${TARGETARCH}/portainer /portainer
 # Node is copied from the official image; its musl loader comes from Alpine
 # itself, so only the C++ runtime libraries it links against are installed.
-RUN apk add --no-cache libstdc++ libgcc
+RUN apk add --no-cache libstdc++ libgcc \
+  && addgroup -S -g 10001 vessel \
+  && adduser -S -D -u 10001 -G vessel vessel \
+  && install -d -m 0700 -o vessel -g vessel /data
 COPY --from=ca-bundle /ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY next /next/
@@ -52,4 +52,5 @@ COPY mustache-templates /mustache-templates/
 VOLUME /data
 WORKDIR /
 EXPOSE 8000 9000 9443
+USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/node", "/next-entrypoint.js"]
