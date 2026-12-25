@@ -23,8 +23,8 @@ mkdir -p dist
 BUILDNUMBER=${BUILDNUMBER:-"N/A"}
 CONTAINER_IMAGE_TAG=${CONTAINER_IMAGE_TAG:-$RELEASE_VERSION}
 NODE_VERSION=${NODE_VERSION:-$(node -v)}
-PNPM_VERSION=${PNPM_VERSION:-$(pnpm -v)}
-WEBPACK_VERSION=${WEBPACK_VERSION:-$(pnpm list webpack --depth=0 | grep webpack | awk '{print $2}')}
+BUN_VERSION=${BUN_VERSION:-$(bun -v)}
+WEBPACK_VERSION=${WEBPACK_VERSION:-$(node -p "require('webpack/package.json').version")}
 GO_VERSION=${GO_VERSION:-$(go version | awk '{print $3}')}
 GIT_COMMIT_HASH=${GIT_COMMIT_HASH:-$(git rev-parse --short HEAD)}
 
@@ -56,7 +56,7 @@ ldflags="-s -X 'github.com/portainer/liblicense.LicenseServerBaseURL=https://api
 -X 'github.com/portainer/portainer/pkg/build.ImageTag=${CONTAINER_IMAGE_TAG}' \
 -X 'github.com/portainer/portainer/pkg/build.ReleaseVersion=${RELEASE_VERSION}' \
 -X 'github.com/portainer/portainer/pkg/build.NodejsVersion=${NODE_VERSION}' \
--X 'github.com/portainer/portainer/pkg/build.PnpmVersion=${PNPM_VERSION}' \
+-X 'github.com/portainer/portainer/pkg/build.BunVersion=${BUN_VERSION}' \
 -X 'github.com/portainer/portainer/pkg/build.WebpackVersion=${WEBPACK_VERSION}' \
 -X 'github.com/portainer/portainer/pkg/build.GitCommit=${GIT_COMMIT_HASH}' \
 -X 'github.com/portainer/portainer/pkg/build.GoVersion=${GO_VERSION}' \
@@ -72,7 +72,7 @@ echo "$ldflags"
 # For a list of valid GOOS and GOARCH values
 PLATFORM=${1:-$(go env GOOS)}
 ARCH=${2:-$(go env GOARCH)}
-# if the default platform is darwin, set it to linux to allow it to run in the portainer/base image (which doesn't support darwin)
+# if the default platform is darwin, set it to linux so it runs in the Alpine-based Linux image
 if [[ "$PLATFORM" = "darwin" ]]; then
   PLATFORM="linux"
 fi

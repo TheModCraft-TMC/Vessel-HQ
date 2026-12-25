@@ -62,8 +62,8 @@ export default defineConfig({
       exclude: ['node_modules/', 'web-src/core/test-support/setup/global-setup.js'],
     },
     // The default includes package.json, which made `--changed` run the whole suite for
-    // any edit to it. Dependency changes move pnpm-lock.yaml, so key off that instead.
-    forceRerunTriggers: ['**/pnpm-lock.yaml', '**/{vitest,vite}.config.*'],
+    // any edit to it. Dependency changes move bun.lock, so key off that instead.
+    forceRerunTriggers: ['**/bun.lock', '**/{vitest,vite}.config.*'],
     bail: 2,
     include: ['./web-src/**/*.test.ts', './web-src/**/*.test.tsx', './web-src/**/*.test.js'],
     env: {

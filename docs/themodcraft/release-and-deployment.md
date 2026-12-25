@@ -46,7 +46,7 @@ Existing installations require an explicit pull and recreation.
 
 ## Build and publish
 
-The release source is `RELEASE_VERSION`. `scripts/build-release-context.sh` builds the frontend once and produces static Linux binaries for both AMD64 and ARM64 under `dist/release-context/`, with binary checksums in `SHA256SUMS`. Use Node 24.21.0 LTS, pnpm 10.26.2, and the Go version in `backend-src/go.mod`.
+The release source is `RELEASE_VERSION`. `scripts/build-release-context.sh` builds the frontend once and produces static Linux binaries for both AMD64 and ARM64 under `dist/release-context/`, with binary checksums in `SHA256SUMS`. Use Node 24.21.0 LTS, Bun 1.5.0, and the Go version in `backend-src/go.mod`.
 
 Build, test, and publish release images locally from the committed source using the release context below. The native extension prerelease workflow handles `v*-beta.*` tags. Release tags do not trigger the separate Linux image workflow. Pushes to `develop` validate and build; the workflow also remains available for an explicitly requested manual dispatch, whose supplied version must match the version file. The workflow refuses an existing published tag or a failed registry lookup, publishes the immutable version, verifies its digest and both platforms, then promotes that digest to the matching channel alias and checks the alias digest. Beta versions ending in `-beta.N` use `beta`; numeric stable versions use `latest`.
 

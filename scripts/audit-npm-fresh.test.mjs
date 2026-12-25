@@ -5,23 +5,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { evaluateAudit, evaluateAuditResult, validatePnpmEntry } from './audit-npm-fresh.mjs';
+import { evaluateAudit, evaluateAuditResult, validateBunEntry } from './audit-npm-fresh.mjs';
+
+const advisory = (severity) => ({ id: 1, url: 'https://github.com/advisories/GHSA-xxxx-xxxx-xxxx', severity, vulnerable_versions: '<2.0.0' });
 
 test('missing or partial advisory results fail closed', () => {
-  for (const report of [
-    {},
-    { error: 'offline' },
-    { metadata: { vulnerabilities: { low: 0 } } },
-    { metadata: { vulnerabilities: { low: 0, moderate: 0, high: 0, critical: 0 } } },
-  ]) {
-    assert.throws(() => evaluateAudit(report));
+  for (const report of [null, [], 'offline', { error: 'offline' }, { pkg: [] }, { pkg: {} }, { pkg: [{}] }, { pkg: [advisory('urgent')] }]) {
+    assert.throws(() => evaluateAudit(report, 10), /incomplete/);
+  }
+  for (const total of [0, -1, undefined, NaN, '10']) {
+    assert.throws(() => evaluateAudit({}, total), /incomplete/);
   }
 });
 
-test('CLI applies severity policy to pnpm JSON finding status and retains the report', (t) => {
+test('CLI applies severity policy to bun audit JSON finding status and retains the report', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vessel-audit-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  const entry = path.join(directory, 'pnpm.cjs');
+  fs.writeFileSync(path.join(directory, 'bun.lock'), '{ "lockfileVersion": 1, "packages": { "pkg": ["pkg@1.0.0", "", {}, "sha512-x"], }, }');
+  const entry = path.join(directory, 'bun');
   const script = fileURLToPath(new URL('./audit-npm-fresh.mjs', import.meta.url));
   for (const [severity, expected] of [
     ['low', 0],
@@ -29,8 +30,8 @@ test('CLI applies severity policy to pnpm JSON finding status and retains the re
     ['high', 1],
     ['critical', 1],
   ]) {
-    const report = { metadata: { totalDependencies: 10, vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, [severity]: 1 } } };
-    fs.writeFileSync(entry, `process.stdout.write(${JSON.stringify(JSON.stringify(report))}); process.exitCode = 1;`);
+    const report = { pkg: [advisory(severity)] };
+    fs.writeFileSync(entry, `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(JSON.stringify(report))}); process.exitCode = 1;\n`, { mode: 0o755 });
     const result = spawnSync(process.execPath, [script], {
       cwd: directory,
       env: { ...process.env, npm_execpath: entry },
@@ -42,31 +43,27 @@ test('CLI applies severity policy to pnpm JSON finding status and retains the re
 });
 
 test('unexpected process failures fail closed even with valid-looking counts', () => {
-  const report = { metadata: { totalDependencies: 10, vulnerabilities: { low: 1, moderate: 0, high: 0, critical: 0 } } };
+  const report = { pkg: [advisory('low')] };
   for (const [status, signal] of [
     [2, null],
     [null, 'SIGTERM'],
     [1, 'SIGTERM'],
   ]) {
-    assert.throws(() => evaluateAuditResult(report, status, signal), /process failed/);
+    assert.throws(() => evaluateAuditResult(report, 10, status, signal), /process failed/);
   }
-  report.metadata.vulnerabilities.low = 0;
-  assert.throws(() => evaluateAuditResult(report, 1, null), /process failed/);
-  assert.equal(evaluateAuditResult(report, 0, null).blocking, 0);
-  for (const info of [-1, '1', NaN]) {
-    report.metadata.vulnerabilities.info = info;
-    assert.throws(() => evaluateAuditResult(report, 1, null), /incomplete/);
-  }
-});
-test('moderate and higher findings block; low findings remain visible', () => {
-  const counts = { low: 1, moderate: 0, high: 0, critical: 0 };
-  assert.equal(evaluateAudit({ metadata: { vulnerabilities: counts, totalDependencies: 1 } }).blocking, 0);
-  counts.high = 1;
-  assert.equal(evaluateAudit({ metadata: { vulnerabilities: counts, totalDependencies: 1 } }).blocking, 1);
+  assert.throws(() => evaluateAuditResult({}, 10, 1, null), /process failed/);
+  assert.equal(evaluateAuditResult({}, 10, 0, null).blocking, 0);
 });
 
-test('audit entry point rejects PATH commands and unexpected interpreters', () => {
-  for (const entry of [undefined, 'pnpm', '--eval', path.resolve('npm-cli.js')]) assert.throws(() => validatePnpmEntry(entry));
-  const entry = path.resolve('pnpm.cjs');
-  assert.equal(validatePnpmEntry(entry), entry);
+test('moderate and higher findings block; low findings remain visible', () => {
+  const low = evaluateAudit({ pkg: [advisory('low'), advisory('info')] }, 1);
+  assert.equal(low.blocking, 0);
+  assert.equal(low.counts.low, 1);
+  assert.equal(evaluateAudit({ pkg: [advisory('low')], other: [advisory('high')] }, 1).blocking, 1);
+});
+
+test('audit entry point rejects PATH commands and unexpected executables', () => {
+  for (const entry of [undefined, 'bun', '--eval', path.resolve('npm-cli.js'), path.resolve('pnpm.cjs')]) assert.throws(() => validateBunEntry(entry));
+  const entry = path.resolve('bun');
+  assert.equal(validateBunEntry(entry), entry);
 });

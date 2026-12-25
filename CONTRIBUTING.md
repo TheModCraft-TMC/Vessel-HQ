@@ -79,7 +79,7 @@ The feature request process is similar to the bug report process but has an extr
 
 ## Build and run Portainer locally
 
-Ensure you have Docker, Node.js, pnpm, and Golang installed in the correct versions.
+Ensure you have Docker, Node.js, Bun, and Golang installed in the correct versions.
 
 Use these short guides for the common local workflows:
 

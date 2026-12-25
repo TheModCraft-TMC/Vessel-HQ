@@ -21,7 +21,7 @@ For a detailed breakdown of frontend and backend directory layout, feature locat
 
 ## Package Manager
 
-- **PNPM** 10+ (for frontend)
+- **Bun** 1.5+ (frontend package manager; Node.js 24 runs the tooling)
 - **Go** 1.26.1 (for backend)
 
 ## Build Commands
@@ -39,12 +39,12 @@ make dev-client         # Start webpack-dev-server (port 8999)
 make dev-server         # Run containerized Go server
 
 # Frontend
-pnpm dev            # Webpack dev server
-pnpm build          # Build frontend with webpack
-pnpm typecheck      # Run typecheck for frontend (with tsc)
-pnpm lint           # lint frontend (with eslint)
-pnpm test           # test frontend (with vitest)
-pnpm format         # format frontend (with prettier)
+bun run dev         # Webpack dev server
+bun run build       # Build frontend with webpack
+bun run typecheck   # Run typecheck for frontend (with tsc)
+bun run lint        # lint frontend (with eslint)
+bun run test        # test frontend (with vitest; not `bun test`)
+bun run format      # format frontend (with prettier)
 
 # Testing
 make test               # All tests (backend + frontend)

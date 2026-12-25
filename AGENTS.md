@@ -28,10 +28,10 @@ Domains consume other domains and providers through public APIs. Providers must 
 
 ## Development and generated files
 
-- Frontend: pnpm 10.26.2 and Node.js 24.21.0 or newer in the 24.x line, as declared in `package.json`.
+- Frontend: Bun 1.5.0 (package manager, `packageManager` in `package.json`) and Node.js 24.21.0 or newer in the 24.x line (runtime for Next.js, vitest and the other tools). Always use `bun run <script>`: `bun test` and `bun build` are Bun's own test runner and bundler, not the project scripts.
 - Backend: Go version declared in `backend-src/go.mod` (currently 1.26.11).
 - Local development: `make deps`, then `./launch-dev.sh`; see [development setup](docs/development-setup.md).
-- `pnpm dev:frontend` starts the frontend separately. It uses Turbopack; `pnpm build` currently uses webpack and packages Next.js standalone output. Do not describe this as a Turborepo migration.
+- `bun run dev:frontend` starts the frontend separately. It uses Turbopack; `bun run build` currently uses webpack and packages Next.js standalone output. Do not describe this as a Turborepo migration.
 - Regenerate API contracts with `make generate-api` after changing Go Swagger annotations. Configuration is in `openapi-ts.config.ts`; generated output is `web-src/core/generated-api/portainer/`. Do not hand-edit generated code.
 - Never commit local credentials, `.env` contents, session tokens, build output, or unrelated machine files.
 
@@ -40,13 +40,13 @@ Domains consume other domains and providers through public APIs. Providers must 
 For frontend implementation changes, run the applicable architecture guards and required checks:
 
 ```sh
-pnpm check:frontend-modernization
-pnpm check:frontend-boundaries
-pnpm check:app-router-compliance
-pnpm typecheck
-pnpm test
-pnpm lint:ci
-pnpm build
+bun run check:frontend-modernization
+bun run check:frontend-boundaries
+bun run check:app-router-compliance
+bun run typecheck
+bun run test
+bun run lint:ci
+bun run build
 ```
 
 Use focused tests during iteration and Go tests for affected backend packages. Run browser checks when behavior or layout changes; state unavailable runtime/environment coverage explicitly. Documentation-only changes need link/path and whitespace checks, not a full application rebuild. See [verification guidance](docs/themodcraft/verification.md).

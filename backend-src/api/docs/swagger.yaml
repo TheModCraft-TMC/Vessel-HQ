@@ -48,6 +48,8 @@ definitions:
     properties:
       BuildNumber:
         type: string
+      BunVersion:
+        type: string
       GitCommit:
         type: string
       GoVersion:
@@ -55,8 +57,6 @@ definitions:
       ImageTag:
         type: string
       NodejsVersion:
-        type: string
-      PnpmVersion:
         type: string
       WebpackVersion:
         type: string

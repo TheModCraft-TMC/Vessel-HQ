@@ -31,23 +31,22 @@ jobs:
           [[ "${GITHUB_REF_TYPE}" == tag && "${GITHUB_REF_NAME}" == "v$version" ]]
           echo "application=$version" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/themodcraft-tmc/vessel-hq" >> "$GITHUB_OUTPUT"
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          version: 10.26.2
+          bun-version-file: package.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24.21.0
-          cache: pnpm
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: backend-src/go.mod
           cache-dependency-path: backend-src/go.sum
       - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
       - name: Check recorded npm security regressions
-        run: pnpm check:npm-security
+        run: bun run check:npm-security
       - name: Check fresh npm advisories (moderate or higher blocks)
-        run: pnpm check:npm-security:fresh
+        run: bun run check:npm-security:fresh
       - name: Retain fresh npm advisory report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -58,12 +57,12 @@ jobs:
           retention-days: 30
       - name: Validate frontend and extension host tooling
         run: |
-          pnpm check:frontend-modernization
-          pnpm check:frontend-boundaries
-          pnpm check:app-router-compliance
-          pnpm typecheck
-          pnpm test --maxWorkers=4
-          pnpm lint:ci
+          bun run check:frontend-modernization
+          bun run check:frontend-boundaries
+          bun run check:app-router-compliance
+          bun run typecheck
+          bun run test --maxWorkers=4
+          bun run lint:ci
           node --test scripts/native-extensions/*.test.mjs
           bash scripts/check-release-version.test.sh
           bash scripts/publish-release-mirrors.test.sh

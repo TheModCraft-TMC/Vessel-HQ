@@ -1,5 +1,6 @@
 # Pin multi-platform indexes so both amd64 and arm64 use verified toolchain images.
 FROM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS go-toolchain
+FROM oven/bun:1.5.0-debian@sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709 AS bun-toolchain
 
 # Security review (docker:S6471): run.sh needs root to create the requested host
 # UID/GID and Docker socket group, then drops to PUSER with su. Do not replace
@@ -34,10 +35,8 @@ RUN install -d -m 0755 /etc/apt/keyrings \
     && apt-get install -y --no-install-recommends docker-ce-cli \
     && rm -rf /var/lib/apt/lists/*
 
-# npm checks package integrity; pin the maintained package manager and do not
-# execute package lifecycle scripts. Node and Go come from the pinned images.
-RUN npm install --global --ignore-scripts --registry=https://registry.npmjs.org pnpm@10.26.2 \
-    && npm cache clean --force
+# Bun (the package manager), Node and Go all come from the pinned images.
+COPY --from=bun-toolchain /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=go-toolchain /usr/local/go /usr/local/go
 
 # The Node base image ships a "node" user/group with UID/GID 1000, the

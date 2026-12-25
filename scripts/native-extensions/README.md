@@ -127,9 +127,9 @@ for building a real reference binary without committing artifacts.
 
 Use a private temporary build context containing only:
 
-- `package.json`, `pnpm-lock.yaml`, and `patches/` from the reviewed release.
+- `package.json`, `bun.lock`, `bunfig.toml`, and `patches/` from the reviewed release.
   Do not copy host `node_modules`: native Darwin packages cannot run in Linux.
-- `lock.sha256`: the lowercase SHA256 of that exact `pnpm-lock.yaml`, plus newline.
+- `lock.sha256`: the lowercase SHA256 of that exact `bun.lock`, plus newline.
 - `validate.mjs` and `Dockerfile.builder` from the trusted release tooling.
 
 Build `Dockerfile.builder` with `NODE_IMAGE` set to a reviewed Node 24.21+ base image
@@ -137,7 +137,7 @@ pinned by digest. Publish/identify the resulting builder by its own image digest
 The supplied Dockerfile expects a Debian-based Node image and provisions git and
 ripgrep for the existing architecture guards. Git metadata is created afresh in
 the disposable candidate; the real checkout's `.git` is never mounted.
-The validator invokes `/usr/bin/git` and `/usr/local/bin/pnpm` with a fixed tool
+The validator invokes `/usr/bin/git` and `/usr/local/bin/bun` with a fixed tool
 search path; candidate inputs and inherited environment cannot select replacements.
 The image defaults to the unprivileged `node` user. The builder explicitly selects
 root only to seed a fresh dependency volume, then runs checks as the operator UID
@@ -147,11 +147,12 @@ locations, including cleanup. For another installation, the operator can set
 `VESSEL_DOCKER_BINARY` to a trusted absolute executable path. Relative paths and
 PATH-based lookup are rejected; extension packages cannot configure this value.
 Image provisioning is an operator/release action; the extension CLI never installs
-packages or builds a toolchain image. The image must include pnpm 10.26.2 and the
+packages or builds a toolchain image. The image must include Bun 1.5.0 and the
 approved dependency tree; changing either requires a new image review. The
-Dockerfile installs with `--ignore-scripts`, then runs only the reviewed native
-`@swc/core`, `esbuild`, and `unrs-resolver` rebuilds. The default official Node
-24.21.0 Bookworm base is digest-pinned. Network access is used only while
+Dockerfile installs with `--ignore-scripts`; the native `@swc/core`, `esbuild`, and
+`unrs-resolver` binaries come from their platform packages pinned in `bun.lock`.
+The default official Node 24.21.0 Bookworm base and the Bun executable image
+are digest-pinned. Network access is used only while
 provisioning this trusted toolchain, before any extension source is supplied.
 Use `docker build --iidfile` to retain the immutable local image ID; `build`
 accepts `sha256:<image-id>` as well as registry `name@sha256:<digest>` references.

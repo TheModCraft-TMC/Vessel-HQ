@@ -1,0 +1,4 @@
+[install]
+# Keep pnpm's strict, symlinked node_modules layout: packages can only
+# import what they declare, so phantom dependencies fail locally as in CI.
+linker = "isolated"

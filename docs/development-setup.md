@@ -10,7 +10,7 @@ Install:
 - Docker
 - Go 1.26.11
 - Node.js 24.21.0 or newer in the 24.x LTS line
-- pnpm 10.26.2
+- Bun 1.5.0
 
 Docker must be running because the development server runs Portainer in a local
 container and mounts the Docker socket.
@@ -22,13 +22,13 @@ make deps
 ```
 
 If a frontend build reports a missing package that is already declared in
-`package.json` and `pnpm-lock.yaml` (for example, `@tailwindcss/postcss`), restore
+`package.json` and `bun.lock` (for example, `@tailwindcss/postcss`), restore
 the installed dependencies before changing the build configuration:
 
 ```sh
 node --version # Use 24.21.0 or newer in the 24.x line.
-pnpm install --frozen-lockfile
-pnpm build
+bun install --frozen-lockfile
+bun run build
 ```
 
 If Node itself fails with a macOS `dyld` missing-library error, repair or replace
@@ -70,7 +70,7 @@ make dev-client
 HTTPS 19443 and the Edge tunnel 18000, leaving a normal Portainer installation's
 8000/9443 ports available. Override `PORTAINER_BIND_ADDRESS`,
 `PORTAINER_HTTP_PORT`, `PORTAINER_HTTPS_PORT` or `PORTAINER_TUNNEL_PORT` when needed.
-The pnpm launchers derive the frontend API origin from `PORTAINER_HTTP_PORT` unless
+The `bun run dev` launchers derive the frontend API origin from `PORTAINER_HTTP_PORT` unless
 `PORTAINER_API_ORIGIN` is explicitly set. `make dev-client` runs the frontend
 development server.
 
