@@ -21,23 +21,23 @@ RUN apk add --no-cache openssl \
 # access and upgrades. Deploy only with trusted sockets; --user may override it.
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS production
 
+# Node is copied from the official image; its musl loader comes from Alpine
+# itself, so only the C++ runtime libraries it links against are installed.
+# Installed first so rebuilds with a new binary or frontend reuse this layer.
+RUN apk add --no-cache libstdc++ libgcc
+
 ARG COMPOSE_UNPACKER_IMAGE=themodcrafttmc/compose-unpacker:2.39.3.2.4
 ENV COMPOSE_UNPACKER_IMAGE=${COMPOSE_UNPACKER_IMAGE}
 ENV HOSTNAME=127.0.0.1 \
   PORT=8999 \
   PORTAINER_FRONTEND_ORIGIN=http://127.0.0.1:8999
 
-LABEL org.opencontainers.image.title="Vessel HQ" \
-  org.opencontainers.image.description="Vessel HQ container management for Docker, Kubernetes, and Swarm." \
-  org.opencontainers.image.vendor="TheModCraft" \
-  com.docker.desktop.extension.api.version=">= 0.2.2" \
+# OCI title, description and vendor are set once, in the final LABEL.
+LABEL com.docker.desktop.extension.api.version=">= 0.2.2" \
   com.docker.extension.detailed-description="<p>Vessel HQ provides a focused interface for managing Docker, Kubernetes, and Swarm environments.</p><ul><li>Inspect containers and logs</li><li>Open container consoles</li><li>Deploy applications and stacks</li><li>Manage reusable templates</li></ul>"
 
 COPY dist/mustache-templates /mustache-templates/
 COPY dist/portainer /
-# Node is copied from the official image; its musl loader comes from Alpine
-# itself, so only the C++ runtime libraries it links against are installed.
-RUN apk add --no-cache libstdc++ libgcc
 COPY --from=ca-bundle /ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY dist/next /next/
