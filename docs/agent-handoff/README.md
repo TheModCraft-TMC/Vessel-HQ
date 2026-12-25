@@ -4,6 +4,8 @@ Start with [the current progress log](progress-2026-12-08.md). It records the
 active objective, completed changes, verification evidence, running commands and
 remaining work so another agent can resume after a usage limit or server restart.
 
+The [December 25 release handoff](progress-2026-12-25.md) records beta.6 publication and production verification.
+
 Check the current branch, issue tracker and release state before acting on dated notes.
 Earlier notes are in the [handoff archive](archive/README.md).
 The [dependency migration record](issue-262-dependency-forks.md) contains its source and publication receipts.
