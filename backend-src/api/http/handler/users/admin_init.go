@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/http/security/setuptoken"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -55,13 +56,8 @@ func (handler *Handler) adminInit(w http.ResponseWriter, r *http.Request) *httpe
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
-	users, err := handler.DataStore.User().UsersByRole(portainer.AdministratorRole)
-	if err != nil {
-		return httperror.InternalServerError("Unable to retrieve users from the database", err)
-	}
-
-	if len(users) != 0 {
-		return httperror.Conflict("Unable to create administrator user", errAdminAlreadyInitialized)
+	if handlerErr := handler.ensureNoAdministrator(handler.DataStore.User()); handlerErr != nil {
+		return handlerErr
 	}
 
 	if !handler.passwordStrengthChecker.Check(payload.Password) {
@@ -78,13 +74,45 @@ func (handler *Handler) adminInit(w http.ResponseWriter, r *http.Request) *httpe
 		return httperror.InternalServerError("Unable to hash user password", errCryptoHashFailure)
 	}
 
-	err = handler.DataStore.User().Create(user)
+	// Check again inside the write transaction: write transactions are
+	// serialized, so concurrent first-run requests cannot create two
+	// initial administrators.
+	err = handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		if handlerErr := handler.ensureNoAdministrator(tx.User()); handlerErr != nil {
+			return handlerErr
+		}
+
+		if err := tx.User().Create(user); err != nil {
+			return httperror.InternalServerError("Unable to persist user inside the database", err)
+		}
+
+		return nil
+	})
 	if err != nil {
-		return httperror.InternalServerError("Unable to persist user inside the database", err)
+		return response.TxErrorResponse(err)
 	}
 
-	// After the admin user is created, we can notify the endpoint initialization process
-	handler.AdminCreationDone <- struct{}{}
+	// After the admin user is created, we can notify the endpoint initialization process.
+	// The channel is only read once, so never block the request on it.
+	select {
+	case handler.AdminCreationDone <- struct{}{}:
+	default:
+	}
+
+	hideFields(user)
 
 	return response.JSON(w, user)
+}
+
+func (handler *Handler) ensureNoAdministrator(users dataservices.UserService) *httperror.HandlerError {
+	admins, err := users.UsersByRole(portainer.AdministratorRole)
+	if err != nil {
+		return httperror.InternalServerError("Unable to retrieve users from the database", err)
+	}
+
+	if len(admins) != 0 {
+		return httperror.Conflict("Unable to create administrator user", errAdminAlreadyInitialized)
+	}
+
+	return nil
 }
