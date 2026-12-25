@@ -21,7 +21,7 @@ all: tidy deps build-server build-client ## Build the client, server and downloa
 build-all: all ## Alias for the 'all' target (used by CI)
 
 build-client: init-dist ## Build the client
-	export NODE_ENV=$(ENV) && pnpm run build
+	export NODE_ENV=$(ENV) && bun run build
 
 build-server: init-dist ## Build the server binary
 	./build/build_binary.sh "$(PLATFORM)" "$(ARCH)"
@@ -30,7 +30,7 @@ build-image: build-all ## Build the Portainer image locally
 	docker buildx build --load -t portainerci/portainer-ce:$(TAG) -f build/linux/Dockerfile .
 
 build-storybook: ## Build and serve the storybook files
-	pnpm run storybook:build
+	bun run storybook:build
 
 ##@ Build dependencies
 .PHONY: deps server-deps client-deps tidy
@@ -40,7 +40,7 @@ deps: server-deps client-deps ## Download all client and server build dependanci
 server-deps: init-dist ## Download dependant server binaries
 
 client-deps: ## Install client dependencies
-	pnpm install
+	bun install
 
 tidy: ## Tidy up the go.mod file
 	@cd backend-src && go mod tidy
@@ -59,7 +59,7 @@ test-extension-host: ## Verify the published extension SDK against host authoriz
 	GOWORK=off go -C backend-src test -mod=readonly -race ./api/nativeextensions/... ./api/http/handler/nativeextensions
 
 test-client: ## Run client tests
-	pnpm run test $(ARGS) --coverage
+	bun run test $(ARGS) --coverage
 
 TEST_PACKAGES?=./...
 
@@ -73,7 +73,7 @@ dev: ## Run both the client and server in development mode
 	make dev-client
 
 dev-client: ## Run the client in development mode
-	pnpm install && pnpm run dev:frontend
+	bun install && bun run dev:frontend
 
 dev-server: build-server ## Run the server in development mode
 	@./dev/run_container.sh
@@ -87,7 +87,7 @@ dev-server-podman: build-server ## Run the server in development mode
 format: format-client format-server ## Format all code
 
 format-client: ## Format client code
-	pnpm run format
+	bun run format
 
 format-server: ## Format server code
 	cd backend-src && go fmt ./...
@@ -97,10 +97,10 @@ format-server: ## Format server code
 lint: lint-client lint-server ## Lint all code
 
 lint-client: check-frontend-modernization ## Lint client code
-	pnpm run lint
+	bun run lint
 
 check-frontend-modernization: ## Prevent new AngularJS and frontend polling debt
-	pnpm run check:frontend-modernization
+	bun run check:frontend-modernization
 
 check-lint-version:
 	@installed=v$$(golangci-lint --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1); \
@@ -131,8 +131,8 @@ docs-build: ## Build docs
 	cd backend-src/api && $(SWAG) init -o "./docs" -ot "yaml" -g ./http/handler/handler.go --parseDependency --parseInternal --parseDepth 2 -p pascalcase --markdownFiles ./ --overridesFile .swaggo
 
 docs-validate: docs-build ## Validate docs
-	pnpm swagger2openapi --warnOnly backend-src/api/docs/swagger.yaml -o backend-src/api/docs/openapi.yaml
-	pnpm swagger-cli validate backend-src/api/docs/openapi.yaml
+	bun run swagger2openapi --warnOnly backend-src/api/docs/swagger.yaml -o backend-src/api/docs/openapi.yaml
+	bun run swagger-cli validate backend-src/api/docs/openapi.yaml
 
 docs-sync-check: docs-build ## Check if committed API spec is in sync with Go annotations; fail if not
 	@if ! git diff --exit-code backend-src/api/docs/swagger.yaml > /dev/null 2>&1; then \
@@ -153,7 +153,7 @@ docs-serve: docs-build ## Serve docs locally with Swagger UI on port 8080
 
 .PHONY: generate-api
 generate-api: docs-validate ## Generate API client and types from OpenAPI spec
-	pnpm generate-api
+	bun run generate-api
 
 ##@ Helpers
 .PHONY: help

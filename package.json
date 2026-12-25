@@ -27,7 +27,7 @@
     "lint:ci": "./scripts/check-frontend-modernization.sh && node ./scripts/check-frontend-boundaries.mjs && node ./scripts/check-app-router-compliance.mjs && node ./scripts/check-css-module-classes.mjs && node --test ./scripts/check-css-module-classes.test.mjs && eslint --cache \"./**/*.{js,jsx,ts,tsx}\"",
     "test": "vitest run",
     "test:i18n": "node --test scripts/i18n-compatibility.test.mjs",
-    "sb": "pnpm run storybook",
+    "sb": "bun run storybook",
     "storybook": "storybook dev -p 6006",
     "storybook:build": "storybook build -o ./dist/storybook",
     "typecheck": "tsc --project web-src/tsconfig.json --noEmit",
@@ -35,7 +35,7 @@
     "check:frontend-boundaries": "node ./scripts/check-frontend-boundaries.mjs",
     "check:app-router-compliance": "node ./scripts/check-app-router-compliance.mjs",
     "check:css-module-classes": "node ./scripts/check-css-module-classes.mjs",
-    "index:app-router-pages": "pnpm check:app-router-compliance && node ./scripts/index-app-router-pages.mjs",
+    "index:app-router-pages": "bun run check:app-router-compliance && node ./scripts/index-app-router-pages.mjs",
     "generate-api": "openapi-ts",
     "postgenerate-api": "prettier --log-level warn --write web-src/core/generated-api/portainer",
     "swagger-cli": "node scripts/validate-openapi.mjs",
@@ -46,7 +46,7 @@
   "engines": {
     "node": "^24.21.0"
   },
-  "packageManager": "pnpm@10.26.2",
+  "packageManager": "bun@1.5.0",
   "dependencies": {
     "@aws-crypto/sha256-js": "^2.0.2",
     "@codemirror/autocomplete": "^6.20.4",
@@ -220,46 +220,41 @@
     "@storybook/nextjs-vite": "10.6.3",
     "semver": "^7.8.6"
   },
-  "pnpm": {
-    "overrides": {
-      "jquery": "^3.6.0",
-      "decompress": "^4.2.1",
-      "minimist": "^1.2.6",
-      "http-proxy": "^1.18.1",
-      "daterangepicker>jquery": "^3.5.1",
-      "@types/node": "^25",
-      "shell-quote": "^1.8.4",
-      "js-yaml@4": "^4.3.2",
-      "follow-redirects@>=1.16.0 <1.16.2": "1.16.2",
-      "i18next": "26.3.4",
-      "glob@>=9 <14.0.7": "14.0.7",
-      "minimatch@<11.0.10": "11.0.10",
-      "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
-      "ws@>=8.0.0 <8.23.1": "8.23.1",
-      "terser@>=5.0.0 <5.51.4": "5.51.4",
-      "semver@>=6.0.0 <6.3.2": "6.3.2",
-      "semver@>=7.0.0 <7.8.6": "7.8.6",
-      "css-what@>=2.0.0 <8.1.0": "8.1.0"
-    },
-    "configDependencies": {
-      "@pnpm/plugin-types-fixer": "0.1.0+sha512-bLww63gRHi7siYTqFJb5qNdcXadU0jv20Et6z5AryMZ7FlLolbEJOrXLpg8+amQZNHHNW1dfFUBGVw/9ezQbFg=="
-    },
-    "onlyBuiltDependencies": [
-      "@swc/core",
-      "core-js",
-      "esbuild",
-      "msw",
-      "unrs-resolver"
-    ],
-    "patchedDependencies": {
-      "@tippyjs/react@4.2.6": "patches/@tippyjs__react@4.2.6.patch",
-      "@hey-api/openapi-ts@0.99.0": "patches/@hey-api__openapi-ts@0.99.0.patch",
-      "deepmerge@4.3.1": "patches/deepmerge@4.3.1.patch",
-      "minimatch@11.0.10": "patches/minimatch@11.0.10.patch"
-    }
-  },
   "browserslist": "last 2 versions",
   "msw": {
     "workerDirectory": ".storybook/public"
-  }
+  },
+  "overrides": {
+    "jquery": "^3.6.0",
+    "decompress": "^4.2.1",
+    "minimist": "^1.2.6",
+    "http-proxy": "^1.18.1",
+    "daterangepicker>jquery": "^3.5.1",
+    "@types/node": "^25",
+    "shell-quote": "^1.8.4",
+    "js-yaml@4": "^4.3.2",
+    "follow-redirects@>=1.16.0 <1.16.2": "1.16.2",
+    "i18next": "26.3.4",
+    "glob@>=9 <14.0.7": "14.0.7",
+    "minimatch@<11.0.10": "11.0.10",
+    "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
+    "ws@>=8.0.0 <8.23.1": "8.23.1",
+    "terser@>=5.0.0 <5.51.4": "5.51.4",
+    "semver@>=6.0.0 <6.3.2": "6.3.2",
+    "semver@>=7.0.0 <7.8.6": "7.8.6",
+    "css-what@>=2.0.0 <8.1.0": "8.1.0"
+  },
+  "patchedDependencies": {
+    "@tippyjs/react@4.2.6": "patches/@tippyjs__react@4.2.6.patch",
+    "@hey-api/openapi-ts@0.99.0": "patches/@hey-api__openapi-ts@0.99.0.patch",
+    "deepmerge@4.3.1": "patches/deepmerge@4.3.1.patch",
+    "minimatch@11.0.10": "patches/minimatch@11.0.10.patch"
+  },
+  "trustedDependencies": [
+    "@swc/core",
+    "core-js",
+    "esbuild",
+    "msw",
+    "unrs-resolver"
+  ]
 }

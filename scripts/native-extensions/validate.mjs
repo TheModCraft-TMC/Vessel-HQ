@@ -15,7 +15,7 @@ if (requestedCheck === '--seed-dependencies') {
 if (!check) throw new Error('Unknown validation operation');
 const expected = (await readFile('/opt/vessel/lock.sha256', 'utf8')).trim();
 const actual = createHash('sha256')
-  .update(await readFile('/workspace/pnpm-lock.yaml'))
+  .update(await readFile('/workspace/bun.lock'))
   .digest('hex');
 if (expected !== actual) throw new Error('Build image dependencies do not match candidate lockfile');
 // Existing repository guards resolve their root with git. Never mount the real
@@ -27,14 +27,13 @@ const toolEnvironment = {
   HOME: '/tmp',
 };
 if (spawnSync('/usr/bin/git', ['init', '--quiet', '/workspace'], { env: toolEnvironment }).status !== 0) throw new Error('Cannot initialize disposable build metadata');
-const child = spawn('/usr/local/bin/pnpm', ['run', check, ...(check === 'test' ? ['--maxWorkers=4'] : [])], {
+const child = spawn('/usr/local/bin/bun', ['run', check, ...(check === 'test' ? ['--maxWorkers=4'] : [])], {
   cwd: '/workspace',
   stdio: 'inherit',
   env: {
     ...toolEnvironment,
-    COREPACK_HOME: '/opt/vessel/corepack',
-    COREPACK_ENABLE_NETWORK: '0',
-    COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
+    // Bun skips crash-report uploads when DO_NOT_TRACK is set.
+    DO_NOT_TRACK: '1',
     NEXT_TELEMETRY_DISABLED: '1',
     // V8 otherwise caps this 6 GiB container at a ~2 GiB heap. Keep native
     // allocations and worker overhead within the remaining container budget.

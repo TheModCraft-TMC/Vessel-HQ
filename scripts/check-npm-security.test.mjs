@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import YAML from 'yaml';
+import { lockfileInventory, parseBunLock, readBunLockInventory } from './bun-lockfile.mjs';
 import { findVulnerableVersions } from './check-npm-security.mjs';
 
 const alerts = JSON.parse(fs.readFileSync('docs/security/dependency-npm-alerts.json', 'utf8'));
@@ -55,5 +55,20 @@ test('missing or malformed package inventories fail closed', () => {
 });
 
 test('the maintained lockfile has no affected version for any supplied alert', () => {
-  assert.deepEqual(findVulnerableVersions(YAML.parse(fs.readFileSync('pnpm-lock.yaml', 'utf8')), alerts), []);
+  assert.deepEqual(findVulnerableVersions(readBunLockInventory('bun.lock'), alerts), []);
+});
+
+test('bun.lock parsing keeps string commas and rejects malformed inventories', () => {
+  const lockfile = parseBunLock('{ "packages": { "a": ["a@1.0.0", "", { "bin": "x,]" }, "sha512-x"], "w": ["w@workspace:.", ], }, }');
+  assert.deepEqual(lockfileInventory(lockfile), { packages: { 'a@1.0.0': {} } });
+  assert.throws(() => parseBunLock('{ "packages": { "a": [1,,] } }'));
+  for (const packages of [{ a: 'a@1.0.0' }, { a: [] }, { a: ['nameless'] }]) {
+    assert.throws(() => lockfileInventory({ packages }), /Invalid lockfile entry/);
+  }
+});
+
+test('the bun.lock inventory covers every resolved package version', () => {
+  const inventory = Object.keys(readBunLockInventory('bun.lock').packages);
+  assert.ok(inventory.length > 1000);
+  assert.ok(inventory.some((key) => /^next@\d+\.\d+\.\d+$/.test(key)));
 });

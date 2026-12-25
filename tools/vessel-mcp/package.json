@@ -6,7 +6,7 @@
   "engines": {
     "node": "^24.21.0"
   },
-  "packageManager": "pnpm@10.26.2",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "start": "node src/server.mjs",
     "test": "node --test test/*.test.mjs",
@@ -22,9 +22,7 @@
   "devDependencies": {
     "js-tiktoken": "1.0.21"
   },
-  "pnpm": {
-    "overrides": {
-      "cross-spawn@>=7.0.0 <7.1.1": "7.1.1"
-    }
+  "overrides": {
+    "cross-spawn@>=7.0.0 <7.1.1": "7.1.1"
   }
 }
