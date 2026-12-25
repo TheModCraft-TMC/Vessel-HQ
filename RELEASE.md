@@ -26,7 +26,9 @@ Portainer API and datastore compatibility version is tracked separately.
    `develop` commit. The [prerelease workflow](.github/workflows/native-extension-prerelease.yml)
    validates the tag, builds and smoke-tests Linux AMD64 and ARM64, and
    publishes a GitHub prerelease with the Linux archives, `SHA256SUMS`, and
-   `IMAGE.txt`.
+   `IMAGE.txt`. To publish under a maintainer's account, create a draft
+   prerelease for the tag under that account. CI uploads the verified assets
+   to the draft. Publish it from the same account after CI succeeds.
 3. Verify that the versioned image and `beta` alias on Docker Hub and GHCR
    resolve to the image index in `IMAGE.txt`. The `beta` alias advances when
    publication succeeds. Every versioned image and Git tag keeps its original

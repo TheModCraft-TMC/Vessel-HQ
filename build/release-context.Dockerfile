@@ -16,15 +16,15 @@ RUN apk add --no-cache openssl \
      done \
   && test "$(grep -c 'BEGIN CERTIFICATE' /ca-certificates.crt)" -gt 100
 
-# Security review (docker:S6471): root is intentional for existing /data volumes
-# and local Docker/Podman sockets. A fixed non-root UID would break host socket
-# access and upgrades. Deploy only with trusted sockets; --user may override it.
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # Node is copied from the official image; its musl loader comes from Alpine
 # itself, so only the C++ runtime libraries it links against are installed.
 # Installed first so rebuilds with a new binary or frontend reuse this layer.
-RUN apk add --no-cache libstdc++ libgcc
+RUN apk add --no-cache libstdc++ libgcc \
+  && addgroup -S -g 10001 vessel \
+  && adduser -S -D -u 10001 -G vessel vessel \
+  && install -d -m 0700 -o vessel -g vessel /data
 
 ARG TARGETARCH
 ARG COMPOSE_UNPACKER_IMAGE=themodcrafttmc/compose-unpacker:2.39.3.2.4
@@ -54,4 +54,5 @@ COPY mustache-templates /mustache-templates/
 VOLUME /data
 WORKDIR /
 EXPOSE 8000 9000 9443
+USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/node", "/next-entrypoint.js"]
