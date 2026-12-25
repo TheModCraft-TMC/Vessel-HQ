@@ -10,12 +10,12 @@ or grant access merely by installing it.
 
 ## Install and connect
 
-Use Node 24.21.0+ in the 24.x line and pnpm 10.26.2:
+Use Node 24.21.0+ in the 24.x line and Bun 1.5.0:
 
 ```sh
-pnpm --dir tools/vessel-mcp install --frozen-lockfile --ignore-scripts
-pnpm --dir tools/vessel-mcp test
-pnpm --dir tools/vessel-mcp benchmark
+bun install --cwd tools/vessel-mcp --frozen-lockfile --ignore-scripts
+bun run --cwd tools/vessel-mcp test
+bun run --cwd tools/vessel-mcp benchmark
 node tools/vessel-mcp/src/server.mjs
 ```
 
@@ -179,7 +179,7 @@ confidence for its usage/maturity; the required serializable continuation API
 makes Zapcode the functional fit here. It is experimental and sparsely used.
 Neither the upstream 2-microsecond cold-start claim nor absolute sandbox security
 is claimed for this adapter. Dependencies are pinned, lifecycle scripts are
-ignored, and platform native binaries come through pnpm's integrity lockfile.
+ignored, and platform native binaries come through Bun's integrity lockfile (`bun.lock`).
 
 Tests exercise actual MCP stdio server/client processes, connected-server
 schema discovery, generated declarations, multi-step async workflows, external

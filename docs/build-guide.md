@@ -9,7 +9,7 @@ Install the project toolchain versions declared in the repo:
 - Docker
 - Go 1.26.4
 - Node.js 24.21.0 or newer in the 24.x LTS line
-- pnpm 10.26.2
+- Bun 1.5.0
 
 ## Install dependencies
 

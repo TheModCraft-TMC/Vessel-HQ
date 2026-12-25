@@ -25,7 +25,7 @@ Docker Desktop kernel. This fixture adaptation does not change host/global
 settings or skip actual container/Compose networking. The installed RPM version
 is recorded (`iptables-nft-1.8.11-12.fc43.aarch64` in the baseline run).
 
-Use the project's supported Node 24.x and pnpm 10.26.2 environment for the
+Use the project's supported Node 24.x and Bun 1.5.0 environment for the
 optional browser/frontend tooling.
 
 ```sh

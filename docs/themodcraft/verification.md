@@ -7,13 +7,13 @@ without a local workspace override.
 ## Frontend
 
 ```sh
-pnpm check:frontend-modernization
-pnpm check:frontend-boundaries
-pnpm check:app-router-compliance
-pnpm typecheck
-pnpm test
-pnpm lint:ci
-pnpm build
+bun run check:frontend-modernization
+bun run check:frontend-boundaries
+bun run check:app-router-compliance
+bun run typecheck
+bun run test
+bun run lint:ci
+bun run build
 ```
 
 For GitHub validation without image publication, dispatch
@@ -46,7 +46,7 @@ GOCACHE=/tmp/portainer-overview-cache-go-build go test -race \
 
 ```sh
 GOCACHE=/tmp/portainer-version-go-build go test ./api/http/handler/system
-pnpm exec vitest run web-src/ui/layouts/navigation/Footer/Footer.test.tsx
+bun run vitest run web-src/ui/layouts/navigation/Footer/Footer.test.tsx
 ```
 
 After building an image, verify that `/api/system/version` reports `ServerVersion` equal to `RELEASE_VERSION`. The footer should show Vessel HQ and the maintained release version without the upstream `LTS` suffix.
@@ -66,20 +66,21 @@ docker buildx imagetools inspect themodcrafttmc/vessel-hq:<release-version>
 
 Execute-check both platform images before publishing and confirm that the immutable tag plus its channel alias (`beta` for prereleases, `latest` for stable releases) resolve to the same registry digest.
 
-Run `pnpm typecheck`, `pnpm lint:ci`, `pnpm test`, and `go test ./...` before building a release. Backend Compose integration tests require Docker. Kubernetes integration tests require a reachable cluster; if the local kubeconfig points to an inactive cluster, set `KUBECONFIG` to a nonexistent temporary path to run unit tests with the live-cluster tests skipped. Record that limitation in the release verification.
+Run `bun run typecheck`, `bun run lint:ci`, `bun run test`, and `go test ./...` before building a release. Backend Compose integration tests require Docker. Kubernetes integration tests require a reachable cluster; if the local kubeconfig points to an inactive cluster, set `KUBECONFIG` to a nonexistent temporary path to run unit tests with the live-cluster tests skipped. Record that limitation in the release verification.
 
 
 ## Fresh npm advisory validation
 
-Run `pnpm check:npm-security` for the recorded regression snapshot, then
-`pnpm check:npm-security:fresh` for current advisory data against the lockfile.
+Run `bun run check:npm-security` for the recorded regression snapshot, then
+`bun run check:npm-security:fresh` for current advisory data against the lockfile.
 The fresh check writes `dist/security/npm-audit.json`; moderate, high and critical
 findings block validation, while low findings remain visible for scoped tracking.
 Unavailable, malformed or incomplete results fail validation. CI retains reports
 for 30 days on normal PR/stable, manual frontend and beta validation paths.
 Run `node --test scripts/audit-npm-fresh.test.mjs scripts/deepmerge-security.test.mjs scripts/glob-compatibility.test.mjs`
 to verify the gate, installed local deepmerge mitigation and glob compatibility.
-pnpm 10 JSON mode exits 1 for any finding even with `--audit-level=moderate`;
-the wrapper applies the severity policy to complete reports and rejects
+`bun audit --json` exits 1 for any finding and reports advisories without a
+dependency total; the wrapper counts every severity, takes the total from
+`bun.lock`, applies the severity policy to complete reports and rejects
 unexpected process failures. The low deepmerge
 advisory remains visible because no upstream patched release is available.

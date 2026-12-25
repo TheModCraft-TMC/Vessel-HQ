@@ -11,7 +11,7 @@ go test ./api/gitops/secrets ./api/http/handler/gitops/sources ./api/stacks/depl
 Run the focused frontend tests after form, mapping, query, or payload changes:
 
 ```sh
-pnpm vitest run \
+bun run vitest run \
   app/react/portainer/gitops/sources \
   app/react/common/stacks \
   app/react/docker/stacks/CreateView/CreateStackForm

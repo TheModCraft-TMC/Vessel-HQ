@@ -45,7 +45,7 @@ See the [feature catalog](./docs/recent-features/README.md) and [customization g
 
 ## Local development
 
-Prerequisites: Docker, Go 1.26.11, Node.js 24.21.0 or newer in the 24.x line, and pnpm 10.26.2. Keep Docker running for the local backend.
+Prerequisites: Docker, Go 1.26.11, Node.js 24.21.0 or newer in the 24.x line, and Bun 1.5.0. Keep Docker running for the local backend.
 
 ```sh
 make deps
@@ -76,13 +76,13 @@ The [domain/provider architecture](./docs/planning/frontend-domain-provider-arch
 ## Frontend verification
 
 ```sh
-pnpm check:frontend-modernization
-pnpm check:frontend-boundaries
-pnpm check:app-router-compliance
-pnpm typecheck
-pnpm test
-pnpm lint:ci
-pnpm build
+bun run check:frontend-modernization
+bun run check:frontend-boundaries
+bun run check:app-router-compliance
+bun run typecheck
+bun run test
+bun run lint:ci
+bun run build
 ```
 
 These are verification commands, not a claim that the current migration has passed them. Run backend tests appropriate to changed Go packages as well. See [verification guidance](./docs/themodcraft/verification.md).

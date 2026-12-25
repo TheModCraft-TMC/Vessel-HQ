@@ -1,7 +1,7 @@
 # Maintained dependency patches
 
-The patch paths and hashes are declared in `package.json` and `pnpm-lock.yaml`.
-Install with the declared pnpm version and `pnpm install --frozen-lockfile`.
+The patch paths and hashes are declared in `package.json` (`patchedDependencies`) and `bun.lock`.
+Install with the declared Bun version and `bun install --frozen-lockfile`.
 
 ## `@hey-api/openapi-ts@0.99.0`
 
@@ -20,7 +20,7 @@ cancellation rejection itself.
 Regression check:
 
 ```sh
-pnpm exec vitest run web-src/core/query/generated-sse-client.test.ts
+bun run vitest run web-src/core/query/generated-sse-client.test.ts
 ```
 
 This exercises both successful and rejected cancellation during an active read.
