@@ -41,11 +41,11 @@ export type BackupRestorePayload = {
 
 export type BuildBuildInfo = {
   BuildNumber?: string;
+  BunVersion?: string;
   GitCommit?: string;
   GoVersion?: string;
   ImageTag?: string;
   NodejsVersion?: string;
-  PnpmVersion?: string;
   WebpackVersion?: string;
 };
 

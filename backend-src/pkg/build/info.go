@@ -27,8 +27,8 @@ var (
 	// NodejsVersion is the version of Node.js used in the build.
 	NodejsVersion string
 
-	// PnpmVersion is the version of pnpm used in the build.
-	PnpmVersion string
+	// BunVersion is the version of Bun used to install and build the frontend.
+	BunVersion string
 
 	// WebpackVersion is the version of Webpack used in the build.
 	WebpackVersion string
@@ -58,7 +58,7 @@ type (
 		BuildNumber    string
 		ImageTag       string
 		NodejsVersion  string
-		PnpmVersion    string
+		BunVersion     string
 		WebpackVersion string
 		GoVersion      string
 		GitCommit      string
@@ -84,7 +84,7 @@ func GetBuildInfo() BuildInfo {
 		BuildNumber:    BuildNumber,
 		ImageTag:       ImageTag,
 		NodejsVersion:  NodejsVersion,
-		PnpmVersion:    PnpmVersion,
+		BunVersion:     BunVersion,
 		WebpackVersion: WebpackVersion,
 		GoVersion:      GoVersion,
 		GitCommit:      GitCommit,

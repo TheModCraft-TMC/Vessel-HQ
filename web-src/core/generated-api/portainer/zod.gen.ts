@@ -38,11 +38,11 @@ export const zBackupRestorePayload = z.object({
 
 export const zBuildBuildInfo = z.object({
   BuildNumber: z.string().optional(),
+  BunVersion: z.string().optional(),
   GitCommit: z.string().optional(),
   GoVersion: z.string().optional(),
   ImageTag: z.string().optional(),
   NodejsVersion: z.string().optional(),
-  PnpmVersion: z.string().optional(),
   WebpackVersion: z.string().optional(),
 });
 

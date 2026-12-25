@@ -41,7 +41,7 @@ esac
     BUILD_LOG: path.join(root, 'build.log'),
     RELEASE_VERSION: '1.3.1',
     NODE_VERSION: 'v24.22.1',
-    PNPM_VERSION: '10.26.2',
+    BUN_VERSION: '1.5.0',
     WEBPACK_VERSION: '5',
     GO_VERSION: 'go1.26.11',
     GIT_COMMIT_HASH: 'test-commit',

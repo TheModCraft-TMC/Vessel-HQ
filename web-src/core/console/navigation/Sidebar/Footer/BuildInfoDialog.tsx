@@ -76,7 +76,7 @@ export function BuildInfoDialog({ onClose }: { onClose(): void }) {
         </div>
         <InfoGroup icon={<Wrench size="13" />} label="Compilation tools">
           <span>Nodejs {Build.NodejsVersion}</span>
-          <span>pnpm v{Build.PnpmVersion}</span>
+          <span>Bun v{Build.BunVersion}</span>
           <span>Webpack v{Build.WebpackVersion}</span>
           <span>Go {Build.GoVersion}</span>
         </InfoGroup>
