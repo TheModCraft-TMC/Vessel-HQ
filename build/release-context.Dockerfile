@@ -21,6 +21,11 @@ RUN apk add --no-cache openssl \
 # access and upgrades. Deploy only with trusted sockets; --user may override it.
 FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
+# Node is copied from the official image; its musl loader comes from Alpine
+# itself, so only the C++ runtime libraries it links against are installed.
+# Installed first so rebuilds with a new binary or frontend reuse this layer.
+RUN apk add --no-cache libstdc++ libgcc
+
 ARG TARGETARCH
 ARG COMPOSE_UNPACKER_IMAGE=themodcrafttmc/compose-unpacker:2.39.3.2.4
 ARG GIT_COMMIT=unspecified
@@ -40,9 +45,6 @@ LABEL org.opencontainers.image.title="Vessel HQ" \
   io.portainer.server="true"
 
 COPY --chmod=0755 ${TARGETARCH}/portainer /portainer
-# Node is copied from the official image; its musl loader comes from Alpine
-# itself, so only the C++ runtime libraries it links against are installed.
-RUN apk add --no-cache libstdc++ libgcc
 COPY --from=ca-bundle /ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY next /next/
