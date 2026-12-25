@@ -43,7 +43,7 @@ func checkPinnedHelmVersion(t *testing.T, modPath string) {
 	matches := re.FindSubmatch(data)
 	require.NotNil(t, matches, "expected to find helm.sh/helm/v4 in %s", modPath)
 
-	require.Equal(t, "v4.1.4", string(matches[1]),
+	require.Equal(t, "v4.3.0", string(matches[1]),
 		"locateChart in locate_chart.go was reimplemented from action.ChartPathOptions.LocateChart "+
 			"at this exact helm.sh/helm/v4 version; before bumping the dependency, diff LocateChart "+
 			"against locate_chart.go and update this pinned version once verified")
