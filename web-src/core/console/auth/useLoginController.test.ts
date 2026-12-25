@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPublicSettings, getReturnUrl, storeReturnUrl } from '@/core/auth';
 import {
   authStorage,
+  getAdministratorStatus,
   initializeAuthentication,
   login,
   logout,
@@ -42,7 +43,7 @@ vi.mock('@/core/query', () => ({
 }));
 
 vi.mock('@/domains/auth', () => ({
-  administratorExists: vi.fn().mockResolvedValue(true),
+  getAdministratorStatus: vi.fn().mockResolvedValue('exists'),
   authStorage: {
     getLoginState: () => '',
     setLoginState: vi.fn(),
@@ -133,5 +134,30 @@ describe('login logout and error links', () => {
     expect(login).toHaveBeenCalledOnce();
     expect(routerPush).toHaveBeenCalledWith('/');
     expect(window.location.pathname).toBe('/login');
+  });
+
+  it.each(['missing', 'setup-timed-out'] as const)(
+    'sends an instance whose administrator status is %s to first-run setup',
+    async (status) => {
+      window.history.replaceState(null, '', '/login');
+      vi.mocked(getAdministratorStatus).mockResolvedValueOnce(status);
+
+      renderHook(useLoginController);
+
+      await waitFor(() =>
+        expect(routerPush).toHaveBeenCalledWith('/init/admin')
+      );
+    }
+  );
+
+  it('shows the sign-in form once an administrator exists', async () => {
+    window.history.replaceState(null, '', '/login');
+
+    const { result } = renderHook(useLoginController);
+
+    await waitFor(() =>
+      expect(result.current.formProps.loginInProgress).toBe(false)
+    );
+    expect(routerPush).not.toHaveBeenCalled();
   });
 });

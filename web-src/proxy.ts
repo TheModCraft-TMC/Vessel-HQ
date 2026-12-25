@@ -97,19 +97,91 @@ export function buildLoginRedirectUrl(requestUrl: string) {
   return loginUrl;
 }
 
-export function proxy(request: NextRequest) {
+const LOGIN_PATH = '/login';
+const INIT_ADMIN_PATH = '/init/admin';
+// Upstream Portainer served a static timeout page; Vessel HQ shows the
+// expired-setup state on the first-run page instead.
+const LEGACY_TIMEOUT_PATH = '/timeout.html';
+const ADMIN_CHECK_TIMEOUT_MS = 3000;
+
+export type SetupState = 'initialized' | 'setup-required' | 'unknown';
+
+/**
+ * Asks the backend whether an administrator exists. 404 means a fresh
+ * datastore, and 303 means first-run setup has timed out (the setup page
+ * explains how to re-enable it). Any other answer is unknown, and routing
+ * falls back to the sign-in page, which performs its own checks.
+ */
+export async function fetchSetupState(
+  apiOrigin = process.env.PORTAINER_API_ORIGIN || 'http://localhost:9000',
+  fetchImpl: typeof fetch = fetch
+): Promise<SetupState> {
+  try {
+    const response = await fetchImpl(`${apiOrigin}/api/users/admin/check`, {
+      cache: 'no-store',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(ADMIN_CHECK_TIMEOUT_MS),
+    });
+
+    if (response.ok) {
+      return 'initialized';
+    }
+
+    if (response.status === 404 || response.status === 303) {
+      return 'setup-required';
+    }
+  } catch {
+    // The backend may still be starting; the sign-in page retries in the browser.
+  }
+
+  return 'unknown';
+}
+
+/**
+ * Decides where an HTML request goes before it is rendered. Returns the URL
+ * to redirect to, or undefined to render the requested route.
+ */
+export async function resolveRedirect(
+  request: NextRequest,
+  getSetupState: () => Promise<SetupState> = () => fetchSetupState()
+): Promise<URL | undefined> {
+  const { pathname } = request.nextUrl;
+
+  if (pathname === LEGACY_TIMEOUT_PATH) {
+    return new URL(INIT_ADMIN_PATH, request.url);
+  }
+
+  if (pathname === INIT_ADMIN_PATH) {
+    // Once an administrator exists, the first-run flow is closed for good.
+    return (await getSetupState()) === 'initialized'
+      ? new URL(LOGIN_PATH, request.url)
+      : undefined;
+  }
+
+  if (request.cookies.has(AUTH_COOKIE)) {
+    return undefined;
+  }
+
+  const setupState = await getSetupState();
+  if (setupState === 'setup-required') {
+    return new URL(INIT_ADMIN_PATH, request.url);
+  }
+
+  return pathname === LOGIN_PATH
+    ? undefined
+    : buildLoginRedirectUrl(request.url);
+}
+
+export async function proxy(request: NextRequest) {
   const nonce = Buffer.from(uuidv4()).toString('base64');
   const contentSecurityPolicy = buildContentSecurityPolicy(nonce);
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('Content-Security-Policy', contentSecurityPolicy);
 
-  const isLogin = request.nextUrl.pathname === '/login';
-  const hasAuthCookie = request.cookies.has(AUTH_COOKIE);
-
-  if (!hasAuthCookie && !isLogin) {
-    const loginUrl = buildLoginRedirectUrl(request.url);
-    const response = NextResponse.redirect(loginUrl);
+  const redirectUrl = await resolveRedirect(request);
+  if (redirectUrl) {
+    const response = NextResponse.redirect(redirectUrl);
     response.headers.set('Content-Security-Policy', contentSecurityPolicy);
     response.headers.set('Cache-Control', HTML_CACHE_CONTROL);
     return response;

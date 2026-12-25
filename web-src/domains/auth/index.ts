@@ -1,4 +1,10 @@
-export { administratorExists } from './services/auth.service';
+export {
+  ADMIN_INIT_TIMEOUT_REASON,
+  administratorExists,
+  getAdministratorStatus,
+  isAdminInitTimeoutError,
+} from './services/auth.service';
+export type { AdministratorStatus } from './services/auth.service';
 export { prepareOAuthLogin } from './oauth';
 export {
   getAuthenticatedUser,

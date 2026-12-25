@@ -7,7 +7,11 @@ import { userAdminInit } from '@api/sdk.gen';
 
 import fullLogo from '@/shared/assets/images/vessel-hq-logo.svg';
 import darkLogo from '@/shared/assets/images/vessel-hq-logo-dark.svg';
-import { administratorExists, login } from '@/domains/auth';
+import {
+  getAdministratorStatus,
+  isAdminInitTimeoutError,
+  login,
+} from '@/domains/auth';
 import { getEnvironments } from '@/domains/environments';
 import { PublicSettingsResponse } from '@/domains/settings/models/types';
 import { usePublicSettings } from '@/domains/settings/queries';
@@ -17,6 +21,7 @@ import { getAppState, initializeAppState } from '@/core/session/app-state';
 import { SetupTokenTextTip } from '@/core/onboarding/InitAdminView/SetupTokenTextTip';
 import { getSystemStatus } from '@/core/system/useSystemStatus';
 import { LoadingButton } from '@/ui/components/buttons';
+import { Alert } from '@/ui/components/feedback/Alert';
 import { TextTip } from '@/ui/components/feedback/Tip/TextTip';
 import { FileUploadField } from '@/ui/components/forms/FileUpload';
 import { Input } from '@/ui/components/forms/Input';
@@ -25,8 +30,6 @@ import {
   notifyError,
   notifySuccess,
 } from '@/ui/components/toast/notifications';
-
-const REDIRECT_REASON_TIMEOUT = 'AdminInitTimeout';
 
 type Settings = PublicSettingsResponse & { RequiresSetupToken?: boolean };
 
@@ -37,6 +40,7 @@ export function useInitAdminSetup() {
   const [activePanel, setActivePanel] = useState<'create' | 'restore'>(
     'create'
   );
+  const [timedOut, setTimedOut] = useState(false);
   const setup = {
     requiredPasswordLength: settings?.RequiredPasswordLength || 12,
     requiresSetupToken: !!settings?.RequiresSetupToken,
@@ -46,9 +50,12 @@ export function useInitAdminSetup() {
     if (checkedAdministrator.current) return;
     checkedAdministrator.current = true;
 
-    administratorExists()
-      .then((exists) => {
-        if (exists) router.replace('/environments/new');
+    getAdministratorStatus()
+      .then((status) => {
+        // Setup runs once: an initialized instance goes to sign-in, which
+        // forwards an existing session to the console.
+        if (status === 'exists') router.replace('/login');
+        if (status === 'setup-timed-out') setTimedOut(true);
         return undefined;
       })
       .catch((error) =>
@@ -62,6 +69,8 @@ export function useInitAdminSetup() {
 
   return {
     activePanel,
+    timedOut,
+    onTimeout: () => setTimedOut(true),
     logo: getAppState().application.logo || settings?.LogoURL,
     setup,
     showCreate: () => setActivePanel('create'),
@@ -95,12 +104,12 @@ export function InstallationLogo({ logo }: { logo?: string }) {
         <>
           <img
             src={fullLogo}
-            className="simple-box-logo hidden th-highcontrast:block! th-dark:block!"
+            className="simple-box-logo th-highcontrast:block! th-dark:block! hidden"
             alt="Vessel HQ"
           />
           <img
             src={darkLogo}
-            className="simple-box-logo block th-highcontrast:hidden th-dark:hidden"
+            className="simple-box-logo th-highcontrast:hidden th-dark:hidden block"
             alt="Vessel HQ"
           />
         </>
@@ -112,9 +121,11 @@ export function InstallationLogo({ logo }: { logo?: string }) {
 export function CreateAdministratorForm({
   setup,
   onComplete,
+  onTimeout,
 }: {
   setup: { requiredPasswordLength: number; requiresSetupToken: boolean };
   onComplete(): Promise<void>;
+  onTimeout(): void;
 }) {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
@@ -212,7 +223,7 @@ export function CreateAdministratorForm({
       await initializeAppState();
       await onComplete();
     } catch (error) {
-      if (!handleInitError(error)) {
+      if (!handleInitError(error, onTimeout)) {
         notifyError('Failure', error, 'Unable to create administrator user');
       }
     } finally {
@@ -224,9 +235,11 @@ export function CreateAdministratorForm({
 export function RestoreBackupForm({
   requiresSetupToken,
   onComplete,
+  onTimeout,
 }: {
   requiresSetupToken: boolean;
   onComplete(): void;
+  onTimeout(): void;
 }) {
   const [backupFile, setBackupFile] = useState<File>();
   const [backupPassword, setBackupPassword] = useState('');
@@ -299,7 +312,7 @@ export function RestoreBackupForm({
       notifySuccess('Success', 'The backup has successfully been restored');
       onComplete();
     } catch (error) {
-      if (!handleInitError(error)) {
+      if (!handleInitError(error, onTimeout)) {
         notifyError('Failure', error, 'Unable to restore the backup');
       }
     } finally {
@@ -392,21 +405,14 @@ async function uploadBackup(file: File, password: string, setupToken: string) {
   });
 }
 
-function handleInitError(error: unknown) {
-  const response = error as {
-    status?: number;
-    response?: { headers?: Record<string, string> };
-  };
-  if (response.status === 303) {
-    if (
-      response.response?.headers?.['redirect-reason'] ===
-      REDIRECT_REASON_TIMEOUT
-    ) {
-      window.location.href = '/timeout.html';
-    }
+function handleInitError(error: unknown, onTimeout: () => void) {
+  if (isAdminInitTimeoutError(error)) {
+    onTimeout();
     return true;
   }
-  if (response.status === 403) {
+
+  const status = (error as { response?: { status?: number } }).response?.status;
+  if (status === 403) {
     notifyError(
       'Failure',
       error,
@@ -414,7 +420,31 @@ function handleInitError(error: unknown) {
     );
     return true;
   }
+  if (status === 409) {
+    notifyError(
+      'Failure',
+      error,
+      'Vessel HQ is already set up. Sign in with an existing account.'
+    );
+    window.location.assign('/login');
+    return true;
+  }
   return false;
+}
+
+export function AdminSetupTimeoutNotice() {
+  return (
+    <Alert color="warn" title="First-run setup has expired">
+      <p>
+        For security, Vessel HQ disables first-run setup when no administrator
+        is created within 5 minutes of starting.
+      </p>
+      <p className="mb-0">
+        Restart Vessel HQ (for example, restart its container) and create the
+        administrator account within 5 minutes.
+      </p>
+    </Alert>
+  );
 }
 
 async function waitForRestart() {

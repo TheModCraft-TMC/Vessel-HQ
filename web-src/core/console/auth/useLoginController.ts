@@ -20,8 +20,8 @@ import {
 } from '@/core/auth';
 import { clearQueryCache, queryClient } from '@/core/query';
 import {
-  administratorExists,
   authStorage,
+  getAdministratorStatus,
   getAuthenticatedUser,
   initializeAuthentication,
   isAdministrator,
@@ -158,7 +158,9 @@ export function useLoginController() {
         return;
       }
 
-      if (!(await administratorExists())) {
+      // A fresh datastore (or an expired first-run window, which the setup
+      // page explains) has no account to sign in with.
+      if ((await getAdministratorStatus()) !== 'exists') {
         router.push(buildHref('/init/admin', {}, pathname));
         return;
       }
