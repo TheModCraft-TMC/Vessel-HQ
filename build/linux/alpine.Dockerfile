@@ -9,7 +9,7 @@ FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c
 ARG EXCLUDED_CA_SHA256="40:F6:AF:03:46:A9:9A:A1:CD:1D:55:5A:4E:9C:CE:62:C7:F9:63:46:03:EE:40:66:15:83:3D:C8:C8:D0:03:67"
 RUN apk add --no-cache openssl \
   && mkdir /ca && cd /ca \
-  && awk '/-----BEGIN CERTIFICATE-----/{n++} n{print > ("cert-" n ".pem")} /-----END CERTIFICATE-----/{close("cert-" n ".pem")}' /etc/ssl/certs/ca-certificates.crt \
+  && awk '/-----BEGIN CERTIFICATE-----/{n++; inside=1} inside{print > ("cert-" n ".pem")} /-----END CERTIFICATE-----/{inside=0; close("cert-" n ".pem")}' /etc/ssl/certs/ca-certificates.crt \
   && for cert in cert-*.pem; do \
        fingerprint=$(openssl x509 -in "$cert" -noout -fingerprint -sha256 | cut -d= -f2); \
        if [ "$fingerprint" = "$EXCLUDED_CA_SHA256" ]; then echo "Excluding $fingerprint"; else cat "$cert" >> /ca-certificates.crt; fi; \
