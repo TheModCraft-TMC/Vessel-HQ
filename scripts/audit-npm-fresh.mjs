@@ -10,22 +10,13 @@ const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'];
 // package name, each value a list of advisories with a severity. It carries no
 // dependency total, so the caller supplies the scanned lockfile inventory size.
 export function evaluateAudit(report, totalDependencies) {
-  if (
-    !Number.isSafeInteger(totalDependencies) ||
-    totalDependencies <= 0 ||
-    !report ||
-    typeof report !== 'object' ||
-    Array.isArray(report) ||
-    report.error
-  )
+  if (!Number.isSafeInteger(totalDependencies) || totalDependencies <= 0 || !report || typeof report !== 'object' || Array.isArray(report) || report.error)
     throw new Error('Advisory service returned an unavailable or incomplete audit report');
   const counts = Object.fromEntries(SEVERITIES.map((level) => [level, 0]));
   for (const advisories of Object.values(report)) {
-    if (!Array.isArray(advisories) || advisories.length === 0)
-      throw new Error('Advisory service returned an unavailable or incomplete audit report');
+    if (!Array.isArray(advisories) || advisories.length === 0) throw new Error('Advisory service returned an unavailable or incomplete audit report');
     for (const advisory of advisories) {
-      if (!SEVERITIES.includes(advisory?.severity))
-        throw new Error('Advisory service returned an unavailable or incomplete audit report');
+      if (!SEVERITIES.includes(advisory?.severity)) throw new Error('Advisory service returned an unavailable or incomplete audit report');
       counts[advisory.severity] += 1;
     }
   }
