@@ -3,10 +3,9 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { LoginLogo } from '@console/auth/LoginBranding';
 import { userAdminInit } from '@api/sdk.gen';
 
-import fullLogo from '@/shared/assets/images/vessel-hq-logo.svg';
-import darkLogo from '@/shared/assets/images/vessel-hq-logo-dark.svg';
 import {
   getAdministratorStatus,
   isAdminInitTimeoutError,
@@ -98,22 +97,7 @@ export function useInitAdminSetup() {
 export function InstallationLogo({ logo }: { logo?: string }) {
   return (
     <div className="row">
-      {logo ? (
-        <img src={logo} className="simple-box-logo" alt="Vessel HQ" />
-      ) : (
-        <>
-          <img
-            src={fullLogo}
-            className="simple-box-logo th-highcontrast:block! th-dark:block! hidden"
-            alt="Vessel HQ"
-          />
-          <img
-            src={darkLogo}
-            className="simple-box-logo th-highcontrast:hidden th-dark:hidden block"
-            alt="Vessel HQ"
-          />
-        </>
-      )}
+      <LoginLogo logo={logo} />
     </div>
   );
 }
