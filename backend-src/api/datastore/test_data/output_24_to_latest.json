@@ -851,6 +851,7 @@
   },
   "stack_deployment_files": null,
   "stack_deployment_history": null,
+  "stack_secret_sync": null,
   "stacks": [
     {
       "AdditionalFiles": null,

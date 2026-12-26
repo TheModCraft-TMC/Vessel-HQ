@@ -23,6 +23,7 @@ var (
 	ErrInvalidEndpointProtocol       = errors.New("Invalid environment protocol: Vessel HQ only supports unix://, npipe:// or tcp://")
 	ErrSocketOrNamedPipeNotFound     = errors.New("Unable to locate Unix socket or named pipe")
 	ErrInvalidSnapshotInterval       = errors.New("Invalid snapshot interval")
+	ErrInvalidSecretSyncInterval     = errors.New("Invalid secret sync interval: use a duration of at least 30s, such as 5m")
 	ErrAdminPassExcludeAdminPassFile = errors.New("Cannot use --admin-password with --admin-password-file")
 )
 
@@ -45,6 +46,7 @@ func CLIFlags(secretsDir string) *portainer.CLIFlags {
 		HTTPEnabled:               kingpin.Flag("http-enabled", "Serve portainer on http").Default(defaultHTTPEnabled).Bool(),
 		Rollback:                  kingpin.Flag("rollback", "Rollback the database to the previous backup").Bool(),
 		SnapshotInterval:          kingpin.Flag("snapshot-interval", "Duration between each environment snapshot job").String(),
+		SecretSyncInterval:        kingpin.Flag("secret-sync-interval", "Duration between two Vault checks of a stack's secret mappings (at least 30s)").Default(portainer.DefaultSecretSyncInterval).String(),
 		AdminPassword:             kingpin.Flag("admin-password", "Set admin password with provided hash").String(),
 		AdminPasswordFile:         kingpin.Flag("admin-password-file", "Path to the file containing the password for the admin user").String(),
 		Labels:                    pairs(kingpin.Flag("hide-label", "Hide containers with a specific label in the UI").Short('l')),
@@ -176,6 +178,10 @@ func (Service) ValidateFlags(flags *portainer.CLIFlags) error {
 		return err
 	}
 
+	if err := ValidateSecretSyncInterval(*flags.SecretSyncInterval); err != nil {
+		return err
+	}
+
 	if *flags.AdminPassword != "" && *flags.AdminPasswordFile != "" {
 		return ErrAdminPassExcludeAdminPassFile
 	}
@@ -222,6 +228,23 @@ func ValidateEndpointURL(endpointURL string) error {
 
 			return err
 		}
+	}
+
+	return nil
+}
+
+// MinSecretSyncInterval is the shortest interval between two Vault checks of a stack, so a
+// short setting cannot flood Vault
+const MinSecretSyncInterval = 30 * time.Second
+
+func ValidateSecretSyncInterval(interval string) error {
+	if interval == "" {
+		return nil
+	}
+
+	d, err := time.ParseDuration(interval)
+	if err != nil || d < MinSecretSyncInterval {
+		return ErrInvalidSecretSyncInterval
 	}
 
 	return nil

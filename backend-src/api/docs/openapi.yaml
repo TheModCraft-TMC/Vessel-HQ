@@ -10611,6 +10611,89 @@ paths:
       summary: Migrate a stack to another environment(endpoint)
       tags:
         - stacks
+  "/stacks/{id}/secret_sync":
+    get:
+      description: >-
+        For each Vault source and path the stack's secret mappings read: whether
+        the secret changed
+
+        in Vault since the stack was deployed, the KV v2 versions on both sides, when it was last checked
+
+        and synced, and the last error. Holds no secret values. Vessel checks every stack on an interval
+
+        (--secret-sync-interval) and records the versions of every successful deployment; it does not
+
+        redeploy or change anything. A path not checked yet is "pending".
+
+        **Access policy**: restricted
+      operationId: StackSecretSyncStatus
+      parameters:
+        - description: Stack identifier
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/portainer.StackSecretSync"
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack not found
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Show the Vault sync status of a stack's secret mappings
+      tags:
+        - stacks
+    post:
+      description: >-
+        Run the sync check of the stack at once and return its status, as GET
+        /stacks/{id}/secret_sync.
+
+        A stack checked in the last 10 seconds is not checked again. Only Vault metadata is read, or
+
+        the values for KV v1 sources, which are never stored. Nothing is redeployed.
+
+        **Access policy**: restricted
+      operationId: StackSecretSyncNow
+      parameters:
+        - description: Stack identifier
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/portainer.StackSecretSync"
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack not found
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Check a stack's secret mappings against Vault now
+      tags:
+        - stacks
   "/stacks/{id}/start":
     post:
       description: |-
@@ -18472,6 +18555,22 @@ components:
           items:
             $ref: "#/components/schemas/portainer.Pair"
           type: array
+        ExtensionOwner:
+          allOf:
+            - $ref: "#/components/schemas/portainer.StackExtensionOwner"
+          description: >-
+            ExtensionOwner names the native extension registration that created
+            this
+
+            stack. Only that registration may rewrite it through the extension API.
+        ExtensionResources:
+          allOf:
+            - $ref: "#/components/schemas/portainer.StackExtensionResources"
+          description: >-
+            ExtensionResources lists the Docker volumes and networks extension
+            writes
+
+            declared for this stack. Only this stack may reuse them.
         FilesystemPath:
           description: >-
             FilesystemPath is the base path on the target environment where Git
@@ -18795,6 +18894,24 @@ components:
         - StackDeploymentTriggerExtension
         - StackDeploymentTriggerSchedule
         - StackDeploymentTriggerUnknown
+    portainer.StackExtensionOwner:
+      properties:
+        ExtensionId:
+          type: string
+        RegistrationId:
+          type: integer
+      type: object
+    portainer.StackExtensionResources:
+      properties:
+        Networks:
+          items:
+            type: string
+          type: array
+        Volumes:
+          items:
+            type: string
+          type: array
+      type: object
     portainer.StackImagePin:
       properties:
         digest:
@@ -18842,6 +18959,102 @@ components:
           example: 1
           type: integer
       type: object
+    portainer.StackSecretSync:
+      properties:
+        failures:
+          description: Failures counts the passes in a row that hit a transient error
+          example: 0
+          type: integer
+        lastCheckedAt:
+          description: LastCheckedAt is the unix time of the last sync pass for the stack
+          example: 1735200000
+          type: integer
+        nextCheckAt:
+          description: NextCheckAt is the unix time the next pass is due, after a backoff
+            when the last one failed
+          example: 1735200300
+          type: integer
+        paths:
+          description: Paths has one entry per Vault source and path the stack's mappings
+            read
+          items:
+            $ref: "#/components/schemas/portainer.StackSecretSyncPath"
+          type: array
+        stackId:
+          example: 1
+          type: integer
+      type: object
+    portainer.StackSecretSyncBaseline:
+      enum:
+        - deploy
+        - first-check
+      type: string
+      x-enum-varnames:
+        - StackSecretSyncBaselineDeploy
+        - StackSecretSyncBaselineFirstCheck
+    portainer.StackSecretSyncPath:
+      properties:
+        baseline:
+          allOf:
+            - $ref: "#/components/schemas/portainer.StackSecretSyncBaseline"
+          description: Baseline says where DeployedVersions come from
+          example: deploy
+        deployedVersions:
+          additionalProperties:
+            type: integer
+          description: >-
+            DeployedVersions are the KV v2 versions the stack was deployed with,
+            by secret path
+
+            (the mapped path itself, or each secret of a folder). Empty for KV v1, which has no versions.
+          type: object
+        error:
+          description: Error is the last error, without secret values or credentials
+          example: Vault answered 503
+          type: string
+        lastCheckedAt:
+          description: LastCheckedAt is the unix time of the last check of this path,
+            successful or not
+          example: 1735200000
+          type: integer
+        lastSyncedAt:
+          description: LastSyncedAt is the unix time of the last successful check of this
+            path
+          example: 1735200000
+          type: integer
+        observedVersions:
+          additionalProperties:
+            type: integer
+          description: ObservedVersions are the KV v2 versions Vault held at the last
+            successful check
+          type: object
+        path:
+          example: kv/apps/my-stack
+          type: string
+        sourceId:
+          example: 1
+          type: integer
+        state:
+          allOf:
+            - $ref: "#/components/schemas/portainer.StackSecretSyncState"
+          example: synced
+      type: object
+    portainer.StackSecretSyncState:
+      enum:
+        - pending
+        - synced
+        - changed
+        - error
+        - revoked
+        - denied
+      type: string
+      x-enum-varnames:
+        - StackSecretSyncPending
+        - StackSecretSyncSynced
+        - StackSecretSyncChanged
+        - StackSecretSyncError
+        - StackSecretSyncRevoked
+        - StackSecretSyncDenied
     portainer.StackStatus:
       enum:
         - 0
@@ -21106,6 +21319,22 @@ components:
           items:
             $ref: "#/components/schemas/portainer.Pair"
           type: array
+        ExtensionOwner:
+          allOf:
+            - $ref: "#/components/schemas/portainer.StackExtensionOwner"
+          description: >-
+            ExtensionOwner names the native extension registration that created
+            this
+
+            stack. Only that registration may rewrite it through the extension API.
+        ExtensionResources:
+          allOf:
+            - $ref: "#/components/schemas/portainer.StackExtensionResources"
+          description: >-
+            ExtensionResources lists the Docker volumes and networks extension
+            writes
+
+            declared for this stack. Only this stack may reuse them.
         FilesystemPath:
           description: >-
             FilesystemPath is the base path on the target environment where Git

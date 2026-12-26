@@ -230,6 +230,12 @@ func (d *stackDeployer) remoteStack(ctx context.Context, userID portainer.UserID
 	// The unpacker output quotes resolved values: redact the callers' secrets and the ones resolved here
 	redactor := secretRedactorFromContext(ctx)
 	defer func() { err = redactor.Redact(err) }()
+	// stack is the resolved copy by then, also when the caller resolved it
+	defer func() {
+		if err == nil && operationResolvesSecrets(operation) {
+			d.recordSecretVersions(stack)
+		}
+	}()
 
 	if operationResolvesSecrets(operation) {
 		resolvedStack, err := stackWithResolvedSecrets(ctx, d.dataStore, stack)

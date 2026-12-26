@@ -275,71 +275,101 @@ func ResolveVaultSecret(ctx context.Context, config *portainer.VaultConfig, secr
 }
 
 func ResolveVaultSecretValues(ctx context.Context, config *portainer.VaultConfig, secretPath string) (map[string]string, error) {
+	values, _, err := ResolveVaultSecretValuesWithVersions(ctx, config, secretPath)
+
+	return values, err
+}
+
+// ResolveVaultSecretValuesWithVersions is ResolveVaultSecretValues that also returns the KV v2
+// version of each secret it read, by secret path: the path itself, or each secret of a folder.
+// The versions are nil for KV v1, which has none.
+func ResolveVaultSecretValuesWithVersions(ctx context.Context, config *portainer.VaultConfig, secretPath string) (map[string]string, map[string]int, error) {
 	if config == nil {
-		return nil, errors.New("vault configuration is required")
+		return nil, nil, errors.New("vault configuration is required")
 	}
 
 	if strings.TrimSpace(secretPath) == "" {
-		return nil, errors.New("vault secret path is required")
+		return nil, nil, errors.New("vault secret path is required")
 	}
 
-	values, err := readVaultSecretValues(ctx, config, secretPath)
+	secret, err := readVaultSecret(ctx, config, secretPath)
 	if err == nil {
-		return values, nil
+		return secret.values, secret.versionsAt(config, normalizeVaultSecretPath(secretPath)), nil
 	}
 
 	if !isVaultStatusError(err, http.StatusNotFound) {
-		return nil, err
+		return nil, nil, err
 	}
 
-	values, folderErr := resolveVaultSecretFolderValues(ctx, config, secretPath)
+	values, versions, folderErr := resolveVaultSecretFolderValues(ctx, config, secretPath)
 	if folderErr != nil {
-		return nil, fmt.Errorf("vault secret path %q was not found as a secret and folder expansion failed; make sure the path includes the KV mount, for example kv/app: %w", normalizeVaultSecretPath(secretPath), folderErr)
+		return nil, nil, fmt.Errorf("vault secret path %q was not found as a secret and folder expansion failed; make sure the path includes the KV mount, for example kv/app: %w", normalizeVaultSecretPath(secretPath), folderErr)
 	}
 
-	return values, nil
+	return values, versions, nil
 }
 
-func readVaultSecretValues(ctx context.Context, config *portainer.VaultConfig, secretPath string) (map[string]string, error) {
-	return tryVaultAddresses(config, func(address string) (map[string]string, error) {
-		return readVaultSecretValuesAtAddress(ctx, config, address, secretPath)
+// vaultSecret is one secret as Vault returned it
+type vaultSecret struct {
+	values map[string]string
+	// version is the KV v2 version, 0 for KV v1
+	version int
+}
+
+func (secret vaultSecret) versionsAt(config *portainer.VaultConfig, secretPath string) map[string]int {
+	if config.KVVersion != 2 {
+		return nil
+	}
+
+	return map[string]int{secretPath: secret.version}
+}
+
+func readVaultSecret(ctx context.Context, config *portainer.VaultConfig, secretPath string) (vaultSecret, error) {
+	return tryVaultAddresses(config, func(address string) (vaultSecret, error) {
+		return readVaultSecretAtAddress(ctx, config, address, secretPath)
 	})
 }
 
-func readVaultSecretValuesAtAddress(ctx context.Context, config *portainer.VaultConfig, address, secretPath string) (map[string]string, error) {
+func readVaultSecretAtAddress(ctx context.Context, config *portainer.VaultConfig, address, secretPath string) (vaultSecret, error) {
 	apiPath := vaultSecretAPIPath(config.KVVersion, secretPath)
 	endpoint, err := vaultURL(address, apiPath)
 	if err != nil {
-		return nil, err
+		return vaultSecret{}, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, err
+		return vaultSecret{}, err
 	}
 	applyVaultHeaders(req, config)
 
 	resp, err := NewVaultClient(config.TLSSkipVerify).httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return vaultSecret{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &vaultStatusError{operation: "read", statusCode: resp.StatusCode}
+		return vaultSecret{}, &vaultStatusError{operation: "read", statusCode: resp.StatusCode}
 	}
 
 	var payload struct {
 		Data map[string]any `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, err
+		return vaultSecret{}, err
 	}
 
 	values := payload.Data
+	version := 0
 	if config.KVVersion == 2 {
 		if nested, ok := payload.Data["data"].(map[string]any); ok {
 			values = nested
+		}
+		if metadata, ok := payload.Data["metadata"].(map[string]any); ok {
+			if v, ok := metadata["version"].(float64); ok {
+				version = int(v)
+			}
 		}
 	}
 
@@ -353,16 +383,20 @@ func readVaultSecretValuesAtAddress(ctx context.Context, config *portainer.Vault
 		}
 	}
 
-	return resolved, nil
+	return vaultSecret{values: resolved, version: version}, nil
 }
 
-func resolveVaultSecretFolderValues(ctx context.Context, config *portainer.VaultConfig, secretPath string) (map[string]string, error) {
+func resolveVaultSecretFolderValues(ctx context.Context, config *portainer.VaultConfig, secretPath string) (map[string]string, map[string]int, error) {
 	keys, err := listVaultSecretKeys(ctx, config, secretPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	resolved := make(map[string]string)
+	var versions map[string]int
+	if config.KVVersion == 2 {
+		versions = make(map[string]int)
+	}
 	for _, key := range keys {
 		key = strings.TrimSpace(key)
 		if key == "" || strings.HasSuffix(key, "/") {
@@ -370,15 +404,18 @@ func resolveVaultSecretFolderValues(ctx context.Context, config *portainer.Vault
 		}
 
 		childPath := vaultSecretChildPath(secretPath, key)
-		values, err := readVaultSecretValues(ctx, config, childPath)
+		secret, err := readVaultSecret(ctx, config, childPath)
 		if err != nil {
-			return nil, fmt.Errorf("failed to read Vault secret %q: %w", childPath, err)
+			return nil, nil, fmt.Errorf("failed to read Vault secret %q: %w", childPath, err)
 		}
 
-		mergeVaultFolderSecretValues(resolved, key, values)
+		mergeVaultFolderSecretValues(resolved, key, secret.values)
+		if versions != nil {
+			versions[childPath] = secret.version
+		}
 	}
 
-	return resolved, nil
+	return resolved, versions, nil
 }
 
 func listVaultSecretKeys(ctx context.Context, config *portainer.VaultConfig, secretPath string) ([]string, error) {

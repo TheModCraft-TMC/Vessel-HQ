@@ -38,18 +38,25 @@ func stackWithResolvedSecrets(ctx context.Context, dataStore dataservices.DataSt
 		path     string
 	}
 	readValues := make(map[vaultSecretPath]map[string]string)
+	// What was read, in mapping order, for the deployer to record once the deployment worked
+	var versions []portainer.StackSecretVersions
 	resolveValues := func(src *portainer.Source, path string) (map[string]string, error) {
 		cacheKey := vaultSecretPath{sourceID: src.ID, path: path}
 		if values, ok := readValues[cacheKey]; ok {
 			return values, nil
 		}
 
-		values, err := secrets.ResolveVaultSecretValues(ctx, src.Vault, path)
+		values, secretVersions, err := secrets.ResolveVaultSecretValuesWithVersions(ctx, src.Vault, path)
 		if err != nil {
 			return nil, err
 		}
 
 		readValues[cacheKey] = values
+		read := portainer.StackSecretVersions{SourceID: src.ID, Path: SecretSyncPath(path), Versions: secretVersions}
+		if secretVersions == nil {
+			read.Fingerprint = secrets.FingerprintValues(values)
+		}
+		versions = append(versions, read)
 
 		return values, nil
 	}
@@ -111,8 +118,14 @@ func stackWithResolvedSecrets(ctx context.Context, dataStore dataservices.DataSt
 	resolvedStack := *stack
 	resolvedStack.Env = resolvedEnv
 	resolvedStack.SecretMappings = nil
+	resolvedStack.ResolvedSecretVersions = versions
 
 	return &resolvedStack, nil
+}
+
+// SecretSyncPath is the form of a mapping's Vault path that sync status records use
+func SecretSyncPath(path string) string {
+	return strings.Trim(strings.TrimSpace(path), "/")
 }
 
 func upsertEnv(env *[]portainer.Pair, indexByName map[string]int, name, value string) {

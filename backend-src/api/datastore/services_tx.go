@@ -18,6 +18,10 @@ func (tx *StoreTx) ActivityLog() dataservices.ActivityLogService {
 	return tx.store.ActivityLogService.Tx(tx.tx)
 }
 
+func (tx *StoreTx) StackSecretSync() dataservices.StackSecretSyncService {
+	return tx.store.StackSecretSyncService.Tx(tx.tx)
+}
+
 func (tx *StoreTx) StackDeployment() dataservices.StackDeploymentService {
 	return tx.store.StackDeploymentService.Tx(tx.tx)
 }

@@ -14,6 +14,7 @@ import { FormSection } from '@/ui/components/forms/FormSection';
 
 import { useSwarmStackResources } from '../useSwarmStackServices';
 import { useComposeStackContainers } from '../useComposeStackContainers';
+import { StackSecretSync } from '../StackSecretSync/StackSecretSync';
 
 import { StackDuplicationForm } from './StackDuplicationForm/StackDuplicationForm';
 import { StackActions } from './StackActions';
@@ -121,6 +122,10 @@ export function StackInfoTab({
                     sourceId={stack.GitSourceId}
                   />
                 )}
+
+              {!!stack.SecretMappings?.length && (
+                <StackSecretSync stackId={stack.Id} />
+              )}
 
               {isRegular && !!stackFileContent && (
                 <StackDuplicationForm

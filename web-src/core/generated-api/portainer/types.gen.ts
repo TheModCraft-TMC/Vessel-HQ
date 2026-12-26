@@ -3789,6 +3789,16 @@ export type PortainerStack = {
    */
   Env?: Array<PortainerPair>;
   /**
+   * ExtensionOwner names the native extension registration that created this
+   * stack. Only that registration may rewrite it through the extension API.
+   */
+  ExtensionOwner?: PortainerStackExtensionOwner;
+  /**
+   * ExtensionResources lists the Docker volumes and networks extension writes
+   * declared for this stack. Only this stack may reuse them.
+   */
+  ExtensionResources?: PortainerStackExtensionResources;
+  /**
    * FilesystemPath is the base path on the target environment where Git repository files are cloned
    * when SupportRelativePath is enabled.
    */
@@ -4080,6 +4090,16 @@ export const PortainerStackDeploymentTrigger = {
 export type PortainerStackDeploymentTrigger =
   (typeof PortainerStackDeploymentTrigger)[keyof typeof PortainerStackDeploymentTrigger];
 
+export type PortainerStackExtensionOwner = {
+  ExtensionId?: string;
+  RegistrationId?: number;
+};
+
+export type PortainerStackExtensionResources = {
+  Networks?: Array<string>;
+  Volumes?: Array<string>;
+};
+
 export type PortainerStackImagePin = {
   /**
    * Digest is the pinned repository digest
@@ -4116,6 +4136,104 @@ export type PortainerStackSecretMapping = {
   path?: string;
   sourceId?: number;
 };
+
+export type PortainerStackSecretSync = {
+  /**
+   * Failures counts the passes in a row that hit a transient error
+   */
+  failures?: number;
+  /**
+   * LastCheckedAt is the unix time of the last sync pass for the stack
+   */
+  lastCheckedAt?: number;
+  /**
+   * NextCheckAt is the unix time the next pass is due, after a backoff when the last one failed
+   */
+  nextCheckAt?: number;
+  /**
+   * Paths has one entry per Vault source and path the stack's mappings read
+   */
+  paths?: Array<PortainerStackSecretSyncPath>;
+  stackId?: number;
+};
+
+export const PortainerStackSecretSyncBaseline = {
+  /**
+   * StackSecretSyncBaselineDeploy
+   */
+  STACK_SECRET_SYNC_BASELINE_DEPLOY: 'deploy' /**
+   * StackSecretSyncBaselineFirstCheck
+   */,
+  STACK_SECRET_SYNC_BASELINE_FIRST_CHECK: 'first-check',
+} as const;
+
+export type PortainerStackSecretSyncBaseline =
+  (typeof PortainerStackSecretSyncBaseline)[keyof typeof PortainerStackSecretSyncBaseline];
+
+export type PortainerStackSecretSyncPath = {
+  /**
+   * Baseline says where DeployedVersions come from
+   */
+  baseline?: PortainerStackSecretSyncBaseline;
+  /**
+   * DeployedVersions are the KV v2 versions the stack was deployed with, by secret path
+   * (the mapped path itself, or each secret of a folder). Empty for KV v1, which has no versions.
+   */
+  deployedVersions?: {
+    [key: string]: number;
+  };
+  /**
+   * Error is the last error, without secret values or credentials
+   */
+  error?: string;
+  /**
+   * LastCheckedAt is the unix time of the last check of this path, successful or not
+   */
+  lastCheckedAt?: number;
+  /**
+   * LastSyncedAt is the unix time of the last successful check of this path
+   */
+  lastSyncedAt?: number;
+  /**
+   * ObservedVersions are the KV v2 versions Vault held at the last successful check
+   */
+  observedVersions?: {
+    [key: string]: number;
+  };
+  path?: string;
+  sourceId?: number;
+  state?: PortainerStackSecretSyncState;
+};
+
+export const PortainerStackSecretSyncState = {
+  /**
+   * StackSecretSyncPending
+   */
+  STACK_SECRET_SYNC_PENDING: 'pending',
+  /**
+   * StackSecretSyncSynced
+   */
+  STACK_SECRET_SYNC_SYNCED: 'synced',
+  /**
+   * StackSecretSyncChanged
+   */
+  STACK_SECRET_SYNC_CHANGED: 'changed',
+  /**
+   * StackSecretSyncError
+   */
+  STACK_SECRET_SYNC_ERROR: 'error',
+  /**
+   * StackSecretSyncRevoked
+   */
+  STACK_SECRET_SYNC_REVOKED: 'revoked',
+  /**
+   * StackSecretSyncDenied
+   */
+  STACK_SECRET_SYNC_DENIED: 'denied',
+} as const;
+
+export type PortainerStackSecretSyncState =
+  (typeof PortainerStackSecretSyncState)[keyof typeof PortainerStackSecretSyncState];
 
 export const PortainerStackStatus = {
   /**
@@ -5907,6 +6025,16 @@ export type StacksStackResponse = {
    * A list of environment(endpoint) variables used during stack deployment
    */
   Env?: Array<PortainerPair>;
+  /**
+   * ExtensionOwner names the native extension registration that created this
+   * stack. Only that registration may rewrite it through the extension API.
+   */
+  ExtensionOwner?: PortainerStackExtensionOwner;
+  /**
+   * ExtensionResources lists the Docker volumes and networks extension writes
+   * declared for this stack. Only this stack may reuse them.
+   */
+  ExtensionResources?: PortainerStackExtensionResources;
   /**
    * FilesystemPath is the base path on the target environment where Git repository files are cloned
    * when SupportRelativePath is enabled.
@@ -25348,6 +25476,88 @@ export type StackMigrateResponses = {
 
 export type StackMigrateResponse =
   StackMigrateResponses[keyof StackMigrateResponses];
+
+export type StackSecretSyncStatusData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/stacks/{id}/secret_sync';
+};
+
+export type StackSecretSyncStatusErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackSecretSyncStatusResponses = {
+  /**
+   * Success
+   */
+  200: PortainerStackSecretSync;
+};
+
+export type StackSecretSyncStatusResponse =
+  StackSecretSyncStatusResponses[keyof StackSecretSyncStatusResponses];
+
+export type StackSecretSyncNowData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/stacks/{id}/secret_sync';
+};
+
+export type StackSecretSyncNowErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackSecretSyncNowResponses = {
+  /**
+   * Success
+   */
+  200: PortainerStackSecretSync;
+};
+
+export type StackSecretSyncNowResponse =
+  StackSecretSyncNowResponses[keyof StackSecretSyncNowResponses];
 
 export type StackStartData = {
   body?: never;

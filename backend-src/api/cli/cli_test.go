@@ -342,3 +342,16 @@ func setupLogOutput(t *testing.T, w io.Writer) {
 		zerolog.Logger = oldLogger
 	})
 }
+
+func TestValidateSecretSyncInterval(t *testing.T) {
+	t.Parallel()
+
+	for interval, valid := range map[string]bool{"": true, "5m": true, "30s": true, "1h": true, "29s": false, "0": false, "-1m": false, "soon": false} {
+		err := ValidateSecretSyncInterval(interval)
+		if valid {
+			require.NoError(t, err, interval)
+		} else {
+			require.ErrorIs(t, err, ErrInvalidSecretSyncInterval, interval)
+		}
+	}
+}

@@ -37,3 +37,15 @@ The edit form should omit an unchanged token. The pointer-based update payload m
 ## No Vault providers appear in stack creation
 
 Check that the list request uses `type=vault`, that `sources.SourceType` accepts it, and that the response source has public type `"vault"`. Then inspect the generated Zod list query and response schemas. Finally verify the current user can read the source under its source access-control settings.
+
+## Vault secret sync shows "Changed in Vault"
+
+A mapped secret was rotated, or a secret was added to or removed from a mapped folder, since the stack was deployed. Vessel does not redeploy on its own yet (#427 to #429). Redeploy the stack, and the next check shows `synced` with baseline `deploy`.
+
+## Vault secret sync shows "Revoked" or "Access denied"
+
+`revoked` comes from Vault: the token gets 403 for the path, the path is gone (404), or its current KV v2 version was deleted or destroyed. Fix the policy or restore the secret. `denied` comes from Vessel: the user who last changed the stack (or created it, if nobody changed it since) may no longer use the Vault source, or was deleted. Share the source with them again, or have someone who may use it save the stack. Running containers are not affected by either state, but the next deployment fails.
+
+## Vault secret sync only reads values for a KV v2 source
+
+The token cannot read `<mount>/metadata/<path>` (and, for folders, `LIST` it), so the check falls back to reading the values. Grant `read` on `kv/metadata/<path>` (`read,list` for folders) to let it compare versions only.

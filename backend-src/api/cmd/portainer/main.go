@@ -31,6 +31,7 @@ import (
 	"github.com/portainer/portainer/api/git"
 	"github.com/portainer/portainer/api/gitops/scheduling"
 	gitopssecrets "github.com/portainer/portainer/api/gitops/secrets"
+	"github.com/portainer/portainer/api/gitops/secretsync"
 	"github.com/portainer/portainer/api/ha"
 	"github.com/portainer/portainer/api/http"
 	"github.com/portainer/portainer/api/http/proxy"
@@ -603,6 +604,9 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	vaultTokenRenewer := gitopssecrets.NewVaultTokenRenewer(dataStore)
 	vaultTokenRenewer.Start(shutdownCtx)
 	stackDeployer := deployments.NewStackDeployer(swarmStackManager, composeStackManager, kubernetesDeployer, dockerClientFactory, dataStore)
+	secretSync := secretsync.NewReconciler(dataStore, secretSyncInterval(flags))
+	stackDeployer.SetSecretSyncRecorder(secretSync)
+	secretSync.Start(shutdownCtx)
 	// One recorder for all deployments, so overlapping updates of a stack see each other
 	updateHistory := updatehistory.NewRecorder(dataStore, updatehistory.NewDockerInspector(dockerClientFactory))
 	deployHistory := deployhistory.NewRecorder(dataStore)
@@ -634,7 +638,10 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 			return err == nil, err
 		},
 	})
-	sourceScheduler.SourceChanged = vaultTokenRenewer.NotifySourceChanged
+	sourceScheduler.SourceChanged = func(sourceID portainer.SourceID) {
+		vaultTokenRenewer.NotifySourceChanged(sourceID)
+		secretSync.NotifySourceChanged(sourceID)
+	}
 	if err := sourceScheduler.ReconcileAll(); err != nil {
 		log.Fatal().Err(err).Msg("failed to start source scheduler")
 	}
@@ -720,6 +727,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		StackDeployer:               stackDeployer,
 		UpdateHistory:               updateHistory,
 		DeployHistory:               deployHistory,
+		SecretSync:                  secretSync,
 		UpgradeService:              upgradeService,
 		AdminCreationDone:           adminCreationDone,
 		PendingActionsService:       pendingActionsService,
@@ -839,4 +847,18 @@ func recoverStaleDeployingStacks(tx dataservices.DataStoreTx) error {
 	}
 
 	return nil
+}
+
+// secretSyncInterval is the interval between two Vault checks of a stack's secret mappings.
+// The flag was validated at startup.
+func secretSyncInterval(flags *portainer.CLIFlags) time.Duration {
+	if flags.SecretSyncInterval != nil {
+		if d, err := time.ParseDuration(*flags.SecretSyncInterval); err == nil && d >= cli.MinSecretSyncInterval {
+			return d
+		}
+	}
+
+	d, _ := time.ParseDuration(portainer.DefaultSecretSyncInterval)
+
+	return d
 }
