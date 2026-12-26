@@ -71,6 +71,14 @@ During this review the local CLI-to-agent signing proxy was found to bind `:0`
 exposure is fixed rather than hidden by an HTTP exception. A test checks the
 actual listener's bound IP, not just whether a localhost request succeeds.
 
+### SSRF blocklist prefixes — #378, #379, #380, #381, #382, go:S1313
+
+`pkg/libhttp/ssrf/public.go` lists special-purpose IPv6 prefixes in
+`nonPublicPrefixes` (`64:ff9b:1::/48`, `100::/64`, `2001::/32`, `2002::/16`,
+`fec0::/10`). They are never dialed or configured as destinations: the public
+transport refuses any connection whose address falls inside them. Removing or
+externalizing them would weaken the SSRF guard.
+
 ### WebSocket URL parsing — #177, go:S5332
 
 `api/http/handler/websocket/proxy.go` supplies a scheme so `url.Parse` treats the
