@@ -1,10 +1,10 @@
 {
   "id": "persistent-notes",
   "name": "Persistent notes",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "description": "Write-back example: save extension-owned notes in Vessel with conflict detection and transactional audit.",
   "apiVersion": "v1",
-  "packageDigest": "sha256:4f8412f4c00a671a88a3ea806aef79572b6c44ff0ccb40ae232c727bd7751ad1",
+  "packageDigest": "sha256:d8e0d5594efa86d2395cf7af0bb371d140e3110a1f1fa22cdbd48221bb9153b2",
   "permissions": [
     {
       "capability": "ui.native",

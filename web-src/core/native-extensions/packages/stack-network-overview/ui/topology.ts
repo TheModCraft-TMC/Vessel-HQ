@@ -24,14 +24,14 @@ export interface StackNetworkTopology {
 export interface TopologyNodeData extends Record<string, unknown> {
   label: string;
   description: string;
-  kind: 'network' | 'container' | 'service';
+  kind: 'stack' | 'network' | 'container' | 'service';
   internal?: boolean;
   unavailable?: boolean;
 }
 
 export type TopologyNode = Node<TopologyNodeData, 'topology'>;
 
-// Stable code-unit order keeps graph layout independent of browser locale.
+// Network IDs use code-unit order so layout is independent of browser locale.
 function compareStrings(left: string, right: string) {
   return left < right ? -1 : left > right ? 1 : 0;
 }

@@ -6,7 +6,7 @@ export const nativeExtensionRegistrations: NativeExtensionRegistration[] = [
   {
     id: 'stack-network-overview',
     packageDigest:
-      'sha256:54bf467c2c600bd2d84c85d1d55bf6dc73eaf388b838ebfb6c9265fec9e70300',
+      'sha256:8f791474c148a1eb85de5ba24827384da322b56fd7205ead5e401c421980d9ff',
     uiEntry: 'ui/index.tsx',
     slots: [
       {
@@ -20,12 +20,50 @@ export const nativeExtensionRegistrations: NativeExtensionRegistration[] = [
   {
     id: 'persistent-notes',
     packageDigest:
-      'sha256:4f8412f4c00a671a88a3ea806aef79572b6c44ff0ccb40ae232c727bd7751ad1',
+      'sha256:d8e0d5594efa86d2395cf7af0bb371d140e3110a1f1fa22cdbd48221bb9153b2',
     uiEntry: 'ui/index.tsx',
     slots: [
       { id: 'notes-page', title: 'Extension notes', slot: 'extension.page' },
     ],
     load: () => import('../packages/persistent-notes/ui/index'),
+  },
+  {
+    id: 'stack-gitops',
+    packageDigest:
+      'sha256:61775be9336d3dcb6da207c0cb10138020cfeea0d36b8b8403af9a56ce61aefe',
+    uiEntry: 'ui/index.tsx',
+    slots: [
+      {
+        id: 'stack-gitops',
+        title: 'Stack GitOps',
+        slot: 'docker.stack.detail.action',
+      },
+    ],
+    load: () => import('../packages/stack-gitops/ui/index'),
+  },
+  {
+    id: 'stack-image-updates',
+    packageDigest:
+      'sha256:d6c864cdfb7e7ed33c9c83de54c5a29bf79b0e3d62ca25c38d1f3efa9fedff53',
+    uiEntry: 'ui/index.tsx',
+    slots: [
+      {
+        id: 'stack-image-updates',
+        title: 'Stack image updates',
+        slot: 'docker.stack.detail.action',
+      },
+    ],
+    load: () => import('../packages/stack-image-updates/ui/index'),
+  },
+  {
+    id: 'environment-summary',
+    packageDigest:
+      'sha256:7352da43730269f8c7720f389d89865efd42364932e0d85f541fb7d9d98af4b9',
+    uiEntry: 'ui/index.tsx',
+    slots: [
+      { id: 'overview', title: 'Environment summary', slot: 'extension.page' },
+    ],
+    load: () => import('../packages/environment-summary/ui/index'),
   },
   {
     id: 'nexcore',
