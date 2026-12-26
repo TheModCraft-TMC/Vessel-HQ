@@ -749,6 +749,10 @@ func main() {
 	logs.SetLoggingLevel(*flags.LogLevel)
 	logs.SetLoggingMode(*flags.LogMode)
 
+	if err := prepareDataDir(*flags.Data); err != nil {
+		log.Fatal().Err(err).Msg("unable to use the data directory")
+	}
+
 	// HA is optional. Gate the whole process before filesystem/datastore setup;
 	// BoltDB's own lock is too late for encryption migration and file backups.
 	if mode := os.Getenv("VESSEL_HA_MODE"); mode != "" && mode != "disabled" {

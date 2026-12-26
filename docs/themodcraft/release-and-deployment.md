@@ -69,7 +69,11 @@ The immutable version is published and verified before the channel alias is move
 ## Upgrade to the non-root runtime
 
 Starting with 1.3.5-beta.6, Vessel runs as UID and GID `10001`. Fresh Docker
-named volumes inherit the image's `/data` ownership. For an existing volume or
+named volumes inherit the image's `/data` ownership. On first start Vessel creates
+its database and data directories in an empty volume and opens the setup
+screen; later starts reuse them. If `/data` cannot be written, Vessel stops
+before opening the database, names the UID and GID it runs as, and changes no
+existing data. For an existing volume or
 bind mount, stop Vessel, archive the data with its original ownership and modes,
 and change the data tree's ownership to `10001:10001` without following
 symlinks. For Kubernetes, ensure the mounted PVC supports the same ownership
