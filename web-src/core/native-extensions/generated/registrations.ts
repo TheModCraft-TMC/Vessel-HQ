@@ -27,4 +27,19 @@ export const nativeExtensionRegistrations: NativeExtensionRegistration[] = [
     ],
     load: () => import('../packages/persistent-notes/ui/index'),
   },
+  {
+    id: 'nexcore',
+    packageDigest:
+      'sha256:ef46e97da144117fda714ce291785e6e2f492bb8dd7bb9aec23d25ba51fe2ccc',
+    uiEntry: 'ui/index.tsx',
+    slots: [
+      { id: 'stacks', title: 'NexCore', slot: 'app-delivery.page' },
+      {
+        id: 'repositories',
+        title: 'NexCore repositories',
+        slot: 'app-delivery.page',
+      },
+    ],
+    load: () => import('../packages/nexcore/ui/index'),
+  },
 ];
