@@ -7,8 +7,12 @@ import { useIsPureAdmin } from '@/core/session/useUser';
 
 import {
   getExtensions,
+  getExtensionUpdates,
   uploadExtension,
   approveExtension,
+  updateExtension,
+  getHubCatalog,
+  installHubExtension,
 } from '../../services/extensions.service';
 
 import { ExtensionsView } from './ExtensionsView';
@@ -21,11 +25,19 @@ vi.mock('../../services/extensions.service', () => ({
   disableExtension: vi.fn(),
   removeExtension: vi.fn(),
   uploadExtension: vi.fn(),
+  getExtensionUpdates: vi.fn(),
+  updateExtension: vi.fn(),
+  getHubCatalog: vi.fn(),
+  installHubExtension: vi.fn(),
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(useIsPureAdmin).mockReturnValue(true);
+  vi.mocked(getExtensionUpdates).mockResolvedValue({
+    enabled: true,
+    updates: [],
+  });
   vi.mocked(getExtensions).mockResolvedValue([
     {
       id: 7,
@@ -118,4 +130,96 @@ it('uploads packages without automatically granting any permission', async () =>
   expect(
     await screen.findByText(/Package uploaded. Review its permissions/)
   ).toBeVisible();
+});
+
+it('offers a hub update and says the extension waits for approval', async () => {
+  vi.mocked(getExtensionUpdates).mockResolvedValue({
+    enabled: true,
+    updates: [
+      {
+        id: 7,
+        extensionId: 'org.example.inspector',
+        name: 'Inspector',
+        installedVersion: '1.0.0',
+        availableVersion: '1.1.0',
+      },
+    ],
+  });
+  vi.mocked(updateExtension).mockResolvedValue({} as never);
+  renderView();
+  const button = await screen.findByRole('button', {
+    name: 'Update Inspector to 1.1.0',
+  });
+  expect(screen.getByText('1.0.0 → 1.1.0')).toBeVisible();
+  await userEvent.click(button);
+  expect(updateExtension).toHaveBeenCalledWith(7, '1.1.0');
+  expect(await screen.findByText('Inspector updated')).toBeVisible();
+  expect(
+    screen.getByRole('link', { name: 'Review Inspector' })
+  ).toHaveAttribute('href', '/extensions/org.example.inspector');
+});
+
+it('shows nothing about updates when every extension is current', async () => {
+  renderView();
+  await screen.findByRole('link', { name: 'Open Inspector' });
+  await waitFor(() => expect(getExtensionUpdates).toHaveBeenCalled());
+  expect(screen.queryByText('Updates available')).not.toBeInTheDocument();
+});
+
+it('says so when the extension hub cannot be reached', async () => {
+  // React Query reports failed queries on the console.
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.mocked(getExtensionUpdates).mockRejectedValue(new Error('offline'));
+  renderView();
+  expect(
+    await screen.findByText(
+      'Vessel could not reach the extension hub to check for updates.'
+    )
+  ).toBeVisible();
+  consoleError.mockRestore();
+});
+
+it('loads the hub only when opened and installs an extension from it', async () => {
+  vi.mocked(getHubCatalog).mockResolvedValue({
+    enabled: true,
+    extensions: [
+      {
+        extensionId: 'org.example.inspector',
+        name: 'Inspector',
+        version: '1.0.0',
+        installedId: 7,
+        installedVersion: '1.0.0',
+        updateAvailable: false,
+      },
+      {
+        extensionId: 'persistent-notes',
+        name: 'Persistent notes',
+        version: '0.3.0',
+        category: 'Utilities',
+        description: 'Keep notes next to your stacks.',
+        updateAvailable: false,
+      },
+    ],
+  });
+  vi.mocked(installHubExtension).mockResolvedValue({} as never);
+  renderView();
+  await screen.findByRole('link', { name: 'Open Inspector' });
+  expect(getHubCatalog).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByText('Browse the extension hub'));
+  const button = await screen.findByRole('button', {
+    name: 'Install Persistent notes 0.3.0',
+  });
+  expect(screen.getByText('Keep notes next to your stacks.')).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: /Install Inspector/ })
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('Installed')).toBeVisible();
+
+  await userEvent.click(button);
+  expect(installHubExtension).toHaveBeenCalledWith('persistent-notes', '0.3.0');
+  expect(await screen.findByText('Persistent notes installed')).toBeVisible();
+  expect(
+    screen.getByRole('link', { name: 'Review Persistent notes' })
+  ).toHaveAttribute('href', '/extensions/persistent-notes');
 });

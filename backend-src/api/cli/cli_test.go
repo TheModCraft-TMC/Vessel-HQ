@@ -355,3 +355,25 @@ func TestValidateSecretSyncInterval(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateExtensionHubURL(t *testing.T) {
+	t.Parallel()
+
+	for value, valid := range map[string]bool{
+		"":                                true,
+		portainer.DefaultExtensionHubURL:  true,
+		"http://hub.internal:8080/vessel": true,
+		"ftp://hub.example.com/":          false,
+		"/relative/":                      false,
+		"https://":                        false,
+		"https://user:pw@hub.example.com": false,
+		"https://hub.example.com/?x=1":    false,
+	} {
+		err := ValidateExtensionHubURL(value)
+		if valid {
+			require.NoError(t, err, value)
+		} else {
+			require.ErrorIs(t, err, ErrInvalidExtensionHubURL, value)
+		}
+	}
+}

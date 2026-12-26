@@ -728,6 +728,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		UpdateHistory:               updateHistory,
 		DeployHistory:               deployHistory,
 		SecretSync:                  secretSync,
+		ExtensionHubURL:             *flags.ExtensionHubURL,
 		UpgradeService:              upgradeService,
 		AdminCreationDone:           adminCreationDone,
 		PendingActionsService:       pendingActionsService,

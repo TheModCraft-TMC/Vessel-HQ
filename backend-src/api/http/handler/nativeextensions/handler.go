@@ -41,8 +41,11 @@ type Handler struct {
 	deploymentMutex      sync.Mutex
 	runtimeRequests      runtimeBudget
 	PublishSafetyTrip    func()
-	notifier             *imagenotify.Notifier
-	registryPacer        *images.RegistryPacer
+	// HubURL is the extension hub that offers updates; empty turns update checks off.
+	HubURL        string
+	hubClient     *http.Client
+	notifier      *imagenotify.Notifier
+	registryPacer *images.RegistryPacer
 }
 
 func NewHandler(b security.BouncerService) *Handler {
@@ -58,6 +61,10 @@ func NewHandler(b security.BouncerService) *Handler {
 	h.Handle("/native-extensions", b.AdminAccess(httperror.LoggerHandler(h.list))).Methods("GET")
 	h.Handle("/native-extensions", b.AdminAccess(httperror.LoggerHandler(h.register))).Methods("POST")
 	h.Handle("/native-extensions/upload", b.AdminAccess(httperror.LoggerHandler(h.upload))).Methods("POST")
+	h.Handle("/native-extensions/hub", b.AdminAccess(httperror.LoggerHandler(h.hubCatalog))).Methods("GET")
+	h.Handle("/native-extensions/hub/install", b.AdminAccess(httperror.LoggerHandler(h.install))).Methods("POST")
+	h.Handle("/native-extensions/updates", b.AdminAccess(httperror.LoggerHandler(h.updates))).Methods("GET")
+	h.Handle("/native-extensions/{id}/update", b.AdminAccess(httperror.LoggerHandler(h.update))).Methods("POST")
 	h.Handle("/native-extensions/{id}/approval", b.AdminAccess(httperror.LoggerHandler(h.approve))).Methods("PUT")
 	h.Handle("/native-extensions/{id}/disable", b.AdminAccess(httperror.LoggerHandler(h.disable))).Methods("POST")
 	h.Handle("/native-extensions/{id}/safety-trip", b.AdminAccess(httperror.LoggerHandler(h.safetyTrip))).Methods("POST")
@@ -109,6 +116,17 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) *httperror.Ha
 	return libresponse.TxResponse(w, publicRecord(v), e)
 }
 func (h *Handler) persistRegistration(r *http.Request, m domain.Manifest, available bool, archiveDigest, action string) (domain.Record, error) {
+	return h.persistRegistrationAt(r, m, available, archiveDigest, action, 0)
+}
+
+// expectNotRegistered makes persistRegistrationAt refuse an extension ID that is
+// already registered.
+const expectNotRegistered = -1
+
+// persistRegistrationAt refuses to replace the registration unless it is still at
+// expectedRevision; 0 accepts any registration, or none, and expectNotRegistered
+// accepts none.
+func (h *Handler) persistRegistrationAt(r *http.Request, m domain.Manifest, available bool, archiveDigest, action string, expectedRevision int) (domain.Record, error) {
 	var v domain.Record
 	e := h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		all, e := tx.NativeExtension().ReadAll()
@@ -116,8 +134,16 @@ func (h *Handler) persistRegistration(r *http.Request, m domain.Manifest, availa
 			return e
 		}
 		v = domain.Record{Manifest: m, Revision: 1, Status: "pending_approval", Grants: []domain.Permission{}, UpdatedAt: time.Now().Unix(), PackageAvailable: available, ArchiveDigest: archiveDigest}
+		found := false
 		for _, old := range all {
 			if old.Manifest.ID == m.ID {
+				found = true
+				if expectedRevision == expectNotRegistered {
+					return httperror.Conflict("This extension is already installed", errors.New("already registered"))
+				}
+				if expectedRevision != 0 && old.Revision != expectedRevision {
+					return httperror.Conflict("The extension changed during the update; check for updates again", errors.New("stale revision"))
+				}
 				v.ID = old.ID
 				v.Revision = old.Revision + 1
 				v.Note = old.Note
@@ -127,6 +153,9 @@ func (h *Handler) persistRegistration(r *http.Request, m domain.Manifest, availa
 				v.DisableImageSchedules()
 				break
 			}
+		}
+		if expectedRevision > 0 && !found {
+			return httperror.NotFound("Extension not found", errors.New("registration removed"))
 		}
 		if v.ID == 0 {
 			e = tx.NativeExtension().Create(&v)

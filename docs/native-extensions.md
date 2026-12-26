@@ -21,6 +21,29 @@ releases. The packages declare environment and stack IDs for their fixtures.
 When your IDs differ, adjust the manifest and repack using the
 [extension builder](../scripts/native-extensions/README.md) before uploading.
 
+### Installing and updating from the hub
+
+**Extensions → Browse the extension hub** lists the hub's extensions; Vessel
+reads the catalog only when you open it. **Install** registers an extension
+that is not installed yet the same way: Vessel downloads and verifies the
+package, and the extension waits for you to approve its permissions.
+
+When an installed extension has a newer version in the hub's `catalog.json`,
+**Extensions** lists it under **Updates available**. **Update** makes Vessel
+download that package from the hub, check it against the catalog's SHA-256,
+and run the same package checks as an upload. The update starts a new revision
+with no grants, so the extension stays paused until you approve its
+permissions again, exactly as after uploading the package by hand. Settings,
+notes and image schedules carry over; image schedules stay disabled until you
+turn them on again.
+
+Vessel only offers a version that is newer by semantic versioning, refuses a
+package whose ID or version differs from the catalog entry, and only downloads
+packages from inside the hub's own path. The hub is
+`https://themodcraft-tmc.github.io/Vessel-HQ-Extensions/` unless you start
+Vessel with `--extension-hub-url <url>`, for example a mirror of the hub for
+air-gapped installs. Pass `--extension-hub-url=` to turn update checks off.
+
 ## Runtime safety stops
 
 The host SDK blocks more than 120 calls per minute, more than eight failed calls
@@ -281,8 +304,9 @@ package modules after success. Failed validation leaves the prior modules in
 place. This source switch relies on Next.js development recompilation and is
 not a production artifact/health activation controller.
 
-No automatic background build queue, catalog, production activation, managed service
-deployment, automatic update, or rollback controller is exposed yet.
+No automatic background build queue, production activation, managed service
+deployment, unattended automatic update, or rollback controller is exposed yet.
+Hub extensions are installed or updated only when an administrator chooses **Install** or **Update**.
 The candidate build command runs synchronously and can be executed by a future
 background worker. Never mount production data or credentials into its builder.
 
@@ -298,6 +322,10 @@ JSON uses camelCase. JSON requests reject unknown fields and bodies larger than
 | `GET /native-extensions` | List registered manifests, revisions, state, and grants |
 | `POST /native-extensions` | Manifest; matching manifest ID replaces metadata, increments revision, and revokes old grants |
 | `POST /native-extensions/upload` | Multipart `.vesselhq` file; validate/store/register as pending with no grants |
+| `GET /native-extensions/hub` | `{enabled, hubURL, extensions: [{extensionId, name, version, description, category, source, installedId?, installedVersion?, updateAvailable}]}`; `502` when the hub is unreachable |
+| `POST /native-extensions/hub/install` | `{extensionId, version}`; download and verify that hub version and register it as pending with no grants. `409` when it is already installed or the hub now lists another version |
+| `GET /native-extensions/updates` | `{enabled, hubURL, updates: [{id, extensionId, name, installedVersion, availableVersion, source}]}`: installed extensions with a newer hub version; `502` when the hub is unreachable |
+| `POST /native-extensions/<numeric-id>/update` | `{version}`; download that hub version, verify it and register it as pending with no grants, like an upload. `409` when the hub now lists another version or nothing newer |
 | `GET /native-extensions/<numeric-id>/package` | Download the immutable uploaded archive after digest verification |
 | `PUT /native-extensions/<numeric-id>/approval` | `{revision, trustedNativeUI, serviceReadEnabled, grants: [{capability, environmentIds, stackIds?}]}`; grants must be a subset of declared scopes |
 | `POST /native-extensions/<numeric-id>/disable` | Clear grants and native UI trust, set disabled |

@@ -16,6 +16,8 @@ import {
   useExtensions,
 } from '../../queries/useExtensions';
 
+import { ExtensionHub } from './ExtensionHub';
+import { ExtensionUpdates } from './ExtensionUpdates';
 import { UploadExtension } from './UploadExtension';
 import styles from './ExtensionsView.module.css';
 
@@ -66,6 +68,7 @@ function ExtensionAdministration() {
           never runs code or grants access.
         </Alert>
         {error && <Alert color="error">{error}</Alert>}
+        <ExtensionUpdates disabled={busy} />
         {extensions.isLoading && <p role="status">Loading extensions…</p>}
         {extensions.isError && (
           <Alert color="error">
@@ -121,6 +124,7 @@ function ExtensionAdministration() {
             actions.upload.mutateAsync({ file, signal })
           }
         />
+        <ExtensionHub disabled={busy} />
         <details className={styles.advanced}>
           <summary className="cursor-pointer font-semibold">
             Advanced: register a manifest manually

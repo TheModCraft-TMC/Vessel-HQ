@@ -118,6 +118,7 @@ type (
 		Rollback                  *bool
 		SnapshotInterval          *string
 		SecretSyncInterval        *string
+		ExtensionHubURL           *string
 		BaseURL                   *string
 		InitialMmapSize           *int
 		MaxBatchSize              *int
@@ -1594,8 +1595,8 @@ type (
 
 	// StackSecretSyncPath is the sync status of one Vault source and path
 	StackSecretSyncPath struct {
-		SourceID SourceID `json:"sourceId" example:"1"`
-		Path     string   `json:"path" example:"kv/apps/my-stack"`
+		SourceID SourceID             `json:"sourceId" example:"1"`
+		Path     string               `json:"path" example:"kv/apps/my-stack"`
 		State    StackSecretSyncState `json:"state" example:"synced"`
 		// Baseline says where DeployedVersions come from
 		Baseline StackSecretSyncBaseline `json:"baseline,omitempty" example:"deploy"`
@@ -2547,6 +2548,10 @@ const (
 
 	// DefaultSecretSyncInterval is the default interval between two sync checks of a stack's secret mappings
 	DefaultSecretSyncInterval = "5m"
+
+	// DefaultExtensionHubURL is the extension hub whose catalog.json offers updates
+	// for installed native extensions
+	DefaultExtensionHubURL = "https://themodcraft-tmc.github.io/Vessel-HQ-Extensions/"
 
 	// DefaultSnapshotInterval represents the default interval between each environment snapshot job
 	DefaultSnapshotInterval = "5m"

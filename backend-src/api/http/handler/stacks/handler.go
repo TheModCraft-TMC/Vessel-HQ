@@ -14,6 +14,7 @@ import (
 	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/docker/consts"
 	"github.com/portainer/portainer/api/gitops/scheduling"
+	"github.com/portainer/portainer/api/gitops/secretsync"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
@@ -21,7 +22,6 @@ import (
 	"github.com/portainer/portainer/api/internal/endpointutils"
 	"github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/api/logs"
-	"github.com/portainer/portainer/api/gitops/secretsync"
 	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/stackutils"
@@ -52,9 +52,9 @@ type Handler struct {
 	// UpdateHistory records image update history for Compose and Swarm deployments; nil disables it
 	UpdateHistory *updatehistory.Recorder
 	// DeployHistory records one entry per stack deployment attempt; nil disables it
-	DeployHistory   *deployhistory.Recorder
+	DeployHistory *deployhistory.Recorder
 	// SecretSync checks stacks' Vault secret mappings in the background; nil disables its endpoints
-	SecretSync *secretsync.Reconciler
+	SecretSync      *secretsync.Reconciler
 	teardownService teardown.Service
 }
 
