@@ -26,6 +26,10 @@ type Permission struct {
 	LabelPrefixes []string `json:"labelPrefixes,omitempty"`
 	// PublishPorts lets stacks.compose.deploy publish host ports.
 	PublishPorts bool `json:"publishPorts,omitempty"`
+	// AnyEnvironment is a manifest request only: the administrator chooses the
+	// environments at approval, and the grant lists them in EnvironmentIDs.
+	// It is limited to anyEnvironmentCapabilities without explicit stack IDs.
+	AnyEnvironment bool `json:"anyEnvironment,omitempty"`
 }
 
 // ComposeDeployCapability creates Compose stacks and rewrites the ones it created.
@@ -38,6 +42,17 @@ const LabelsReadCapability = "stacks.labels.read"
 
 // ownedStackCapabilities may use OwnedStacks instead of explicit stack IDs.
 var ownedStackCapabilities = []string{"stacks.delivery.read", "stacks.images.read", LabelsReadCapability}
+
+// anyEnvironmentCapabilities may request AnyEnvironment. Stack reads need
+// OwnedStacks with it, because stack IDs only mean something in one environment.
+var anyEnvironmentCapabilities = append([]string{ComposeDeployCapability}, ownedStackCapabilities...)
+
+// UI slots a package may declare.
+const (
+	PageSlot            = "extension.page"
+	AppDeliveryPageSlot = "app-delivery.page"
+	StackActionSlot     = "docker.stack.detail.action"
+)
 
 type UISlot struct {
 	ID    string `json:"id"`
@@ -107,7 +122,7 @@ func (m *Manifest) Validate() error {
 	if !slug.MatchString(m.ID) || strings.Contains(m.ID, "..") || strings.TrimSpace(m.Name) == "" || len(m.Name) > 128 || len(m.Version) == 0 || len(m.Version) > 64 || len(m.Description) > 4096 || m.APIVersion != "v1" || !digest.MatchString(m.PackageDigest) {
 		return errors.New("invalid manifest identity, version, API version, or package digest")
 	}
-	if err := validatePermissions(m.Permissions); err != nil {
+	if err := validatePermissions(m.Permissions, true); err != nil {
 		return err
 	}
 	if m.UI != nil {
@@ -122,7 +137,7 @@ func (m *Manifest) Validate() error {
 		}
 		seen := map[string]bool{}
 		for _, s := range m.UI.Slots {
-			if !slug.MatchString(s.ID) || seen[s.ID] || strings.TrimSpace(s.Title) == "" || len(s.Title) > 128 || (s.Slot != "extension.page" && s.Slot != "docker.stack.detail.action") {
+			if !slug.MatchString(s.ID) || seen[s.ID] || strings.TrimSpace(s.Title) == "" || len(s.Title) > 128 || (s.Slot != PageSlot && s.Slot != AppDeliveryPageSlot && s.Slot != StackActionSlot) {
 				return errors.New("invalid UI slot")
 			}
 			seen[s.ID] = true
@@ -140,7 +155,10 @@ func (m *Manifest) Validate() error {
 	}
 	return nil
 }
-func validatePermissions(ps []Permission) error {
+
+// validatePermissions checks manifest requests (requests true) or grants.
+// Only requests may leave the environments to the administrator.
+func validatePermissions(ps []Permission, requests bool) error {
 	if len(ps) > 32 {
 		return errors.New("too many permissions")
 	}
@@ -170,6 +188,14 @@ func validatePermissions(ps []Permission) error {
 		if p.PublishPorts && p.Capability != ComposeDeployCapability {
 			return errors.New("port publishing is only supported for Compose deployment")
 		}
+		if p.AnyEnvironment {
+			if !requests {
+				return errors.New("grants must list their environments")
+			}
+			if !slices.Contains(anyEnvironmentCapabilities, p.Capability) || len(p.EnvironmentIDs) != 0 || len(p.StackIDs) != 0 || (p.Capability != ComposeDeployCapability && !p.OwnedStacks) {
+				return errors.New("any-environment requests are only supported for Compose deployment and owned stack reads")
+			}
+		}
 		if isStackCapability(p.Capability) {
 			if (len(p.StackIDs) == 0 && !p.OwnedStacks) || len(p.StackIDs) > 1000 {
 				return errors.New("explicit stack scopes required")
@@ -189,7 +215,7 @@ func validatePermissions(ps []Permission) error {
 				return errors.New("native UI and extension storage permissions are global")
 			}
 		case ComposeDeployCapability, LabelsReadCapability, "environments.read", "containers.read", "stacks.read", "stacks.network.read", "stacks.traffic.read", "stacks.delivery.read", "stacks.gitops.sync", "stacks.images.read", "stacks.images.update", "stacks.images.configure", "stacks.images.auto-update":
-			if len(p.EnvironmentIDs) == 0 || len(p.EnvironmentIDs) > 1000 {
+			if (len(p.EnvironmentIDs) == 0 && !p.AnyEnvironment) || len(p.EnvironmentIDs) > 1000 {
 				return errors.New("explicit environment scope required")
 			}
 			ids := map[int]bool{}
@@ -211,7 +237,7 @@ func has(ps []Permission, capability string, environmentID int) bool {
 			if isGlobalCapability(capability) {
 				return environmentID == 0 && len(p.EnvironmentIDs) == 0
 			}
-			return environmentID > 0 && slices.Contains(p.EnvironmentIDs, environmentID)
+			return environmentID > 0 && (p.AnyEnvironment || slices.Contains(p.EnvironmentIDs, environmentID))
 		}
 	}
 	return false
@@ -226,7 +252,7 @@ func (a *Approval) ValidateFor(r Record) error {
 	if a.Revision != r.Revision {
 		return errors.New("manifest revision changed; review current manifest")
 	}
-	if err := validatePermissions(a.Grants); err != nil {
+	if err := validatePermissions(a.Grants, false); err != nil {
 		return err
 	}
 	for _, p := range a.Grants {
@@ -293,7 +319,7 @@ func requestedPermission(ps []Permission, capability string) *Permission {
 // Grant returns the approved grant for capability in environmentID, or nil.
 // Approval only stores grants that are subsets of the manifest request.
 func Grant(r Record, capability string, environmentID int) *Permission {
-	if r.Status != "approved" || r.Manifest.Validate() != nil || validatePermissions(r.Grants) != nil || !has(r.Manifest.Permissions, capability, environmentID) {
+	if r.Status != "approved" || r.Manifest.Validate() != nil || validatePermissions(r.Grants, false) != nil || !has(r.Manifest.Permissions, capability, environmentID) {
 		return nil
 	}
 	for i := range r.Grants {
@@ -336,7 +362,7 @@ func Authorize(r Record, capability string, environmentID int) error {
 	if isStackCapability(capability) {
 		return ErrDenied
 	}
-	if r.Status != "approved" || r.Manifest.Validate() != nil || validatePermissions(r.Grants) != nil || !has(r.Manifest.Permissions, capability, environmentID) || !has(r.Grants, capability, environmentID) {
+	if r.Status != "approved" || r.Manifest.Validate() != nil || validatePermissions(r.Grants, false) != nil || !has(r.Manifest.Permissions, capability, environmentID) || !has(r.Grants, capability, environmentID) {
 		return ErrDenied
 	}
 	if capability == "ui.native" && !r.TrustedNativeUI {
@@ -358,7 +384,7 @@ func AuthorizeStackCapability(r Record, capability string, environmentID, stackI
 	if !isStackCapability(capability) {
 		return ErrDenied
 	}
-	if r.Status != "approved" || r.Manifest.Validate() != nil || validatePermissions(r.Grants) != nil || stackID <= 0 {
+	if r.Status != "approved" || r.Manifest.Validate() != nil || validatePermissions(r.Grants, false) != nil || stackID <= 0 {
 		return ErrDenied
 	}
 	for _, permissions := range [][]Permission{r.Manifest.Permissions, r.Grants} {

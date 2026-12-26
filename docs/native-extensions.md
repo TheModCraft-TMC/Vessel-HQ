@@ -309,8 +309,8 @@ IDs). `environments.read` has a real metadata RPC; container/stack reads remain
 reviewable declarations without runtime methods. Unknown capabilities are denied.
 `stacks.network.read` and `stacks.traffic.read` additionally require explicit positive `stackIds` as well
 as `environmentIds`, both declared and individually approved. It has no unattended
-machine access. Supported UI slots are `extension.page` and
-`docker.stack.detail.action`.
+machine access. Supported UI slots are `extension.page`, `app-delivery.page`
+and `docker.stack.detail.action`.
 See the reference manifest for the optional `ui.entry`/`ui.slots` shape.
 
 Authenticated users may request `GET /native-extensions/slots?environmentId=X&stackId=Y`
@@ -496,6 +496,35 @@ for the allowed Compose profile.
 
 An approved package that has both an `extension.page` and a
 `docker.stack.detail.action` slot now also renders as a page.
+
+### Environments chosen at approval
+
+A request for `stacks.compose.deploy`, or for a stack read with
+`"ownedStacks": true`, can leave the environments to the administrator:
+
+```json
+{ "capability": "stacks.compose.deploy", "environmentIds": [], "anyEnvironment": true, "labelPrefixes": ["example."] }
+{ "capability": "stacks.labels.read", "environmentIds": [], "anyEnvironment": true, "ownedStacks": true, "labelPrefixes": ["example."] }
+```
+
+The approval screen then lists every environment, and the saved grant names the
+ones the administrator ticked. Grants never carry `anyEnvironment`. Explicit
+`stackIds` cannot be combined with it, because a stack ID belongs to one
+environment. A package that lists IDs keeps working as before: the administrator
+can only approve those.
+
+`compose.ownedStacks()` also returns `environments` (ID and name) for the
+environments the extension may deploy to.
+
+### App Delivery pages
+
+A slot with `"slot": "app-delivery.page"` adds an item with the slot's title
+under **App Delivery** in the sidebar, at `/apps/<extension-id>/<slot-id>`. It
+shows for administrators when the package is approved, trusted and built into
+the console, with the same checks as the preview under Extensions. All page slots
+of a package render its one default export; the host passes the slot ID as
+`props.slot`, so a package with several pages switches on it. The preview under
+Extensions passes the first page slot.
 
 ## Stack delivery extensions (development)
 

@@ -28,6 +28,11 @@ export interface ExtensionPermission {
   labelPrefixes?: string[];
   /** `stacks.compose.deploy` only: allows `ports:` that publish on the host. */
   publishPorts?: boolean;
+  /**
+   * Manifest requests only: the administrator chooses the environments at
+   * approval. `environmentIds` is empty in the request and lists them in the grant.
+   */
+  anyEnvironment?: boolean;
 }
 
 export interface ExtensionManifest {
@@ -54,7 +59,10 @@ export interface ExtensionManifest {
     slots: {
       id: string;
       title: string;
-      slot: 'extension.page' | 'docker.stack.detail.action';
+      slot:
+        | 'extension.page'
+        | 'app-delivery.page'
+        | 'docker.stack.detail.action';
     }[];
   };
   backend?: {

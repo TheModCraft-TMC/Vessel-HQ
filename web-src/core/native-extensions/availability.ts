@@ -4,6 +4,10 @@ import { nativeExtensionRegistrations } from './generated/registrations';
 import type { NativeExtensionRegistration } from './types';
 
 export const stackActionSlot = 'docker.stack.detail.action';
+/** A page listed under App Delivery in the sidebar. */
+export const appDeliveryPageSlot = 'app-delivery.page';
+/** Slots that render the package's page component. */
+export const pageSlots = ['extension.page', appDeliveryPageSlot];
 
 /** The server lists stack cards only for stacks with this grant. */
 const stackCardCapability = 'stacks.network.read';

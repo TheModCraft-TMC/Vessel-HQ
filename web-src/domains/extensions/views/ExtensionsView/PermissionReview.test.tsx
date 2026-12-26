@@ -6,6 +6,14 @@ import type { ExtensionRecord } from '../../models/types';
 
 import { PermissionReview } from './PermissionReview';
 
+const environmentList = vi.hoisted(() => ({
+  isLoading: false,
+  environments: [] as { Id: number; Name: string }[],
+}));
+vi.mock('@/domains/environments', () => ({
+  useEnvironmentList: () => environmentList,
+}));
+
 const extension: ExtensionRecord = {
   id: 1,
   manifest: {
@@ -792,4 +800,60 @@ it('asks for the Compose acknowledgement again when saved Compose access widens'
   expect(acknowledgement).not.toBeChecked();
   expect(save).toBeDisabled();
   expect(onApprove).not.toHaveBeenCalled();
+});
+
+it('lets the administrator choose environments for an any-environment request', async () => {
+  environmentList.environments = [
+    { Id: 2, Name: 'builders' },
+    { Id: 5, Name: 'edge-site' },
+  ];
+  const onApprove = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  render(
+    <PermissionReview
+      extension={{
+        ...extension,
+        manifest: {
+          ...extension.manifest,
+          permissions: [
+            { capability: 'ui.native', environmentIds: [] },
+            {
+              capability: 'stacks.compose.deploy',
+              environmentIds: [],
+              anyEnvironment: true,
+              labelPrefixes: ['nexcore.'],
+            },
+          ],
+        },
+      }}
+      busy={false}
+      onCancel={vi.fn()}
+      onApprove={onApprove}
+    />
+  );
+
+  await user.click(
+    screen.getByLabelText('stacks.compose.deploy — environment edge-site (5)')
+  );
+  await user.click(
+    screen.getByLabelText(
+      'I understand Compose deploy is close to root on these hosts.'
+    )
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Save permission approval' })
+  );
+
+  expect(onApprove).toHaveBeenCalledWith(
+    expect.objectContaining({
+      grants: [
+        {
+          capability: 'stacks.compose.deploy',
+          environmentIds: [5],
+          labelPrefixes: ['nexcore.'],
+        },
+      ],
+    })
+  );
+  environmentList.environments = [];
 });

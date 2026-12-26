@@ -257,3 +257,58 @@ it('does not claim Compose deployment for a page that only reads labels', async 
   expect(await screen.findByText('Inspector native content')).toBeVisible();
   expect(screen.getByRole('status')).not.toHaveTextContent('Compose');
 });
+
+describe('app-delivery pages', () => {
+  const repos = {
+    id: 'repos',
+    title: 'Repositories',
+    slot: 'app-delivery.page' as const,
+  };
+
+  it('renders the requested slot and tells the page which one it is', async () => {
+    load.mockResolvedValue({
+      default: ({ slot }: { slot: string }) => <div>slot {slot}</div>,
+    });
+    nativeExtensionRegistrations[0].slots = [repos];
+    setQuery([
+      record({
+        manifest: {
+          ...record().manifest,
+          ui: { entry: 'ui/index.tsx', slots: [repos] },
+        },
+      }),
+    ]);
+    render(<NativeExtensionPreview extensionId={extensionId} slotId="repos" />);
+    expect(await screen.findByText('slot repos')).toBeVisible();
+  });
+
+  it('does not load code for a slot the console did not build', () => {
+    setQuery([
+      record({
+        manifest: {
+          ...record().manifest,
+          ui: { entry: 'ui/index.tsx', slots: [repos] },
+        },
+      }),
+    ]);
+    render(<NativeExtensionPreview extensionId={extensionId} slotId="repos" />);
+    expect(
+      screen.getByText(
+        'This extension page is not available in this console build.'
+      )
+    ).toBeVisible();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('refuses an extension.page slot as an app-delivery page', () => {
+    render(
+      <NativeExtensionPreview extensionId={extensionId} slotId="overview" />
+    );
+    expect(
+      screen.getByText(
+        'This extension page is not available in this console build.'
+      )
+    ).toBeVisible();
+    expect(load).not.toHaveBeenCalled();
+  });
+});

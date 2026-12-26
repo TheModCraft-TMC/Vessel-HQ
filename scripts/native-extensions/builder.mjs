@@ -186,7 +186,7 @@ function validateManifest(manifest, entries) {
   }
   const seen = new Set();
   for (const permission of manifest.permissions) {
-    if (!permission || Object.keys(permission).some((key) => !['capability', 'environmentIds', 'stackIds', 'ownedStacks', 'labelPrefixes', 'publishPorts'].includes(key))) fail('Unsupported permission fields');
+    if (!permission || Object.keys(permission).some((key) => !['capability', 'environmentIds', 'stackIds', 'ownedStacks', 'labelPrefixes', 'publishPorts', 'anyEnvironment'].includes(key))) fail('Unsupported permission fields');
     if (seen.has(permission.capability) || !['ui.native', 'environments.read', 'containers.read', 'stacks.read', 'stacks.network.read', 'stacks.traffic.read', 'stacks.delivery.read', 'stacks.gitops.sync', 'stacks.images.read', 'stacks.images.update', 'stacks.images.configure', 'stacks.images.auto-update', 'stacks.compose.deploy', 'stacks.labels.read', 'storage.read', 'storage.write', 'storage.service.read', 'storage.service.write', 'settings.service.read', 'settings.service.secrets.read'].includes(permission.capability))
       fail('Invalid or duplicate capability');
     seen.add(permission.capability);
@@ -195,9 +195,19 @@ function validateManifest(manifest, entries) {
       permission.environmentIds.length > 1000 ||
       permission.environmentIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
       new Set(permission.environmentIds).size !== permission.environmentIds.length ||
-      (['ui.native', 'storage.read', 'storage.write', 'storage.service.read', 'storage.service.write', 'settings.service.read', 'settings.service.secrets.read'].includes(permission.capability) ? permission.environmentIds.length !== 0 : permission.environmentIds.length === 0)
+      (['ui.native', 'storage.read', 'storage.write', 'storage.service.read', 'storage.service.write', 'settings.service.read', 'settings.service.secrets.read'].includes(permission.capability) ? permission.environmentIds.length !== 0 : permission.environmentIds.length === 0 && permission.anyEnvironment !== true)
     )
       fail('Explicit valid permission scopes required');
+    // The administrator picks the environments at approval. Stack reads need
+    // ownedStacks with it: stack IDs only mean something in one environment.
+    if (
+      permission.anyEnvironment !== undefined &&
+      (permission.anyEnvironment !== true ||
+        permission.environmentIds.length !== 0 ||
+        permission.stackIds !== undefined ||
+        !(permission.capability === 'stacks.compose.deploy' || (ownedStackCapabilities.includes(permission.capability) && permission.ownedStacks === true)))
+    )
+      fail('anyEnvironment is only supported for Compose deployment and owned stack reads, without explicit scopes');
     validateComposeScopes(permission);
     if (['stacks.network.read', 'stacks.traffic.read', 'stacks.delivery.read', 'stacks.gitops.sync', 'stacks.images.read', 'stacks.images.update', 'stacks.images.configure', 'stacks.images.auto-update', 'stacks.labels.read'].includes(permission.capability)) {
       if (permission.ownedStacks === true && permission.stackIds === undefined) continue;
@@ -230,7 +240,7 @@ function validateManifest(manifest, entries) {
       typeof slot.id !== 'string' ||
       !/^[a-z0-9][a-z0-9.-]{1,126}[a-z0-9]$/.test(slot.id) ||
       slots.has(slot.id) ||
-      !['extension.page', 'docker.stack.detail.action'].includes(slot.slot) ||
+      !['extension.page', 'app-delivery.page', 'docker.stack.detail.action'].includes(slot.slot) ||
       typeof slot.title !== 'string' ||
       !slot.title.trim() ||
       Buffer.byteLength(slot.title) > 128
