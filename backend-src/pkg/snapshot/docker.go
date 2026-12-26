@@ -145,7 +145,6 @@ func dockerSnapshotContainers(snapshot *portainer.DockerSnapshot, cli *client.Cl
 	stacks := make(map[string]struct{})
 	gpuUseSet := make(map[string]struct{})
 	gpuUseAll := false
-	containerEnvs := make(map[string][]string)
 
 	for _, container := range containers {
 		for k, v := range container.Labels {
@@ -158,7 +157,8 @@ func dockerSnapshotContainers(snapshot *portainer.DockerSnapshot, cli *client.Cl
 			continue
 		}
 
-		// Snapshot GPUs and Env
+		// Snapshot GPUs. Container environment values are not stored: they can hold
+		// secrets, and snapshots end up in the database and in backups
 		responseResult, err := cli.ContainerInspect(ctx, container.ID, client.ContainerInspectOptions{})
 		response := responseResult.Container
 		if err != nil && !snapshot.Swarm {
@@ -177,8 +177,6 @@ func dockerSnapshotContainers(snapshot *portainer.DockerSnapshot, cli *client.Cl
 
 			continue
 		}
-
-		containerEnvs[container.ID] = response.Config.Env
 
 		var gpuOptions *dockercontainer.DeviceRequest
 
@@ -227,7 +225,7 @@ func dockerSnapshotContainers(snapshot *portainer.DockerSnapshot, cli *client.Cl
 	snapshot.StackCount += len(stacks)
 
 	for _, container := range containers {
-		snapshot.SnapshotRaw.Containers = append(snapshot.SnapshotRaw.Containers, portainer.DockerContainerSnapshot{Summary: container, Env: containerEnvs[container.ID]})
+		snapshot.SnapshotRaw.Containers = append(snapshot.SnapshotRaw.Containers, portainer.DockerContainerSnapshot{Summary: container})
 	}
 
 	return nil

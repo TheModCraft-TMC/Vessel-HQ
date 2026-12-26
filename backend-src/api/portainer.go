@@ -238,11 +238,11 @@ type (
 		NetworkUsage float64 `json:"NetworkUsage,omitempty"`
 	}
 
-	// DockerContainerSnapshot is an extent of Docker's Container struct
-	// It contains some information of Docker's ContainerJSON struct
+	// DockerContainerSnapshot is the stored form of a container in a Docker snapshot.
+	// It has no environment values on purpose: they can hold secrets, and snapshots
+	// are kept in the database and in backups (#408)
 	DockerContainerSnapshot struct {
 		container.Summary
-		Env []string `json:"Env,omitempty"` // EE-5240
 	}
 
 	// DockerSnapshotRaw represents all the information related to a snapshot as returned by the Docker API
