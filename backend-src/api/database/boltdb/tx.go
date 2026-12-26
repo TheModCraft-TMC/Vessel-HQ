@@ -23,6 +23,9 @@ func (tx *DbTransaction) SetServiceName(bucketName string) error {
 
 func (tx *DbTransaction) GetObject(bucketName string, key []byte, object any) error {
 	bucket := tx.tx.Bucket([]byte(bucketName))
+	if bucket == nil {
+		return fmt.Errorf("%w (bucket=%s, key=%s)", dserrors.ErrObjectNotFound, bucketName, keyToString(key))
+	}
 
 	value := bucket.Get(key)
 	if value == nil {
@@ -34,6 +37,9 @@ func (tx *DbTransaction) GetObject(bucketName string, key []byte, object any) er
 
 func (tx *DbTransaction) GetRawBytes(bucketName string, key []byte) ([]byte, error) {
 	bucket := tx.tx.Bucket([]byte(bucketName))
+	if bucket == nil {
+		return nil, fmt.Errorf("%w (bucket=%s, key=%s)", dserrors.ErrObjectNotFound, bucketName, keyToString(key))
+	}
 
 	value := bucket.Get(key)
 	if value == nil {
@@ -53,10 +59,11 @@ func (tx *DbTransaction) GetRawBytes(bucketName string, key []byte) ([]byte, err
 
 func (tx *DbTransaction) KeyExists(bucketName string, key []byte) (bool, error) {
 	bucket := tx.tx.Bucket([]byte(bucketName))
+	if bucket == nil {
+		return false, nil
+	}
 
-	value := bucket.Get(key)
-
-	return value != nil, nil
+	return bucket.Get(key) != nil, nil
 }
 
 func (tx *DbTransaction) UpdateObject(bucketName string, key []byte, object any) error {

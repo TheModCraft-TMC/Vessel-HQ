@@ -84,6 +84,34 @@ its group to connect and that its group is limited to users trusted to
 administer the engine. Agent-based and remote API connections need no socket
 group change.
 
+## Migrate from upstream Portainer
+
+Vessel HQ opens a Portainer CE data volume whose schema is Portainer 2.45.0 or
+older. On first start it backs up the database, runs the standard migrations
+and restores the backup if a migration fails; users, environments, stacks and
+settings are kept.
+
+Vessel refuses, before writing anything:
+
+- a volume from a newer Portainer (2.45.1 and later, including 3.x): the log
+  names the version found and the version supported;
+- a Portainer Business Edition volume.
+
+To migrate:
+
+1. Stop the Portainer container and archive the volume with its ownership and
+   modes, for example
+   `docker run --rm -v portainer_data:/data -v "$PWD":/backup alpine tar -C /data -czpf /backup/portainer_data.tar.gz .`.
+2. Upstream Portainer runs as root, Vessel as UID and GID `10001`: change the
+   ownership of the volume's files, for example
+   `docker run --rm -v portainer_data:/data alpine chown -R 10001:10001 /data`.
+3. Start Vessel with the same volume at `/data`, and add the Docker socket's
+   group as described in [the non-root runtime](#upgrade-to-the-non-root-runtime).
+4. Sign in with an existing user. A second start keeps the migrated data.
+
+To go back, stop Vessel, restore the archive into the volume with its original
+ownership, and start Portainer again.
+
 ## Node 4 deployment
 
 Node 4 runs the AMD64 image as a standalone Docker container named `portainer`. Preserve these runtime settings during replacement:

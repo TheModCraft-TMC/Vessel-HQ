@@ -58,6 +58,10 @@ func (store *Store) Open() (newStore bool, err error) {
 		return false, err
 	}
 
+	if err := checkSchemaVersion(store.connection); err != nil {
+		return false, err
+	}
+
 	if err := store.initServices(); err != nil {
 		return false, err
 	}
