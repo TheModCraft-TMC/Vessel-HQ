@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"reflect"
 	"regexp"
 	"strings"
 )
@@ -300,7 +301,7 @@ func decodePackageManifest(data []byte, manifest *Manifest) error {
 	if err := json.Unmarshal(data, &top); err != nil {
 		return err
 	}
-	if err := exactFields(top, "id", "name", "version", "description", "apiVersion", "packageDigest", "permissions", "ui", "backend", "settings"); err != nil {
+	if err := exactFields(top, jsonFields[Manifest]()...); err != nil {
 		return err
 	}
 	if value := top["settings"]; value != nil && string(value) != "null" {
@@ -308,7 +309,7 @@ func decodePackageManifest(data []byte, manifest *Manifest) error {
 		if err := json.Unmarshal(value, &schema); err != nil {
 			return err
 		}
-		if err := exactFields(schema, "fields"); err != nil {
+		if err := exactFields(schema, jsonFields[SettingsSchema]()...); err != nil {
 			return err
 		}
 		var fields map[string]map[string]json.RawMessage
@@ -316,7 +317,7 @@ func decodePackageManifest(data []byte, manifest *Manifest) error {
 			return err
 		}
 		for _, field := range fields {
-			if err := exactFields(field, "type", "required", "secret", "enum"); err != nil {
+			if err := exactFields(field, jsonFields[SettingField]()...); err != nil {
 				return err
 			}
 		}
@@ -328,7 +329,7 @@ func decodePackageManifest(data []byte, manifest *Manifest) error {
 		}
 	}
 	for _, permission := range permissions {
-		if err := exactFields(permission, "capability", "environmentIds", "stackIds", "ownedStacks", "labelPrefixes", "publishPorts"); err != nil {
+		if err := exactFields(permission, jsonFields[Permission]()...); err != nil {
 			return err
 		}
 	}
@@ -337,7 +338,7 @@ func decodePackageManifest(data []byte, manifest *Manifest) error {
 		if err := json.Unmarshal(value, &ui); err != nil {
 			return err
 		}
-		if err := exactFields(ui, "entry", "slots"); err != nil {
+		if err := exactFields(ui, jsonFields[UI]()...); err != nil {
 			return err
 		}
 		var slots []map[string]json.RawMessage
@@ -345,7 +346,7 @@ func decodePackageManifest(data []byte, manifest *Manifest) error {
 			return err
 		}
 		for _, slot := range slots {
-			if err := exactFields(slot, "id", "title", "slot"); err != nil {
+			if err := exactFields(slot, jsonFields[UISlot]()...); err != nil {
 				return err
 			}
 		}
@@ -355,12 +356,27 @@ func decodePackageManifest(data []byte, manifest *Manifest) error {
 		if err := json.Unmarshal(value, &backend); err != nil {
 			return err
 		}
-		if err := exactFields(backend, "type", "entrypoints"); err != nil {
+		if err := exactFields(backend, jsonFields[Backend]()...); err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+// jsonFields lists the JSON names of T's fields, so the exact-name check
+// cannot fall behind a field added to the manifest types.
+func jsonFields[T any]() []string {
+	t := reflect.TypeFor[T]()
+	names := make([]string, 0, t.NumField())
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		if name != "" && name != "-" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func exactFields(value map[string]json.RawMessage, allowed ...string) error {
 	for key := range value {
 		found := false

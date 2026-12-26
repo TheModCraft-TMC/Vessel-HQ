@@ -196,3 +196,32 @@ func TestPackageComposeScopes(t *testing.T) {
 	_, err = InspectPackage(makeArchive(t, inputs))
 	require.Error(t, err)
 }
+
+// The Node builder accepts anyEnvironment, so the server's exact-name check must too.
+func TestPackageAnyEnvironmentRequest(t *testing.T) {
+	inputs := referenceInputs(t)
+	var manifest Manifest
+	require.NoError(t, json.Unmarshal(inputs[0].data, &manifest))
+	manifest.Permissions = append(manifest.Permissions,
+		Permission{Capability: ComposeDeployCapability, EnvironmentIDs: []int{}, AnyEnvironment: true, LabelPrefixes: []string{"example."}},
+		Permission{Capability: LabelsReadCapability, EnvironmentIDs: []int{}, AnyEnvironment: true, OwnedStacks: true, LabelPrefixes: []string{"example."}},
+	)
+	var err error
+	inputs[0].data, err = json.Marshal(manifest)
+	require.NoError(t, err)
+	bundle, err := InspectPackage(makeArchive(t, inputs))
+	require.NoError(t, err)
+	require.Equal(t, manifest.Permissions, bundle.Manifest.Permissions)
+	inputs[0].data = bytes.ReplaceAll(inputs[0].data, []byte(`"anyEnvironment"`), []byte(`"AnyEnvironment"`))
+	_, err = InspectPackage(makeArchive(t, inputs))
+	require.ErrorContains(t, err, `unsupported manifest field "AnyEnvironment"`)
+}
+
+func TestJSONFieldsSkipsIgnoredFields(t *testing.T) {
+	type sample struct {
+		Kept    string `json:"kept,omitempty"`
+		Ignored string `json:"-"`
+		Bare    string
+	}
+	require.Equal(t, []string{"kept"}, jsonFields[sample]())
+}
