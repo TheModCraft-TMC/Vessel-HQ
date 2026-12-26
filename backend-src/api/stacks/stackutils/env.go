@@ -193,9 +193,9 @@ const (
 //
 // A file with the marker is always Vessel's, also in a project folder no stack uses any more.
 // Older versions wrote files without the marker for each Compose stack with variables or secret
-// mappings; those are removed too. When such a stack's variables were cleared later, its old file
-// cannot be told from one the stack's own files ship: removeUnsure removes it (for a backup),
-// otherwise it is kept and logged. Project folders are found from the stack ID, so a moved or
+// mappings; those are removed too. When a Git or app template stack's variables were cleared later,
+// its old file cannot be told from one the stack's own files ship: removeUnsure removes it (for a
+// backup), otherwise it is kept, and both cases log a warning that names the stack. Project folders are found from the stack ID, so a moved or
 // restored data folder works, and the previous Git checkout next to each is covered.
 func RemoveGeneratedEnvFiles(stacks []portainer.Stack, dataRoot string, removeUnsure bool) error {
 	composeRoot := filesystem.JoinPaths(dataRoot, filesystem.ComposeStorePath)
@@ -230,12 +230,12 @@ func RemoveGeneratedEnvFiles(stacks []portainer.Stack, dataRoot string, removeUn
 
 		remove := owner == envFileVessel || (owner == envFileUnsure && removeUnsure)
 		if owner == envFileUnsure {
+			logger := log.Warn().Int("stack_id", int(stack.ID)).Str("stack_name", stack.Name).Str("folder", "compose/"+entry.Name())
 			if removeUnsure {
-				log.Warn().Int("stack_id", int(stack.ID)).Str("stack_name", stack.Name).
-					Msg("left stack.env out of the backup, as it may hold values an older version wrote; the stack's files may also ship it")
+				logger.Msgf("left the stack.env of stack %q (ID %d) out of the backup: it may hold values an older version wrote, or come from the stack's own files", stack.Name, stack.ID)
 			} else {
-				log.Warn().Int("stack_id", int(stack.ID)).Str("stack_name", stack.Name).Str("path", path).
-					Msg("stack.env may hold values an older version wrote for this stack; remove it if the stack's files do not ship it")
+				logger.Str("path", path).
+					Msgf("kept the stack.env of stack %q (ID %d), which may hold values an older version wrote; if the stack's files do not ship it, remove it (see docs/vault-integration/troubleshooting.md)", stack.Name, stack.ID)
 			}
 		}
 
@@ -280,18 +280,16 @@ func envFileOwnerOf(path string, stack *portainer.Stack) (envFileOwner, error) {
 		return envFileVessel, nil
 	}
 
-	if stack.WorkflowID == 0 {
-		if !stack.FromAppTemplate && stack.GitCheckoutCommit == "" {
-			// An editor, upload or project stack: its own files are Compose files only, and
-			// detaching a Git stack sets FromAppTemplate
-			return envFileVessel, nil
-		}
-
-		// A Git stack detached from its repository, or an app template stack
-		return envFileUnsure, nil
+	if stack.WorkflowID == 0 && !stack.FromAppTemplate && stack.GitCheckoutCommit == "" {
+		// An editor, upload or project stack: its own files are Compose files only, and
+		// detaching a Git stack sets FromAppTemplate
+		return envFileVessel, nil
 	}
 
-	return envFileProject, nil
+	// A Git stack (attached or detached) or an app template stack with no variables left: its
+	// repository may ship the file, or an older version wrote it before the variables were
+	// cleared. The checkout keeps no .git to compare against, so keep it and warn
+	return envFileUnsure, nil
 }
 
 func hasGeneratedEnvFileMarker(path string) (bool, error) {

@@ -133,7 +133,7 @@ function Versions({ entry }: { entry: StackSecretSyncPath }) {
   const observed = entry.observedVersions ?? {};
   const names = Array.from(
     new Set([...Object.keys(deployed), ...Object.keys(observed)])
-  ).sort();
+  ).sort((a, b) => a.localeCompare(b));
 
   if (names.length === 0) {
     return (
