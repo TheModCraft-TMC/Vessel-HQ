@@ -4,7 +4,7 @@ set -euo pipefail
 repository_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 release_version=$(tr -d '[:space:]' < "$repository_root/RELEASE_VERSION")
 
-if [[ ! "$release_version" =~ ^[0-9]+(\.[0-9]+){2,}(-beta\.[1-9][0-9]*)?$ ]]; then
+if [[ ! "$release_version" =~ ^[0-9]+(\.[0-9]+){2,}(-beta\.[1-9][0-9]*(\.(0|[1-9][0-9]*))*)?$ ]]; then
   echo "Invalid maintained release version: $release_version" >&2
   exit 1
 fi

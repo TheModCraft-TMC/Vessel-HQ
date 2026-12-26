@@ -6,7 +6,7 @@ version=${2:?version required}
 digest=${3:?index digest required}
 shift 3
 (( $# > 0 )) || { echo 'At least one destination is required' >&2; exit 1; }
-[[ "$version" =~ ^[0-9]+(\.[0-9]+){2,}(-beta\.[1-9][0-9]*)?$ ]]
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){2,}(-beta\.[1-9][0-9]*(\.(0|[1-9][0-9]*))*)?$ ]]
 [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
 channel=latest
 [[ "$version" != *-beta.* ]] || channel=beta

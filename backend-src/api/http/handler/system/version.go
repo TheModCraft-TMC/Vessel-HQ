@@ -213,16 +213,25 @@ func serverVersion(imageTag, releaseVersion string) string {
 func parseMaintainedVersion(version string) ([]uint64, bool, bool) {
 	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
 	base, beta, isBeta := strings.Cut(version, "-beta.")
-	if isBeta {
-		if beta == "" || beta[0] < '1' || beta[0] > '9' {
-			return nil, false, false
-		}
-		if _, err := strconv.ParseUint(beta, 10, 64); err != nil {
-			return nil, false, false
-		}
+	if isBeta && !validBetaNumber(beta) {
+		return nil, false, false
 	}
 	parts, valid := parseNumericVersion(base)
 	return parts, isBeta, valid
+}
+
+// validBetaNumber accepts N or N.M... (such as 7 or 7.2): numeric parts without
+// leading zeros, the first one positive.
+func validBetaNumber(beta string) bool {
+	for i, part := range strings.Split(beta, ".") {
+		if part == "" || (part[0] == '0' && (i == 0 || len(part) > 1)) {
+			return false
+		}
+		if _, err := strconv.ParseUint(part, 10, 64); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func parseNumericVersion(version string) ([]uint64, bool) {
