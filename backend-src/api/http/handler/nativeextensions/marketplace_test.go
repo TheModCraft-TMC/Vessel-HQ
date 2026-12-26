@@ -249,3 +249,113 @@ func TestNewerVersion(t *testing.T) {
 		require.Equal(t, tc.newer, newerVersion(tc.installed, tc.available), "%s -> %s", tc.installed, tc.available)
 	}
 }
+
+func runInstall(t *testing.T, h *Handler, extensionID, version string) (domain.Record, *httptestError) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	r := adminRequest(http.MethodPost, "/native-extensions/hub/install", `{"extensionId":"`+extensionID+`","version":"`+version+`"}`)
+	if err := h.install(w, r); err != nil {
+		return domain.Record{}, &httptestError{err.StatusCode, err.Message}
+	}
+	if w.Code != http.StatusOK {
+		return domain.Record{}, &httptestError{w.Code, w.Body.String()}
+	}
+	var record domain.Record
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &record))
+	return record, nil
+}
+
+func emptyHubHandler(t *testing.T, hubURL string) *Handler {
+	t.Helper()
+	_, store := datastore.MustNewTestStore(t, true, false)
+	return &Handler{DataStore: store, FileService: packageFileService{root: t.TempDir()}, HubURL: hubURL}
+}
+
+func TestInstallRegistersHubPackageAsPending(t *testing.T) {
+	hub := newFakeHub(t)
+	h := emptyHubHandler(t, hub.URL+"/hub/")
+	archive := versionedFixture(t, "0.2.0")
+	hub.offer("0.2.0", "packages/b.vesselhq", archive)
+
+	installed, failure := runInstall(t, h, "environment-summary", "0.2.0")
+	require.Nil(t, failure)
+	require.NotZero(t, installed.ID)
+	require.Equal(t, 1, installed.Revision)
+	require.Equal(t, "0.2.0", installed.Manifest.Version)
+	require.Equal(t, "pending_approval", installed.Status)
+	require.Empty(t, installed.Grants)
+	require.True(t, installed.PackageAvailable)
+	require.Equal(t, "sha256:"+checksum(archive), installed.ArchiveDigest)
+
+	_, failure = runInstall(t, h, "environment-summary", "0.2.0")
+	require.NotNil(t, failure)
+	require.Equal(t, http.StatusConflict, failure.status, "installing twice is refused; Update replaces")
+}
+
+func TestInstallRefusesUntrustedHubAnswers(t *testing.T) {
+	good := versionedFixture(t, "0.2.0")
+	for name, tc := range map[string]struct {
+		id, version string
+		prepare     func(*fakeHub)
+		status      int
+	}{
+		"hub moved on":   {"environment-summary", "0.1.0", func(hub *fakeHub) { hub.offer("0.2.0", "packages/b.vesselhq", good) }, http.StatusConflict},
+		"not in catalog": {"other", "0.2.0", func(hub *fakeHub) { hub.offer("0.2.0", "packages/b.vesselhq", good) }, http.StatusNotFound},
+		"checksum mismatch": {"environment-summary", "0.2.0", func(hub *fakeHub) {
+			hub.offer("0.2.0", "packages/b.vesselhq", good)
+			hub.catalog.Entries[0].SHA256 = checksum(nil)
+		}, http.StatusBadGateway},
+		"archive elsewhere": {"environment-summary", "0.2.0", func(hub *fakeHub) { hub.offer("0.2.0", "//attacker.example/b.vesselhq", good) }, http.StatusBadGateway},
+		"package mislabeled": {"environment-summary", "0.2.0", func(hub *fakeHub) {
+			hub.offer("0.2.0", "packages/b.vesselhq", versionedFixture(t, "0.3.0"))
+		}, http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hub := newFakeHub(t)
+			h := emptyHubHandler(t, hub.URL+"/hub/")
+			tc.prepare(hub)
+			_, failure := runInstall(t, h, tc.id, tc.version)
+			require.NotNil(t, failure)
+			require.Equal(t, tc.status, failure.status, failure.message)
+			records, err := h.DataStore.NativeExtension().ReadAll()
+			require.NoError(t, err)
+			require.Empty(t, records, "a refused install registers nothing")
+		})
+	}
+}
+
+func TestInstallIsOffWithoutHub(t *testing.T) {
+	h := emptyHubHandler(t, "")
+	_, failure := runInstall(t, h, "environment-summary", "0.2.0")
+	require.NotNil(t, failure)
+	require.Equal(t, http.StatusNotFound, failure.status)
+}
+
+func TestPersistRegistrationAtRefusesExistingInstall(t *testing.T) {
+	h, record := updateTestHandler(t, "")
+	_, err := h.persistRegistrationAt(adminRequest(http.MethodPost, "/", ""), record.Manifest, true, record.ArchiveDigest, "extension.install", expectNotRegistered)
+	require.ErrorContains(t, err, "already installed")
+}
+
+func TestHubCatalogMarksInstalledExtensions(t *testing.T) {
+	hub := newFakeHub(t)
+	h, record := updateTestHandler(t, hub.URL+"/hub")
+	hub.offer("0.2.0", "packages/b.vesselhq", versionedFixture(t, "0.2.0"))
+	hub.catalog.Entries[0].Category = "Environment"
+	hub.catalog.Entries = append(hub.catalog.Entries, hubEntry{ID: "persistent-notes", Name: "Persistent notes", Version: "1.0.0", Description: "Notes", Archive: "packages/n.vesselhq", SHA256: checksum(nil)})
+
+	w := httptest.NewRecorder()
+	require.Nil(t, h.hubCatalog(w, adminRequest(http.MethodGet, "/native-extensions/hub", "")))
+	var result HubCatalog
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	require.True(t, result.Enabled)
+	require.Equal(t, []HubExtension{
+		{ExtensionID: "environment-summary", Name: "Environment summary", Version: "0.2.0", Category: "Environment", InstalledID: record.ID, InstalledVersion: "0.1.0", UpdateAvailable: true},
+		{ExtensionID: "persistent-notes", Name: "Persistent notes", Version: "1.0.0", Description: "Notes"},
+	}, result.Extensions)
+
+	h.HubURL = ""
+	w = httptest.NewRecorder()
+	require.Nil(t, h.hubCatalog(w, adminRequest(http.MethodGet, "/native-extensions/hub", "")))
+	require.JSONEq(t, `{"enabled":false,"extensions":[]}`, w.Body.String())
+}

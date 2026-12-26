@@ -5,6 +5,7 @@ import type {
   ExtensionManifest,
   ExtensionRecord,
   ExtensionUpdates,
+  HubCatalog,
 } from '../models/types';
 
 const base = '/native-extensions';
@@ -90,6 +91,36 @@ export async function updateExtension(id: number, version: string) {
     ).data;
   } catch (error) {
     throw parseAxiosError(error, 'Unable to update extension');
+  }
+}
+
+export async function getHubCatalog() {
+  try {
+    return (await axios.get<HubCatalog>(`${base}/hub`, { timeout: 30_000 }))
+      .data;
+  } catch (error) {
+    throw parseAxiosError(error, 'Unable to load the extension hub');
+  }
+}
+
+/**
+ * Installs `version` of a hub extension. It then waits for its permissions to
+ * be approved, as after an upload.
+ */
+export async function installHubExtension(
+  extensionId: string,
+  version: string
+) {
+  try {
+    return (
+      await axios.post<ExtensionRecord>(
+        `${base}/hub/install`,
+        { extensionId, version },
+        { timeout: 180_000 }
+      )
+    ).data;
+  } catch (error) {
+    throw parseAxiosError(error, 'Unable to install extension');
   }
 }
 

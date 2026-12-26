@@ -39,9 +39,11 @@ type hubEntry struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	// Archive is the package path, relative to the catalog.
-	Archive string `json:"archive"`
-	SHA256  string `json:"sha256"`
-	Source  string `json:"source"`
+	Archive     string `json:"archive"`
+	Description string `json:"description"`
+	Category    string `json:"category"`
+	SHA256      string `json:"sha256"`
+	Source      string `json:"source"`
 }
 
 // ExtensionUpdate is a newer hub version of an installed extension.
@@ -249,35 +251,146 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) *httperror.Hand
 	if !newerVersion(record.Manifest.Version, entry.Version) {
 		return httperror.Conflict("This extension is already up to date", errors.New("hub version is not newer"))
 	}
+	bundle, failure := h.downloadHubPackage(r.Context(), entry)
+	if failure != nil {
+		return failure
+	}
+	updated, err := h.persistRegistrationAt(r, bundle.Manifest, true, bundle.ArchiveDigest, "extension.update", record.Revision)
+	return libresponse.TxResponse(w, publicRecord(updated), err)
+}
+
+// downloadHubPackage fetches entry's package from inside the hub, checks it
+// against the catalog checksum and the upload checks, and stores it.
+func (h *Handler) downloadHubPackage(ctx context.Context, entry hubEntry) (domain.Package, *httperror.HandlerError) {
+	badGateway := func(message string, err error) *httperror.HandlerError {
+		return &httperror.HandlerError{StatusCode: http.StatusBadGateway, Message: message, Err: err}
+	}
 	expected, err := hex.DecodeString(entry.SHA256)
 	if err != nil || len(expected) != sha256.Size {
-		return &httperror.HandlerError{StatusCode: http.StatusBadGateway, Message: "The extension hub catalog has an invalid checksum", Err: errors.New("invalid sha256")}
+		return domain.Package{}, badGateway("The extension hub catalog has an invalid checksum", errors.New("invalid sha256"))
 	}
 	target, err := h.archiveURL(entry)
 	if err != nil {
-		return &httperror.HandlerError{StatusCode: http.StatusBadGateway, Message: "The extension hub catalog has an invalid package path", Err: err}
+		return domain.Package{}, badGateway("The extension hub catalog has an invalid package path", err)
 	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), downloadTimeout)
+	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	defer cancel()
 	contents, err := h.hubGet(ctx, target, domain.MaxArchiveSize)
 	if err != nil {
-		return &httperror.HandlerError{StatusCode: http.StatusBadGateway, Message: "Unable to download the extension package", Err: err}
+		return domain.Package{}, badGateway("Unable to download the extension package", err)
 	}
 	if sum := sha256.Sum256(contents); hex.EncodeToString(sum[:]) != strings.ToLower(entry.SHA256) {
-		return &httperror.HandlerError{StatusCode: http.StatusBadGateway, Message: "The downloaded package does not match the hub checksum", Err: errors.New("sha256 mismatch")}
+		return domain.Package{}, badGateway("The downloaded package does not match the hub checksum", errors.New("sha256 mismatch"))
 	}
 	bundle, err := domain.InspectPackage(contents)
 	if err != nil {
-		return &httperror.HandlerError{StatusCode: http.StatusBadGateway, Message: "The extension hub served an invalid .vesselhq package", Err: err}
+		return domain.Package{}, badGateway("The extension hub served an invalid .vesselhq package", err)
 	}
-	if bundle.Manifest.ID != record.Manifest.ID || bundle.Manifest.Version != entry.Version {
-		return &httperror.HandlerError{StatusCode: http.StatusBadGateway, Message: "The downloaded package is not the version the hub listed", Err: errors.New("package identity mismatch")}
+	if bundle.Manifest.ID != entry.ID || bundle.Manifest.Version != entry.Version {
+		return domain.Package{}, badGateway("The downloaded package is not the version the hub listed", errors.New("package identity mismatch"))
 	}
 	if err := storePackage(h.FileService.GetDatastorePath(), bundle.ArchiveDigest, contents); err != nil {
-		return httperror.InternalServerError("Cannot persist extension package", err)
+		return domain.Package{}, httperror.InternalServerError("Cannot persist extension package", err)
 	}
+	return bundle, nil
+}
 
-	updated, err := h.persistRegistrationAt(r, bundle.Manifest, true, bundle.ArchiveDigest, "extension.update", record.Revision)
-	return libresponse.TxResponse(w, publicRecord(updated), err)
+// HubExtension is a catalog entry of the extension hub, with what is installed of it.
+type HubExtension struct {
+	ExtensionID string `json:"extensionId"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Source      string `json:"source,omitempty"`
+	// InstalledID is the registration ID, 0 when the extension is not installed.
+	InstalledID      int    `json:"installedId,omitempty"`
+	InstalledVersion string `json:"installedVersion,omitempty"`
+	UpdateAvailable  bool   `json:"updateAvailable"`
+}
+
+// HubCatalog is the answer to a hub catalog read.
+type HubCatalog struct {
+	// Enabled is false when the server runs with an empty --extension-hub-url.
+	Enabled    bool           `json:"enabled"`
+	HubURL     string         `json:"hubURL,omitempty"`
+	Extensions []HubExtension `json:"extensions"`
+}
+
+type installRequest struct {
+	ExtensionID string `json:"extensionId"`
+	// Version is the hub version the administrator chose, as for an update.
+	Version string `json:"version"`
+}
+
+func (h *Handler) hubCatalog(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+	w.Header().Set("Cache-Control", "no-store")
+	result := HubCatalog{Extensions: []HubExtension{}}
+	if h.HubURL == "" {
+		return libresponse.JSON(w, result)
+	}
+	result.Enabled = true
+	result.HubURL = h.HubURL
+	records, err := h.DataStore.NativeExtension().ReadAll()
+	if err != nil {
+		return httperror.InternalServerError("Unable to read extensions", err)
+	}
+	catalog, err := h.fetchCatalog(r.Context())
+	if err != nil {
+		return &httperror.HandlerError{StatusCode: http.StatusBadGateway, Message: "Unable to read the extension hub catalog", Err: err}
+	}
+	for _, entry := range catalog.Entries {
+		item := HubExtension{ExtensionID: entry.ID, Name: entry.Name, Version: entry.Version, Description: entry.Description, Category: entry.Category, Source: entry.Source}
+		for _, record := range records {
+			if record.Manifest.ID == entry.ID {
+				item.InstalledID = record.ID
+				item.InstalledVersion = record.Manifest.Version
+				item.UpdateAvailable = newerVersion(record.Manifest.Version, entry.Version)
+				break
+			}
+		}
+		result.Extensions = append(result.Extensions, item)
+	}
+	return libresponse.JSON(w, result)
+}
+
+// install registers an extension from the hub that is not installed yet. Like an
+// upload, it waits for an administrator to approve its permissions.
+func (h *Handler) install(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+	var request installRequest
+	if err := decode(w, r, &request); err != nil || request.ExtensionID == "" || request.Version == "" {
+		return httperror.BadRequest("Invalid install request", errors.Join(err, errors.New("extensionId and version are required")))
+	}
+	if h.HubURL == "" {
+		return httperror.NotFound("The extension hub is turned off", errors.New("no extension hub configured"))
+	}
+	if h.FileService == nil {
+		return httperror.InternalServerError("Package storage unavailable", errors.New("file service unavailable"))
+	}
+	records, err := h.DataStore.NativeExtension().ReadAll()
+	if err != nil {
+		return httperror.InternalServerError("Unable to read extensions", err)
+	}
+	for _, record := range records {
+		if record.Manifest.ID == request.ExtensionID {
+			return httperror.Conflict("This extension is already installed", errors.New("already installed"))
+		}
+	}
+	catalog, err := h.fetchCatalog(r.Context())
+	if err != nil {
+		return &httperror.HandlerError{StatusCode: http.StatusBadGateway, Message: "Unable to read the extension hub catalog", Err: err}
+	}
+	entry, found := findEntry(catalog, request.ExtensionID)
+	if !found {
+		return httperror.NotFound("The extension hub does not offer this extension", errors.New("not in hub catalog"))
+	}
+	if entry.Version != request.Version {
+		return httperror.Conflict(fmt.Sprintf("The extension hub now offers version %s; reload the catalog", entry.Version), errors.New("hub version changed"))
+	}
+	bundle, failure := h.downloadHubPackage(r.Context(), entry)
+	if failure != nil {
+		return failure
+	}
+	installed, err := h.persistRegistrationAt(r, bundle.Manifest, true, bundle.ArchiveDigest, "extension.install", expectNotRegistered)
+	return libresponse.TxResponse(w, publicRecord(installed), err)
 }

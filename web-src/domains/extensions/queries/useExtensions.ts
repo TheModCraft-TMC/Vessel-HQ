@@ -4,6 +4,8 @@ import {
   approveExtension,
   disableExtension,
   getExtensionUpdates,
+  getHubCatalog,
+  installHubExtension,
   getExtensions,
   registerExtension,
   removeExtension,
@@ -37,6 +39,17 @@ export function useExtensionUpdates() {
   });
 }
 
+export function useExtensionHub({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: [...queryKey, 'hub'],
+    queryFn: getHubCatalog,
+    enabled,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
 export function useExtensionActions() {
   const client = useQueryClient();
   const options = { onSuccess: () => client.invalidateQueries(queryKey) };
@@ -55,6 +68,11 @@ export function useExtensionActions() {
     update: useMutation(
       ({ id, version }: { id: number; version: string }) =>
         updateExtension(id, version),
+      options
+    ),
+    install: useMutation(
+      ({ extensionId, version }: { extensionId: string; version: string }) =>
+        installHubExtension(extensionId, version),
       options
     ),
     disable: useMutation(disableExtension, options),

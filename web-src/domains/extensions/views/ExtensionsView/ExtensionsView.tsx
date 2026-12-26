@@ -16,6 +16,7 @@ import {
   useExtensions,
 } from '../../queries/useExtensions';
 
+import { ExtensionHub } from './ExtensionHub';
 import { ExtensionUpdates } from './ExtensionUpdates';
 import { UploadExtension } from './UploadExtension';
 import styles from './ExtensionsView.module.css';
@@ -123,6 +124,7 @@ function ExtensionAdministration() {
             actions.upload.mutateAsync({ file, signal })
           }
         />
+        <ExtensionHub disabled={busy} />
         <details className={styles.advanced}>
           <summary className="cursor-pointer font-semibold">
             Advanced: register a manifest manually

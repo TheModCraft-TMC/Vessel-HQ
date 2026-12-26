@@ -61,6 +61,8 @@ func NewHandler(b security.BouncerService) *Handler {
 	h.Handle("/native-extensions", b.AdminAccess(httperror.LoggerHandler(h.list))).Methods("GET")
 	h.Handle("/native-extensions", b.AdminAccess(httperror.LoggerHandler(h.register))).Methods("POST")
 	h.Handle("/native-extensions/upload", b.AdminAccess(httperror.LoggerHandler(h.upload))).Methods("POST")
+	h.Handle("/native-extensions/hub", b.AdminAccess(httperror.LoggerHandler(h.hubCatalog))).Methods("GET")
+	h.Handle("/native-extensions/hub/install", b.AdminAccess(httperror.LoggerHandler(h.install))).Methods("POST")
 	h.Handle("/native-extensions/updates", b.AdminAccess(httperror.LoggerHandler(h.updates))).Methods("GET")
 	h.Handle("/native-extensions/{id}/update", b.AdminAccess(httperror.LoggerHandler(h.update))).Methods("POST")
 	h.Handle("/native-extensions/{id}/approval", b.AdminAccess(httperror.LoggerHandler(h.approve))).Methods("PUT")
@@ -117,8 +119,13 @@ func (h *Handler) persistRegistration(r *http.Request, m domain.Manifest, availa
 	return h.persistRegistrationAt(r, m, available, archiveDigest, action, 0)
 }
 
+// expectNotRegistered makes persistRegistrationAt refuse an extension ID that is
+// already registered.
+const expectNotRegistered = -1
+
 // persistRegistrationAt refuses to replace the registration unless it is still at
-// expectedRevision; 0 accepts any registration, or none.
+// expectedRevision; 0 accepts any registration, or none, and expectNotRegistered
+// accepts none.
 func (h *Handler) persistRegistrationAt(r *http.Request, m domain.Manifest, available bool, archiveDigest, action string, expectedRevision int) (domain.Record, error) {
 	var v domain.Record
 	e := h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -131,6 +138,9 @@ func (h *Handler) persistRegistrationAt(r *http.Request, m domain.Manifest, avai
 		for _, old := range all {
 			if old.Manifest.ID == m.ID {
 				found = true
+				if expectedRevision == expectNotRegistered {
+					return httperror.Conflict("This extension is already installed", errors.New("already registered"))
+				}
 				if expectedRevision != 0 && old.Revision != expectedRevision {
 					return httperror.Conflict("The extension changed during the update; check for updates again", errors.New("stale revision"))
 				}
@@ -144,7 +154,7 @@ func (h *Handler) persistRegistrationAt(r *http.Request, m domain.Manifest, avai
 				break
 			}
 		}
-		if expectedRevision != 0 && !found {
+		if expectedRevision > 0 && !found {
 			return httperror.NotFound("Extension not found", errors.New("registration removed"))
 		}
 		if v.ID == 0 {

@@ -11,6 +11,8 @@ import {
   uploadExtension,
   approveExtension,
   updateExtension,
+  getHubCatalog,
+  installHubExtension,
 } from '../../services/extensions.service';
 
 import { ExtensionsView } from './ExtensionsView';
@@ -25,6 +27,8 @@ vi.mock('../../services/extensions.service', () => ({
   uploadExtension: vi.fn(),
   getExtensionUpdates: vi.fn(),
   updateExtension: vi.fn(),
+  getHubCatalog: vi.fn(),
+  installHubExtension: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -173,4 +177,49 @@ it('says so when the extension hub cannot be reached', async () => {
     )
   ).toBeVisible();
   consoleError.mockRestore();
+});
+
+it('loads the hub only when opened and installs an extension from it', async () => {
+  vi.mocked(getHubCatalog).mockResolvedValue({
+    enabled: true,
+    extensions: [
+      {
+        extensionId: 'org.example.inspector',
+        name: 'Inspector',
+        version: '1.0.0',
+        installedId: 7,
+        installedVersion: '1.0.0',
+        updateAvailable: false,
+      },
+      {
+        extensionId: 'persistent-notes',
+        name: 'Persistent notes',
+        version: '0.3.0',
+        category: 'Utilities',
+        description: 'Keep notes next to your stacks.',
+        updateAvailable: false,
+      },
+    ],
+  });
+  vi.mocked(installHubExtension).mockResolvedValue({} as never);
+  renderView();
+  await screen.findByRole('link', { name: 'Open Inspector' });
+  expect(getHubCatalog).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByText('Browse the extension hub'));
+  const button = await screen.findByRole('button', {
+    name: 'Install Persistent notes 0.3.0',
+  });
+  expect(screen.getByText('Keep notes next to your stacks.')).toBeVisible();
+  expect(
+    screen.queryByRole('button', { name: /Install Inspector/ })
+  ).not.toBeInTheDocument();
+  expect(screen.getByText('Installed')).toBeVisible();
+
+  await userEvent.click(button);
+  expect(installHubExtension).toHaveBeenCalledWith('persistent-notes', '0.3.0');
+  expect(await screen.findByText('Persistent notes installed')).toBeVisible();
+  expect(
+    screen.getByRole('link', { name: 'Review Persistent notes' })
+  ).toHaveAttribute('href', '/extensions/persistent-notes');
 });
