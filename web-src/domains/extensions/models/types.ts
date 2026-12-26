@@ -91,3 +91,21 @@ export interface ExtensionApproval {
   serviceReadEnabled: boolean;
   grants: ExtensionPermission[];
 }
+
+/** A newer extension hub version of an installed extension. */
+export interface ExtensionUpdate {
+  /** Registration ID. */
+  id: number;
+  extensionId: string;
+  name: string;
+  installedVersion: string;
+  availableVersion: string;
+  source?: string;
+}
+
+export interface ExtensionUpdates {
+  /** False when the server runs with an empty `--extension-hub-url`. */
+  enabled: boolean;
+  hubURL?: string;
+  updates: ExtensionUpdate[];
+}

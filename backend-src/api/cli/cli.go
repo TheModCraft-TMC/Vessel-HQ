@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,7 @@ var (
 	ErrInvalidSnapshotInterval       = errors.New("Invalid snapshot interval")
 	ErrInvalidSecretSyncInterval     = errors.New("Invalid secret sync interval: use a duration of at least 30s, such as 5m")
 	ErrAdminPassExcludeAdminPassFile = errors.New("Cannot use --admin-password with --admin-password-file")
+	ErrInvalidExtensionHubURL        = errors.New("Invalid extension hub URL: use an absolute http:// or https:// URL, or an empty value to disable update checks")
 )
 
 // CLIFlags declares the flags shared by both editions. secretsDir is the directory a relative
@@ -47,6 +49,7 @@ func CLIFlags(secretsDir string) *portainer.CLIFlags {
 		Rollback:                  kingpin.Flag("rollback", "Rollback the database to the previous backup").Bool(),
 		SnapshotInterval:          kingpin.Flag("snapshot-interval", "Duration between each environment snapshot job").String(),
 		SecretSyncInterval:        kingpin.Flag("secret-sync-interval", "Duration between two Vault checks of a stack's secret mappings (at least 30s)").Default(portainer.DefaultSecretSyncInterval).String(),
+		ExtensionHubURL:           kingpin.Flag("extension-hub-url", "Extension hub that offers updates for installed native extensions; empty disables update checks").Default(portainer.DefaultExtensionHubURL).String(),
 		AdminPassword:             kingpin.Flag("admin-password", "Set admin password with provided hash").String(),
 		AdminPasswordFile:         kingpin.Flag("admin-password-file", "Path to the file containing the password for the admin user").String(),
 		Labels:                    pairs(kingpin.Flag("hide-label", "Hide containers with a specific label in the UI").Short('l')),
@@ -182,6 +185,10 @@ func (Service) ValidateFlags(flags *portainer.CLIFlags) error {
 		return err
 	}
 
+	if err := ValidateExtensionHubURL(*flags.ExtensionHubURL); err != nil {
+		return err
+	}
+
 	if *flags.AdminPassword != "" && *flags.AdminPasswordFile != "" {
 		return ErrAdminPassExcludeAdminPassFile
 	}
@@ -236,6 +243,20 @@ func ValidateEndpointURL(endpointURL string) error {
 // MinSecretSyncInterval is the shortest interval between two Vault checks of a stack, so a
 // short setting cannot flood Vault
 const MinSecretSyncInterval = 30 * time.Second
+
+// ValidateExtensionHubURL accepts an empty value, which turns update checks off.
+func ValidateExtensionHubURL(value string) error {
+	if value == "" {
+		return nil
+	}
+
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return ErrInvalidExtensionHubURL
+	}
+
+	return nil
+}
 
 func ValidateSecretSyncInterval(interval string) error {
 	if interval == "" {

@@ -97,3 +97,26 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.updates {
+  display: grid;
+  gap: 12px;
+}
+
+.updateList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.updateRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--vessel-color-border);
+  border-radius: 8px;
+}

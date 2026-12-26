@@ -16,6 +16,7 @@ import {
   useExtensions,
 } from '../../queries/useExtensions';
 
+import { ExtensionUpdates } from './ExtensionUpdates';
 import { UploadExtension } from './UploadExtension';
 import styles from './ExtensionsView.module.css';
 
@@ -66,6 +67,7 @@ function ExtensionAdministration() {
           never runs code or grants access.
         </Alert>
         {error && <Alert color="error">{error}</Alert>}
+        <ExtensionUpdates disabled={busy} />
         {extensions.isLoading && <p role="status">Loading extensions…</p>}
         {extensions.isError && (
           <Alert color="error">

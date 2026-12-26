@@ -3,9 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   approveExtension,
   disableExtension,
+  getExtensionUpdates,
   getExtensions,
   registerExtension,
   removeExtension,
+  updateExtension,
   uploadExtension,
 } from '../services/extensions.service';
 import type { ExtensionApproval } from '../models/types';
@@ -24,6 +26,17 @@ export function useExtensions() {
   });
 }
 
+export function useExtensionUpdates() {
+  return useQuery({
+    queryKey: [...queryKey, 'updates'],
+    queryFn: getExtensionUpdates,
+    // The hub is a remote site: check once per visit, not on every focus.
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
 export function useExtensionActions() {
   const client = useQueryClient();
   const options = { onSuccess: () => client.invalidateQueries(queryKey) };
@@ -37,6 +50,11 @@ export function useExtensionActions() {
     approve: useMutation(
       ({ id, approval }: { id: number; approval: ExtensionApproval }) =>
         approveExtension(id, approval),
+      options
+    ),
+    update: useMutation(
+      ({ id, version }: { id: number; version: string }) =>
+        updateExtension(id, version),
       options
     ),
     disable: useMutation(disableExtension, options),

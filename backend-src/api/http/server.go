@@ -18,6 +18,7 @@ import (
 	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/gitops/scheduling"
+	"github.com/portainer/portainer/api/gitops/secretsync"
 	"github.com/portainer/portainer/api/http/csrf"
 	"github.com/portainer/portainer/api/http/handler"
 	"github.com/portainer/portainer/api/http/handler/auth"
@@ -74,7 +75,6 @@ import (
 	extensiontopology "github.com/portainer/portainer/api/nativeextensions/topology"
 	"github.com/portainer/portainer/api/pendingactions"
 	"github.com/portainer/portainer/api/platform"
-	"github.com/portainer/portainer/api/gitops/secretsync"
 	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/teardown"
@@ -125,6 +125,7 @@ type Server struct {
 	UpdateHistory               *updatehistory.Recorder
 	DeployHistory               *deployhistory.Recorder
 	SecretSync                  *secretsync.Reconciler
+	ExtensionHubURL             string
 	UpgradeService              upgrade.Service
 	AdminCreationDone           chan struct{}
 	PendingActionsService       *pendingactions.PendingActionsService
@@ -315,6 +316,7 @@ func (server *Server) Start(ctx context.Context) error {
 	nativeExtensionsHandler := nativeextensions.NewHandler(requestBouncer)
 	nativeExtensionsHandler.DataStore = server.DataStore
 	nativeExtensionsHandler.FileService = server.FileService
+	nativeExtensionsHandler.HubURL = server.ExtensionHubURL
 	nativeExtensionsHandler.AuthorizeUser = func(ctx context.Context, user, env, stack int) error {
 		return extensiontopology.AuthorizeUser(ctx, server.DataStore, user, env, stack)
 	}

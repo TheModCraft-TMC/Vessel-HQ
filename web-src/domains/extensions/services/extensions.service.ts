@@ -4,6 +4,7 @@ import type {
   ExtensionApproval,
   ExtensionManifest,
   ExtensionRecord,
+  ExtensionUpdates,
 } from '../models/types';
 
 const base = '/native-extensions';
@@ -61,6 +62,34 @@ export async function uploadExtension(file: File, signal?: AbortSignal) {
     ).data;
   } catch (error) {
     throw parseAxiosError(error, 'Unable to upload extension package');
+  }
+}
+
+export async function getExtensionUpdates() {
+  try {
+    return (
+      await axios.get<ExtensionUpdates>(`${base}/updates`, { timeout: 30_000 })
+    ).data;
+  } catch (error) {
+    throw parseAxiosError(error, 'Unable to check for extension updates');
+  }
+}
+
+/**
+ * Installs the hub's package of `version`. The extension then waits for its
+ * permissions to be approved again, as after an upload.
+ */
+export async function updateExtension(id: number, version: string) {
+  try {
+    return (
+      await axios.post<ExtensionRecord>(
+        `${base}/${id}/update`,
+        { version },
+        { timeout: 180_000 }
+      )
+    ).data;
+  } catch (error) {
+    throw parseAxiosError(error, 'Unable to update extension');
   }
 }
 
