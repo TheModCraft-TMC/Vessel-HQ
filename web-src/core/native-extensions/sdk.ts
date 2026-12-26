@@ -81,6 +81,8 @@ export interface ComposeDeployResult {
 export interface OwnedStacks {
   /** Environments the extension may deploy to. */
   environmentIds: number[];
+  /** The same environments with their names; a name may be empty. */
+  environments?: { id: number; name: string }[];
   stacks: {
     id: number;
     name: string;
@@ -127,10 +129,16 @@ export interface NativeExtensionCompose {
   }): Promise<StackDeliverySnapshot>;
 }
 
-/** Props of an `extension.page` component. */
+/** Props of an `extension.page` or `app-delivery.page` component. */
 export interface NativeExtensionPageProps {
   storage: NativeExtensionStorage;
   compose?: NativeExtensionCompose;
+  /**
+   * The ID of the slot being shown. All page slots of a package render its one
+   * default export; switch on this to show the right view. The preview under
+   * Extensions passes the first page slot.
+   */
+  slot?: string;
 }
 
 export interface NativeExtensionProps {

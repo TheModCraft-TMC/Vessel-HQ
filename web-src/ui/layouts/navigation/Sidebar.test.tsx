@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TestSidebarProvider } from '@console/layout/SidebarState';
 
 import { TestLayoutProvider } from '@/ui/layouts/layout-context';
@@ -32,21 +33,28 @@ function renderSidebar({
 }) {
   const WrappedSidebar = withLayoutTestRouter(Sidebar);
 
+  // Administrators also load approved extension pages for App Delivery.
   return render(
-    <TestLayoutProvider
-      overrides={{
-        isAdmin,
-        isPureAdmin,
-        publicSettings: {},
-        logos: {
-          full: 'vessel-hq-logo.svg',
-          collapsed: 'vessel-hq-mark.svg',
-        },
-      }}
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
     >
-      <TestSidebarProvider>
-        <WrappedSidebar />
-      </TestSidebarProvider>
-    </TestLayoutProvider>
+      <TestLayoutProvider
+        overrides={{
+          isAdmin,
+          isPureAdmin,
+          publicSettings: {},
+          logos: {
+            full: 'vessel-hq-logo.svg',
+            collapsed: 'vessel-hq-mark.svg',
+          },
+        }}
+      >
+        <TestSidebarProvider>
+          <WrappedSidebar />
+        </TestSidebarProvider>
+      </TestLayoutProvider>
+    </QueryClientProvider>
   );
 }

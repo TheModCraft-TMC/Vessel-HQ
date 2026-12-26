@@ -5,6 +5,7 @@ import { Home } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useLayoutIdentity } from '@console/layout/LayoutContext';
 
+import { AppDeliveryExtensionItems } from '@/core/native-extensions';
 import { AppDeliverySidebar } from '@/ui/layouts/navigation/AppDeliverySidebar';
 import { SettingsSidebar } from '@/ui/layouts/navigation/SettingsSidebar';
 
@@ -69,7 +70,9 @@ export function Sidebar({
               data-cy="portainerSidebar-home"
             />
             <EnvironmentSidebar />
-            <AppDeliverySidebar />
+            <AppDeliverySidebar>
+              {isPureAdmin && <AppDeliveryExtensionItems />}
+            </AppDeliverySidebar>
             {isAdmin && <EdgeComputeSidebar />}
             <SettingsSidebar
               isPureAdmin={isPureAdmin}

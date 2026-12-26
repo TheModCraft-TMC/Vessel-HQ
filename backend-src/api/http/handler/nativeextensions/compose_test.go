@@ -299,3 +299,19 @@ func TestOwnedStackReads(t *testing.T) {
 	require.Contains(t, list.Body.String(), `"name":"shop"`)
 	require.NotContains(t, list.Body.String(), `"name":"other"`)
 }
+
+func TestOwnedStacksWithAnyEnvironmentRequest(t *testing.T) {
+	permissions := []domain.Permission{{Capability: "ui.native"}, {Capability: domain.ComposeDeployCapability, EnvironmentIDs: []int{1}}}
+	h, _, call, token, _, record := composeHarness(t, permissions)
+	stored, err := h.DataStore.NativeExtension().Read(record.ID)
+	require.NoError(t, err)
+	// The manifest leaves the environments to the administrator, who approved 1.
+	stored.Manifest.Permissions = []domain.Permission{{Capability: "ui.native"}, {Capability: domain.ComposeDeployCapability, AnyEnvironment: true}}
+	require.NoError(t, h.DataStore.NativeExtension().Update(stored.ID, stored))
+	require.NoError(t, h.DataStore.Endpoint().Create(&portainer.Endpoint{ID: 1, Name: "builders"}))
+
+	list := call(token, invokePayload{Revision: 1, PackageDigest: record.Manifest.PackageDigest, Operation: "stacks.compose.owned"})
+	require.Equal(t, 200, list.Code, list.Body.String())
+	require.Contains(t, list.Body.String(), `"environmentIds":[1]`)
+	require.Contains(t, list.Body.String(), `"environments":[{"id":1,"name":"builders"}]`)
+}

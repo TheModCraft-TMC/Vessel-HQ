@@ -14,11 +14,16 @@ import { extensionStorage, useNativeExtensions } from '@/domains/extensions';
 
 import { nativeExtensionRegistrations } from './generated/registrations';
 import type { NativeExtensionRegistration } from './types';
-import type { NativeExtensionCompose, NativeExtensionStorage } from './sdk';
+import type {
+  NativeExtensionCompose,
+  NativeExtensionPageProps,
+  NativeExtensionStorage,
+} from './sdk';
 import { useVerifiedExtensionData } from './useVerifiedExtensionData';
 import { useRuntimeWatchdog } from './useRuntimeWatchdog';
 import type { RuntimeWatchdog } from './runtime-watchdog';
 import { createComposeHost } from './compose-host';
+import { appDeliveryPageSlot, isSlotBuilt, pageSlots } from './availability';
 
 /** Grants that make the host Compose object available to a page. */
 const composeCapabilities = new Set([
@@ -31,7 +36,7 @@ function isStackOnly(registration?: NativeExtensionRegistration) {
   const slots = registration?.slots ?? [];
   return (
     slots.some((slot) => slot.slot === 'docker.stack.detail.action') &&
-    !slots.some((slot) => slot.slot === 'extension.page')
+    !slots.some((slot) => pageSlots.includes(slot.slot))
   );
 }
 
@@ -45,31 +50,30 @@ function serverSnapshot() {
   return false;
 }
 
+interface PreviewBoundaryProps {
+  registration: NativeExtensionRegistration;
+  storage: NativeExtensionStorage;
+  compose?: NativeExtensionCompose;
+  watchdog?: RuntimeWatchdog;
+  slot: string;
+}
+
 class PreviewBoundary extends Component<
-  {
-    registration: NativeExtensionRegistration;
-    storage: NativeExtensionStorage;
-    compose?: NativeExtensionCompose;
-    watchdog?: RuntimeWatchdog;
-  },
+  PreviewBoundaryProps,
   { failed: boolean }
 > {
   state = { failed: false };
 
   private Preview;
 
-  constructor(props: {
-    registration: NativeExtensionRegistration;
-    storage: NativeExtensionStorage;
-  }) {
+  constructor(props: PreviewBoundaryProps) {
     super(props);
     this.Preview = lazy(async () => {
       const module = await props.registration.load();
       return {
-        default: module.default as ComponentType<{
-          storage: NativeExtensionStorage;
-          compose?: NativeExtensionCompose;
-        }>,
+        default: module.default as unknown as ComponentType<
+          NativeExtensionPageProps & { slot: string }
+        >,
       };
     });
   }
@@ -86,7 +90,7 @@ class PreviewBoundary extends Component<
   render() {
     const { failed } = this.state;
     const { Preview } = this;
-    const { storage, compose } = this.props;
+    const { storage, compose, slot } = this.props;
     if (failed) {
       return (
         <p role="alert">
@@ -96,16 +100,22 @@ class PreviewBoundary extends Component<
     }
     return (
       <Suspense fallback={<p>Loading extension…</p>}>
-        <Preview storage={storage} compose={compose} />
+        <Preview storage={storage} compose={compose} slot={slot} />
       </Suspense>
     );
   }
 }
 
+/**
+ * Runs an approved extension page. Without `slotId` it is the administrator
+ * preview under Extensions; with one it renders that `app-delivery.page` slot.
+ */
 export function NativeExtensionPreview({
   extensionId,
+  slotId,
 }: {
   extensionId: string;
+  slotId?: string;
 }) {
   const isAdmin = useIsPureAdmin();
   const isBrowser = useSyncExternalStore(
@@ -119,10 +129,22 @@ export function NativeExtensionPreview({
     );
   }
   if (!isBrowser) return <p>Preparing extension preview…</p>;
-  return <ApprovedPreview key={extensionId} extensionId={extensionId} />;
+  return (
+    <ApprovedPreview
+      key={`${extensionId}/${slotId ?? ''}`}
+      extensionId={extensionId}
+      slotId={slotId}
+    />
+  );
 }
 
-function ApprovedPreview({ extensionId }: { extensionId: string }) {
+function ApprovedPreview({
+  extensionId,
+  slotId,
+}: {
+  extensionId: string;
+  slotId?: string;
+}) {
   const query = useNativeExtensions();
   const verifiedData = useVerifiedExtensionData(query);
   const record = verifiedData?.find((item) => item.manifest.id === extensionId);
@@ -183,6 +205,14 @@ function ApprovedPreview({ extensionId }: { extensionId: string }) {
   if (!registration) {
     return <p>This extension is not included in this console build.</p>;
   }
+  const pageSlot = slotId
+    ? record?.manifest.ui?.slots.find(
+        (slot) => slot.id === slotId && slot.slot === appDeliveryPageSlot
+      )
+    : record?.manifest.ui?.slots.find((slot) => pageSlots.includes(slot.slot));
+  if (slotId && (!pageSlot || !isSlotBuilt(registration, pageSlot))) {
+    return <p>This extension page is not available in this console build.</p>;
+  }
   if (isStackOnly(registration)) {
     return (
       <p>This extension opens from the details of an approved Docker stack.</p>
@@ -209,7 +239,7 @@ function ApprovedPreview({ extensionId }: { extensionId: string }) {
     );
   return (
     <>
-      <p role="status">
+      <p role="status" className={slotId ? 'sr-only' : undefined}>
         {canDeploy
           ? 'Native extension page with approved Compose deployment. Every deployment opens a Vessel review first.'
           : 'Native extension preview. Infrastructure runtime access is unavailable.'}{' '}
@@ -221,6 +251,7 @@ function ApprovedPreview({ extensionId }: { extensionId: string }) {
         storage={storage}
         compose={compose}
         watchdog={guard}
+        slot={pageSlot?.id ?? ''}
       />
     </>
   );

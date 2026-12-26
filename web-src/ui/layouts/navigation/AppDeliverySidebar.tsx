@@ -1,9 +1,11 @@
+import type { ReactNode } from 'react';
 import { Database, GitBranch } from 'lucide-react';
 
 import { SidebarItem } from './SidebarItem';
 import { SidebarSection } from './SidebarSection';
 
-export function AppDeliverySidebar() {
+/** `children` adds items after the built-in ones, such as extension pages. */
+export function AppDeliverySidebar({ children }: { children?: ReactNode }) {
   return (
     <SidebarSection title="App Delivery">
       <SidebarItem
@@ -19,6 +21,7 @@ export function AppDeliverySidebar() {
         icon={Database}
         data-cy="portainerSidebar-sources"
       />
+      {children}
     </SidebarSection>
   );
 }

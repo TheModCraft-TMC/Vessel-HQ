@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 
+import { useEnvironmentList } from '@/domains/environments';
 import { Button } from '@/ui/components/buttons';
 import { Widget } from '@/ui/components/Widget';
 import { Alert } from '@/ui/components/feedback/Alert';
@@ -34,6 +35,16 @@ const unscoped: ExtensionPermission['capability'][] = [
   'settings.service.read',
   'settings.service.secrets.read',
 ];
+
+/** Environments to offer for a request: its own list, or every environment. */
+function offeredEnvironments(
+  permission: ExtensionPermission,
+  allEnvironmentIds: number[]
+) {
+  return permission.anyEnvironment
+    ? allEnvironmentIds
+    : permission.environmentIds;
+}
 
 /**
  * The checkbox keys of the saved approval, limited to what this revision
@@ -69,9 +80,12 @@ function savedSelection(extension: ExtensionRecord) {
     const { capability } = permission;
     if (unscoped.includes(capability)) return [capability];
     return [
-      ...permission.environmentIds
-        .filter((id) => grant.environmentIds.includes(id))
-        .map((id) => `${capability}:${id}`),
+      ...(permission.anyEnvironment
+        ? grant.environmentIds
+        : permission.environmentIds.filter((id) =>
+            grant.environmentIds.includes(id)
+          )
+      ).map((id) => `${capability}:${id}`),
       ...(permission.stackIds ?? [])
         .filter((id) => grant.stackIds?.includes(id))
         .map((id) => `${capability}:stack:${id}`),
@@ -110,6 +124,26 @@ export function PermissionReview({
   onApprove: (approval: ExtensionApproval) => Promise<unknown>;
 }) {
   const saved = savedSelection(extension);
+  const requestsAnyEnvironment = extension.manifest.permissions.some(
+    (permission) => permission.anyEnvironment
+  );
+  const environmentList = useEnvironmentList(
+    { pageLimit: 0 },
+    { enabled: requestsAnyEnvironment }
+  );
+  const environmentNames = new Map(
+    environmentList.environments.map((environment) => [
+      environment.Id,
+      environment.Name,
+    ])
+  );
+  // Saved grants stay offered even if the environment list does not show them.
+  const allEnvironmentIds = [
+    ...new Set([
+      ...environmentList.environments.map((environment) => environment.Id),
+      ...extension.grants.flatMap((grant) => grant.environmentIds),
+    ]),
+  ].sort((a, b) => a - b);
   const [selected, setSelected] = useState<string[]>(saved.selected);
   const [trusted, setTrusted] = useState(saved.trusted);
   const [serviceReadEnabled, setServiceReadEnabled] = useState(
@@ -154,9 +188,10 @@ export function PermissionReview({
             ? [{ capability: permission.capability, environmentIds: [] }]
             : [];
         }
-        const environmentIds = permission.environmentIds.filter((id) =>
-          selected.includes(`${permission.capability}:${id}`)
-        );
+        const environmentIds = offeredEnvironments(
+          permission,
+          allEnvironmentIds
+        ).filter((id) => selected.includes(`${permission.capability}:${id}`));
         if (stackScoped.includes(permission.capability)) {
           const stackIds =
             permission.stackIds?.filter((id) =>
@@ -292,18 +327,36 @@ export function PermissionReview({
                             : 'Allow the service to read its secret settings'}
                 </label>
               ) : (
-                permission.environmentIds.map((id) => (
-                  <label key={id} className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(
-                        `${permission.capability}:${id}`
-                      )}
-                      onChange={() => toggle(`${permission.capability}:${id}`)}
-                    />
-                    {permission.capability} — environment {id}
-                  </label>
-                ))
+                <>
+                  {permission.anyEnvironment && (
+                    <p className="text-muted">
+                      {permission.capability}: the package lets you choose the
+                      environments.
+                      {environmentList.isLoading
+                        ? ' Loading environments…'
+                        : ''}
+                    </p>
+                  )}
+                  {offeredEnvironments(permission, allEnvironmentIds).map(
+                    (id) => (
+                      <label key={id} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(
+                            `${permission.capability}:${id}`
+                          )}
+                          onChange={() =>
+                            toggle(`${permission.capability}:${id}`)
+                          }
+                        />
+                        {permission.capability} — environment{' '}
+                        {environmentNames.get(id)
+                          ? `${environmentNames.get(id)} (${id})`
+                          : id}
+                      </label>
+                    )
+                  )}
+                </>
               )}
               {permission.capability === composeDeploy && (
                 <div className="mt-2 ml-4 space-y-2">

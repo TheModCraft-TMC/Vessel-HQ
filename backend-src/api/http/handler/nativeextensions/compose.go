@@ -71,6 +71,11 @@ type ownedStack struct {
 	UpdatedAt     int64  `json:"updatedAt"`
 }
 
+type ownedEnvironment struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
 const (
 	composeWritesPerMinute   = 6
 	composeDryRunPlaceholder = "placeholder"
@@ -355,7 +360,17 @@ func (h *Handler) listOwned(w http.ResponseWriter, r *http.Request, record domai
 		owned = append(owned, ownedStack{ID: int(stack.ID), Name: stack.Name, EnvironmentID: int(stack.EndpointID), Status: int(stack.Status), UpdatedAt: stack.UpdateDate})
 	}
 	sort.Slice(owned, func(i, j int) bool { return owned[i].ID < owned[j].ID })
-	return response.JSON(w, map[string]any{"environmentIds": environments, "stacks": owned})
+	// Names of the environments the user can already see, so pages can show
+	// them instead of IDs. A missing environment keeps an empty name.
+	named := make([]ownedEnvironment, 0, len(environments))
+	for _, environmentID := range environments {
+		entry := ownedEnvironment{ID: environmentID}
+		if endpoint, err := h.DataStore.Endpoint().Endpoint(portainer.EndpointID(environmentID)); err == nil {
+			entry.Name = endpoint.Name
+		}
+		named = append(named, entry)
+	}
+	return response.JSON(w, map[string]any{"environmentIds": environments, "environments": named, "stacks": owned})
 }
 
 func (h *Handler) readLabels(w http.ResponseWriter, r *http.Request, record domain.Record, userID int, p invokePayload) *httperror.HandlerError {
