@@ -31,6 +31,7 @@ The Go API already accepted Vault, but the committed OpenAPI definition and gene
 - All keys at a secret path mapped to environment variables.
 - Direct child secrets of a folder expanded when the requested path is not itself a secret.
 - Vault values are fetched during deployment; resolved values are copied into the in-memory stack used by the deployer rather than written back to the stored stack.
+- A background sync check of every stack's mappings that shows whether a secret changed in Vault since the stack was deployed (see [Background secret sync](architecture.md#background-secret-sync)). It reads KV v2 metadata only, stores versions and states but no values, and does not redeploy.
 
 ## Operational contract
 

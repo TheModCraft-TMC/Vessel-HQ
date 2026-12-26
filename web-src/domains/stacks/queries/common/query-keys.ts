@@ -8,4 +8,6 @@ export const queryKeys = {
     [...queryKeys.stack(stackId), 'file', params] as const,
   imageUpdateHistory: (stackId?: StackId) =>
     [...queryKeys.stack(stackId), 'image-update-history'] as const,
+  secretSync: (stackId?: StackId) =>
+    [...queryKeys.stack(stackId), 'secret-sync'] as const,
 };

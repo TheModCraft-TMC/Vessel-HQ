@@ -49,3 +49,15 @@ To clear the warning:
 1. Look in the stack's repository at the commit it deploys (or in its app template). If it ships `stack.env` at the stack's path, the file is the repository's: there is nothing to remove, and the warning stays.
 2. Otherwise the file is an older version's. If the stack's Compose files refer to `env_file: stack.env`, the stack still depends on it: Portainer writes `stack.env` only for a stack with variables, so first add the variables the stack needs back to the stack, or remove the `env_file` entry.
 3. Remove `stack.env` from `<data folder>/compose/<ID>/` and `<data folder>/compose/<ID>-old/` (`/data` inside the container by default). If the old values were secrets, rotate them: they were also in every system backup taken before the upgrade.
+
+## Vault secret sync shows "Changed in Vault"
+
+A mapped secret was rotated, or a secret was added to or removed from a mapped folder, since the stack was deployed. Vessel does not redeploy on its own yet (#427 to #429). Redeploy the stack, and the next check shows `synced` with baseline `deploy`.
+
+## Vault secret sync shows "Revoked" or "Access denied"
+
+`revoked` comes from Vault: the token gets 403 for the path, the path is gone (404), or its current KV v2 version was deleted or destroyed. Fix the policy or restore the secret. `denied` comes from Vessel: the user who last changed the stack (or created it, if nobody changed it since) may no longer use the Vault source, or was deleted. Share the source with them again, or have someone who may use it save the stack. Running containers are not affected by either state, but the next deployment fails.
+
+## Vault secret sync only reads values for a KV v2 source
+
+The token cannot read `<mount>/metadata/<path>` (and, for folders, `LIST` it), so the check falls back to reading the values. Grant `read` on `kv/metadata/<path>` (`read,list` for folders) to let it compare versions only.

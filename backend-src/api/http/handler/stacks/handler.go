@@ -21,6 +21,7 @@ import (
 	"github.com/portainer/portainer/api/internal/endpointutils"
 	"github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/gitops/secretsync"
 	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/stackutils"
@@ -52,6 +53,8 @@ type Handler struct {
 	UpdateHistory *updatehistory.Recorder
 	// DeployHistory records one entry per stack deployment attempt; nil disables it
 	DeployHistory   *deployhistory.Recorder
+	// SecretSync checks stacks' Vault secret mappings in the background; nil disables its endpoints
+	SecretSync *secretsync.Reconciler
 	teardownService teardown.Service
 }
 
@@ -81,6 +84,10 @@ func NewHandler(bouncer security.BouncerService, teardownService teardown.Servic
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImagesStatus))).Methods(http.MethodGet)
 	h.Handle("/stacks/{id}/image_update_history",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackImageUpdateHistory))).Methods(http.MethodGet)
+	h.Handle("/stacks/{id}/secret_sync",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackSecretSyncStatus))).Methods(http.MethodGet)
+	h.Handle("/stacks/{id}/secret_sync",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackSecretSyncNow))).Methods(http.MethodPost)
 	h.Handle("/stacks/{id}/deployment_history",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackDeploymentHistory))).Methods(http.MethodGet)
 	h.Handle("/stacks/{id}/deployment_history/{entryId}/files",

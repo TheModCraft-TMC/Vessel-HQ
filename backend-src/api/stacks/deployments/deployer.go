@@ -26,7 +26,14 @@ type StackDeployer interface {
 	RemoteStackDeployer
 }
 
+// SecretSyncRecorder learns which Vault versions a stack runs with once a deployment that
+// resolved its secret mappings worked
+type SecretSyncRecorder interface {
+	RecordDeployed(stackID portainer.StackID, versions []portainer.StackSecretVersions)
+}
+
 type stackDeployer struct {
+	secretSync          SecretSyncRecorder
 	lock                *sync.Mutex
 	swarmStackManager   portainer.SwarmStackManager
 	composeStackManager portainer.ComposeStackManager
@@ -49,6 +56,21 @@ func NewStackDeployer(swarmStackManager portainer.SwarmStackManager, composeStac
 	}
 }
 
+// SetSecretSyncRecorder sets who learns the Vault versions of successful deployments
+func (d *stackDeployer) SetSecretSyncRecorder(recorder SecretSyncRecorder) {
+	d.secretSync = recorder
+}
+
+// recordSecretVersions tells the sync recorder what a successful deployment of the resolved
+// stack ran with
+func (d *stackDeployer) recordSecretVersions(resolvedStack *portainer.Stack) {
+	if d.secretSync == nil || resolvedStack == nil || resolvedStack.ID == 0 || len(resolvedStack.ResolvedSecretVersions) == 0 {
+		return
+	}
+
+	d.secretSync.RecordDeployed(resolvedStack.ID, resolvedStack.ResolvedSecretVersions)
+}
+
 func (d *stackDeployer) GetDockerClientFactory() *dockerclient.ClientFactory {
 	return d.ClientFactory
 }
@@ -65,7 +87,12 @@ func (d *stackDeployer) DeploySwarmStack(ctx context.Context, stack *portainer.S
 	// Callers that resolved the stack themselves redact; this covers the ones that did not
 	redactor := NewSecretRedactor(stack, resolvedStack)
 
-	return redactor.Redact(d.swarmStackManager.Deploy(ctx, resolvedStack, prune, pullImage, endpoint, registries))
+	if err := d.swarmStackManager.Deploy(ctx, resolvedStack, prune, pullImage, endpoint, registries); err != nil {
+		return redactor.Redact(err)
+	}
+	d.recordSecretVersions(resolvedStack)
+
+	return nil
 }
 
 func (d *stackDeployer) DeployComposeStack(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, registries []portainer.Registry, prune, forcePullImage, forceRecreate bool) error {
@@ -88,11 +115,16 @@ func (d *stackDeployer) DeployComposeStack(ctx context.Context, stack *portainer
 		}
 	}
 
-	return redactor.Redact(d.composeStackManager.Up(ctx, resolvedStack, endpoint, portainer.ComposeUpOptions{
+	if err := d.composeStackManager.Up(ctx, resolvedStack, endpoint, portainer.ComposeUpOptions{
 		ComposeOptions: options,
 		ForceRecreate:  forceRecreate,
 		Prune:          prune,
-	}))
+	}); err != nil {
+		return redactor.Redact(err)
+	}
+	d.recordSecretVersions(resolvedStack)
+
+	return nil
 }
 
 func (d *stackDeployer) UndeployComposeStack(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint) error {
@@ -129,6 +161,7 @@ func (d *stackDeployer) DeployKubernetesStack(ctx context.Context, stack *portai
 		// Redeploys pass Kubernetes stacks unresolved, so their errors are redacted here
 		return NewSecretRedactor(stack, resolvedStack).Redact(errors.Wrap(err, "failed to deploy kubernetes application"))
 	}
+	d.recordSecretVersions(resolvedStack)
 
 	return nil
 }

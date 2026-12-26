@@ -117,6 +117,7 @@ type (
 		HTTPEnabled               *bool
 		Rollback                  *bool
 		SnapshotInterval          *string
+		SecretSyncInterval        *string
 		BaseURL                   *string
 		InitialMmapSize           *int
 		MaxBatchSize              *int
@@ -1464,6 +1465,9 @@ type (
 		Env []Pair `json:"Env"`
 		// SecretMappings are resolved at deployment time and injected into the stack environment.
 		SecretMappings []StackSecretMapping `json:"SecretMappings,omitempty"`
+		// ResolvedSecretVersions is set only on a resolved copy of the stack, for the deployer to
+		// record what it deployed. Never stored or sent.
+		ResolvedSecretVersions []StackSecretVersions `json:"-"`
 		//
 		ResourceControl *ResourceControl `json:"ResourceControl"`
 		// Stack status (1 - active, 2 - inactive, 3 - deploying, 4 - error)
@@ -1566,6 +1570,58 @@ type (
 		SourceID SourceID `json:"sourceId" example:"1"`
 		Path     string   `json:"path" example:"kv/apps/my-stack"`
 		Key      string   `json:"key" example:"password"`
+	}
+
+	// StackSecretSyncState is the sync state of one Vault path of a stack's secret mappings
+	StackSecretSyncState string
+
+	// StackSecretSyncBaseline says where the versions a stack is compared against come from
+	StackSecretSyncBaseline string
+
+	// StackSecretSync is the background sync status of a stack's secret mappings: which Vault
+	// versions the running stack got and which Vault holds now. It never holds secret values.
+	StackSecretSync struct {
+		StackID StackID `json:"stackId" example:"1"`
+		// Paths has one entry per Vault source and path the stack's mappings read
+		Paths []StackSecretSyncPath `json:"paths"`
+		// LastCheckedAt is the unix time of the last sync pass for the stack
+		LastCheckedAt int64 `json:"lastCheckedAt,omitempty" example:"1735200000"`
+		// NextCheckAt is the unix time the next pass is due, after a backoff when the last one failed
+		NextCheckAt int64 `json:"nextCheckAt,omitempty" example:"1735200300"`
+		// Failures counts the passes in a row that hit a transient error
+		Failures int `json:"failures,omitempty" example:"0"`
+	}
+
+	// StackSecretSyncPath is the sync status of one Vault source and path
+	StackSecretSyncPath struct {
+		SourceID SourceID `json:"sourceId" example:"1"`
+		Path     string   `json:"path" example:"kv/apps/my-stack"`
+		State    StackSecretSyncState `json:"state" example:"synced"`
+		// Baseline says where DeployedVersions come from
+		Baseline StackSecretSyncBaseline `json:"baseline,omitempty" example:"deploy"`
+		// DeployedVersions are the KV v2 versions the stack was deployed with, by secret path
+		// (the mapped path itself, or each secret of a folder). Empty for KV v1, which has no versions.
+		DeployedVersions map[string]int `json:"deployedVersions,omitempty"`
+		// ObservedVersions are the KV v2 versions Vault held at the last successful check
+		ObservedVersions map[string]int `json:"observedVersions,omitempty"`
+		// LastCheckedAt is the unix time of the last check of this path, successful or not
+		LastCheckedAt int64 `json:"lastCheckedAt,omitempty" example:"1735200000"`
+		// LastSyncedAt is the unix time of the last successful check of this path
+		LastSyncedAt int64 `json:"lastSyncedAt,omitempty" example:"1735200000"`
+		// Error is the last error, without secret values or credentials
+		Error string `json:"error,omitempty" example:"Vault answered 503"`
+	}
+
+	// StackSecretVersions are the Vault versions a deployment read for one source and path. A
+	// resolved stack carries them to the deployer, which records them once the deployment worked.
+	StackSecretVersions struct {
+		SourceID SourceID
+		Path     string
+		// Versions by secret path; nil when Vault reports no versions (KV v1)
+		Versions map[string]int
+		// Fingerprint is an HMAC of the values with a key that lives only in this process, for
+		// sources without versions. It is never stored.
+		Fingerprint string
 	}
 
 	// StackID represents a stack identifier (it must be composed of Name + "_" + SwarmID to create a unique identifier)
@@ -2470,6 +2526,28 @@ const (
 	// PortainerAgentSignatureMessage represents the message used to create a digital signature
 	// to be used when communicating with an agent
 	PortainerAgentSignatureMessage = "Portainer-App"
+	// StackSecretSyncPending is a path that was not checked yet
+	StackSecretSyncPending StackSecretSyncState = "pending"
+	// StackSecretSyncSynced is a path whose Vault versions match the ones the stack was deployed with
+	StackSecretSyncSynced StackSecretSyncState = "synced"
+	// StackSecretSyncChanged is a path whose secret changed in Vault since the stack was deployed
+	StackSecretSyncChanged StackSecretSyncState = "changed"
+	// StackSecretSyncError is a path the last check could not read, for a reason that may pass
+	StackSecretSyncError StackSecretSyncState = "error"
+	// StackSecretSyncRevoked is a path Vault refuses (403) or no longer has (404, deleted version)
+	StackSecretSyncRevoked StackSecretSyncState = "revoked"
+	// StackSecretSyncDenied is a path the user who last changed the stack may no longer read in Vessel
+	StackSecretSyncDenied StackSecretSyncState = "denied"
+
+	// StackSecretSyncBaselineDeploy means the versions were recorded by a successful deployment
+	StackSecretSyncBaselineDeploy StackSecretSyncBaseline = "deploy"
+	// StackSecretSyncBaselineFirstCheck means no deployment was recorded since sync started, so the
+	// first check was taken as what is deployed
+	StackSecretSyncBaselineFirstCheck StackSecretSyncBaseline = "first-check"
+
+	// DefaultSecretSyncInterval is the default interval between two sync checks of a stack's secret mappings
+	DefaultSecretSyncInterval = "5m"
+
 	// DefaultSnapshotInterval represents the default interval between each environment snapshot job
 	DefaultSnapshotInterval = "5m"
 	// DefaultEdgeAgentCheckinIntervalInSeconds represents the default interval (in seconds) used by Edge agents to checkin with the Portainer instance

@@ -769,6 +769,12 @@ import type {
   StackProjectInspectData,
   StackProjectInspectErrors,
   StackProjectInspectResponses,
+  StackSecretSyncNowData,
+  StackSecretSyncNowErrors,
+  StackSecretSyncNowResponses,
+  StackSecretSyncStatusData,
+  StackSecretSyncStatusErrors,
+  StackSecretSyncStatusResponses,
   StackStartData,
   StackStartErrors,
   StackStartResponses,
@@ -1511,6 +1517,10 @@ import {
   zStackMigrateResponse,
   zStackProjectInspectBody,
   zStackProjectInspectResponse,
+  zStackSecretSyncNowPath,
+  zStackSecretSyncNowResponse,
+  zStackSecretSyncStatusPath,
+  zStackSecretSyncStatusResponse,
   zStackStartPath,
   zStackStartQuery,
   zStackStartResponse,
@@ -10760,6 +10770,86 @@ export const stackMigrate = <ThrowOnError extends boolean = true>(
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+/**
+ * Show the Vault sync status of a stack's secret mappings
+ *
+ * For each Vault source and path the stack's secret mappings read: whether the secret changed
+ * in Vault since the stack was deployed, the KV v2 versions on both sides, when it was last checked
+ * and synced, and the last error. Holds no secret values. Vessel checks every stack on an interval
+ * (--secret-sync-interval) and records the versions of every successful deployment; it does not
+ * redeploy or change anything. A path not checked yet is "pending".
+ * **Access policy**: restricted
+ */
+export const stackSecretSyncStatus = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretSyncStatusData, ThrowOnError>
+): RequestResult<
+  StackSecretSyncStatusResponses,
+  StackSecretSyncStatusErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    StackSecretSyncStatusResponses,
+    StackSecretSyncStatusErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackSecretSyncStatusPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackSecretSyncStatusResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/secret_sync',
+    ...options,
+  });
+
+/**
+ * Check a stack's secret mappings against Vault now
+ *
+ * Run the sync check of the stack at once and return its status, as GET /stacks/{id}/secret_sync.
+ * A stack checked in the last 10 seconds is not checked again. Only Vault metadata is read, or
+ * the values for KV v1 sources, which are never stored. Nothing is redeployed.
+ * **Access policy**: restricted
+ */
+export const stackSecretSyncNow = <ThrowOnError extends boolean = true>(
+  options: Options<StackSecretSyncNowData, ThrowOnError>
+): RequestResult<
+  StackSecretSyncNowResponses,
+  StackSecretSyncNowErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    StackSecretSyncNowResponses,
+    StackSecretSyncNowErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackSecretSyncNowPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackSecretSyncNowResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/secret_sync',
+    ...options,
   });
 
 /**

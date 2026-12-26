@@ -1579,6 +1579,16 @@ export const zPortainerStackDeploymentTrigger = z.enum([
   'unknown',
 ]);
 
+export const zPortainerStackExtensionOwner = z.object({
+  ExtensionId: z.string().optional(),
+  RegistrationId: z.int().optional(),
+});
+
+export const zPortainerStackExtensionResources = z.object({
+  Networks: z.array(z.string()).optional(),
+  Volumes: z.array(z.string()).optional(),
+});
+
 export const zPortainerStackImagePin = z.object({
   digest: z.string().optional(),
   image: z.string().optional(),
@@ -1596,6 +1606,40 @@ export const zPortainerStackSecretMapping = z.object({
   name: z.string().optional(),
   path: z.string().optional(),
   sourceId: z.int().optional(),
+});
+
+export const zPortainerStackSecretSyncBaseline = z.enum([
+  'deploy',
+  'first-check',
+]);
+
+export const zPortainerStackSecretSyncState = z.enum([
+  'pending',
+  'synced',
+  'changed',
+  'error',
+  'revoked',
+  'denied',
+]);
+
+export const zPortainerStackSecretSyncPath = z.object({
+  baseline: zPortainerStackSecretSyncBaseline.optional(),
+  deployedVersions: z.record(z.string(), z.int()).optional(),
+  error: z.string().optional(),
+  lastCheckedAt: z.int().optional(),
+  lastSyncedAt: z.int().optional(),
+  observedVersions: z.record(z.string(), z.int()).optional(),
+  path: z.string().optional(),
+  sourceId: z.int().optional(),
+  state: zPortainerStackSecretSyncState.optional(),
+});
+
+export const zPortainerStackSecretSync = z.object({
+  failures: z.int().optional(),
+  lastCheckedAt: z.int().optional(),
+  nextCheckAt: z.int().optional(),
+  paths: z.array(zPortainerStackSecretSyncPath).optional(),
+  stackId: z.int().optional(),
 });
 
 export const zPortainerStackStatus = z.union([
@@ -2027,6 +2071,8 @@ export const zPortainerStack = z.object({
   EndpointId: z.int().optional(),
   EntryPoint: z.string().optional(),
   Env: z.array(zPortainerPair).optional(),
+  ExtensionOwner: zPortainerStackExtensionOwner.optional(),
+  ExtensionResources: zPortainerStackExtensionResources.optional(),
   FilesystemPath: z.string().optional(),
   FromAppTemplate: z.boolean().optional(),
   GitCheckoutCommit: z.string().optional(),
@@ -2728,6 +2774,8 @@ export const zStacksStackResponse = z.object({
   EndpointId: z.int().optional(),
   EntryPoint: z.string().optional(),
   Env: z.array(zPortainerPair).optional(),
+  ExtensionOwner: zPortainerStackExtensionOwner.optional(),
+  ExtensionResources: zPortainerStackExtensionResources.optional(),
   FilesystemPath: z.string().optional(),
   FromAppTemplate: z.boolean().optional(),
   GitCheckoutCommit: z.string().optional(),
@@ -8036,6 +8084,24 @@ export const zStackMigratePath = z.object({
  * Success
  */
 export const zStackMigrateResponse = zPortainerStack;
+
+export const zStackSecretSyncStatusPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zStackSecretSyncStatusResponse = zPortainerStackSecretSync;
+
+export const zStackSecretSyncNowPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zStackSecretSyncNowResponse = zPortainerStackSecretSync;
 
 export const zStackStartPath = z.object({
   id: z.int(),

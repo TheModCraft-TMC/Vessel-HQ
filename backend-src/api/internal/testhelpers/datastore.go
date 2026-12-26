@@ -18,6 +18,7 @@ type testDatastore struct {
 	activityLog             dataservices.ActivityLogService
 	imageUpdateHistory      dataservices.ImageUpdateHistoryService
 	stackDeployment         dataservices.StackDeploymentService
+	stackSecretSync         dataservices.StackSecretSyncService
 	customTemplate          dataservices.CustomTemplateService
 	edgeGroup               dataservices.EdgeGroupService
 	edgeJob                 dataservices.EdgeJobService
@@ -524,6 +525,10 @@ func (s *stubPendingActionService) Delete(ID portainer.PendingActionID) error {
 
 func (d *testDatastore) NativeExtension() dataservices.NativeExtensionService {
 	return d.nativeExtension
+}
+
+func (d *testDatastore) StackSecretSync() dataservices.StackSecretSyncService {
+	return d.stackSecretSync
 }
 
 func (d *testDatastore) StackDeployment() dataservices.StackDeploymentService {

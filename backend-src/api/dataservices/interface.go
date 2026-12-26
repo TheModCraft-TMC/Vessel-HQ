@@ -43,6 +43,7 @@ type (
 		ActivityLog() ActivityLogService
 		ImageUpdateHistory() ImageUpdateHistoryService
 		StackDeployment() StackDeploymentService
+		StackSecretSync() StackSecretSyncService
 	}
 
 	DataStore interface {
@@ -102,6 +103,11 @@ type (
 
 	ActivityLogService interface {
 		BaseCRUD[portainer.ActivityLog, portainer.ActivityLogID]
+	}
+
+	// StackSecretSyncService stores the background sync status of stacks' secret mappings
+	StackSecretSyncService interface {
+		BaseCRUD[portainer.StackSecretSync, portainer.StackID]
 	}
 
 	// StackDeploymentService stores the bounded deployment history of stacks

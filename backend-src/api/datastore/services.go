@@ -34,6 +34,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/ssl"
 	"github.com/portainer/portainer/api/dataservices/stack"
 	"github.com/portainer/portainer/api/dataservices/stackdeployment"
+	"github.com/portainer/portainer/api/dataservices/stacksecretsync"
 	"github.com/portainer/portainer/api/dataservices/tag"
 	"github.com/portainer/portainer/api/dataservices/team"
 	"github.com/portainer/portainer/api/dataservices/teammembership"
@@ -71,6 +72,7 @@ type Store struct {
 	HelmUserRepositoryService *helmuserrepository.Service
 	ImageUpdateHistoryService *imageupdatehistory.Service
 	StackDeploymentService    *stackdeployment.Service
+	StackSecretSyncService    *stacksecretsync.Service
 	RegistryService           *registry.Service
 	ResourceControlService    *resourcecontrol.Service
 	RoleService               *role.Service
@@ -117,6 +119,12 @@ func (store *Store) initServices() error {
 		return err
 	}
 	store.StackDeploymentService = stackDeploymentService
+
+	stackSecretSyncService, err := stacksecretsync.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.StackSecretSyncService = stackSecretSyncService
 
 	allowListService, err := allowlist.NewService(store.connection)
 	if err != nil {
@@ -312,6 +320,11 @@ func (store *Store) initServices() error {
 
 func (store *Store) ActivityLog() dataservices.ActivityLogService {
 	return store.ActivityLogService
+}
+
+// StackSecretSync gives access to the secret mapping sync status data management layer
+func (store *Store) StackSecretSync() dataservices.StackSecretSyncService {
+	return store.StackSecretSyncService
 }
 
 // StackDeployment gives access to the stack deployment history data management layer
