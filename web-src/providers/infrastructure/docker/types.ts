@@ -118,9 +118,8 @@ export interface DockerImageBuildLogDto {
   errorDetail?: { message: string };
 }
 
-export type DockerContainerSnapshot = DockerContainerDto & {
-  Env: string[];
-};
+// Snapshots store no container environment values: they can hold secrets (#408)
+export type DockerContainerSnapshot = DockerContainerDto;
 
 export type DockerSnapshotRaw = {
   Containers: DockerContainerSnapshot[];

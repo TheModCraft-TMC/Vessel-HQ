@@ -283,6 +283,7 @@ func (m *Migrator) initMigrations() {
 		m.cleanOrphanedWorkflowReferences_2_45_0,
 		m.pruneOrphanedStackArtifacts_2_45_0,
 		m.restorePredefinedRoles,
+		m.stripSnapshotContainerEnv_2_45_0,
 	)
 
 	// WARNING: do not change migrations that have already been released!
