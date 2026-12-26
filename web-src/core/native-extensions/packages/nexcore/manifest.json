@@ -1,0 +1,43 @@
+{
+  "id": "nexcore",
+  "name": "NexCore",
+  "version": "0.2.1",
+  "description": "Deploy and watch NexCore master, builder and replica stacks, and manage the repositories they build, from App Delivery.",
+  "apiVersion": "v1",
+  "packageDigest": "sha256:ef46e97da144117fda714ce291785e6e2f492bb8dd7bb9aec23d25ba51fe2ccc",
+  "permissions": [
+    {
+      "capability": "ui.native",
+      "environmentIds": []
+    },
+    {
+      "capability": "stacks.compose.deploy",
+      "environmentIds": [],
+      "labelPrefixes": ["nexcore."],
+      "publishPorts": true,
+      "anyEnvironment": true
+    },
+    {
+      "capability": "stacks.labels.read",
+      "environmentIds": [],
+      "ownedStacks": true,
+      "labelPrefixes": ["nexcore."],
+      "anyEnvironment": true
+    }
+  ],
+  "ui": {
+    "entry": "ui/index.tsx",
+    "slots": [
+      {
+        "id": "stacks",
+        "title": "NexCore",
+        "slot": "app-delivery.page"
+      },
+      {
+        "id": "repositories",
+        "title": "NexCore repositories",
+        "slot": "app-delivery.page"
+      }
+    ]
+  }
+}

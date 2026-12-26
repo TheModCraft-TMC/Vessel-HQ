@@ -44,6 +44,12 @@ packages from inside the hub's own path. The hub is
 Vessel with `--extension-hub-url <url>`, for example a mirror of the hub for
 air-gapped installs. Pass `--extension-hub-url=` to turn update checks off.
 
+A package's console UI runs only when this console build compiles that exact
+package digest. The build includes Stack network overview, Persistent notes and
+NexCore 0.2.1, whose **NexCore** and **NexCore repositories** pages appear under
+App Delivery once approved. NexCore 0.2.0 from the hub is not compiled: update
+it to 0.2.1 under **Extensions**, then approve it again.
+
 ## Runtime safety stops
 
 The host SDK blocks more than 120 calls per minute, more than eight failed calls
