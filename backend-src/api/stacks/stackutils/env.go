@@ -1,10 +1,14 @@
 package stackutils
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
+	"strconv"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
@@ -94,6 +98,8 @@ func WriteStackEnvFile(w io.Writer, stack *portainer.Stack) error {
 }
 
 // copyDefaultEnvFile copies the default .env file if it exists to the provided writer
+const utf8BOM = "\uFEFF"
+
 func copyDefaultEnvFile(w io.Writer, defaultEnvFilePath string) error {
 	defaultEnvFile, err := os.Open(defaultEnvFilePath)
 	if err != nil {
@@ -104,7 +110,15 @@ func copyDefaultEnvFile(w io.Writer, defaultEnvFilePath string) error {
 
 	defer logs.CloseAndLogErr(defaultEnvFile)
 
-	if _, err = io.Copy(w, defaultEnvFile); err == nil {
+	// The copy follows the marker line, so a byte order mark would no longer be at the start
+	reader := bufio.NewReader(defaultEnvFile)
+	if bom, err := reader.Peek(len(utf8BOM)); err == nil && string(bom) == utf8BOM {
+		if _, err := reader.Discard(len(utf8BOM)); err != nil {
+			return fmt.Errorf("failed to copy default env file: %w", err)
+		}
+	}
+
+	if _, err = io.Copy(w, reader); err == nil {
 		if _, err = fmt.Fprintf(w, "\n"); err != nil {
 			return fmt.Errorf("failed to copy default env file: %w", err)
 		}
@@ -142,4 +156,164 @@ func removeTemporaryFile(name string) {
 	if err := os.Remove(name); err != nil {
 		log.Warn().Err(err).Msg("unable to remove the temporary stack env file")
 	}
+}
+
+// generatedEnvFileName is the file a Compose operation writes the stack variables to, in the
+// project folder (see createEnvFile in api/exec/compose_stack.go)
+const generatedEnvFileName = "stack.env"
+
+// GeneratedEnvFilePath returns where a Compose operation writes the stack's env file
+func GeneratedEnvFilePath(stack *portainer.Stack) string {
+	return filesystem.JoinPaths(stack.ProjectPath, generatedEnvFileName)
+}
+
+// GeneratedEnvFileMarker is the first line of every stack.env Vessel writes, so cleanup can tell
+// it from a stack.env a Git repository ships. Compose reads it as a comment.
+const GeneratedEnvFileMarker = "# Written by Vessel for one Compose operation and removed when it ends\n"
+
+// RemoveGeneratedEnvFile removes an env file a Compose operation wrote. A missing file is fine.
+func RemoveGeneratedEnvFile(path string) {
+	if err := removeIfExists(path); err != nil {
+		log.Warn().Err(err).Msg("unable to remove the stack env file")
+	}
+}
+
+// envFileOwner says who wrote a stack.env found in a project folder
+type envFileOwner int
+
+const (
+	envFileNone    envFileOwner = iota // no regular file
+	envFileVessel                      // Vessel wrote it
+	envFileProject                     // the stack's files ship it
+	envFileUnsure                      // an older version may have written it, with old values
+)
+
+// RemoveGeneratedEnvFiles removes the stack.env files Vessel wrote from a copy of the data folder:
+// dataRoot itself for the live data, or a backup folder.
+//
+// A file with the marker is always Vessel's, also in a project folder no stack uses any more.
+// Older versions wrote files without the marker for each Compose stack with variables or secret
+// mappings; those are removed too. When such a stack's variables were cleared later, its old file
+// cannot be told from one the stack's own files ship: removeUnsure removes it (for a backup),
+// otherwise it is kept and logged. Project folders are found from the stack ID, so a moved or
+// restored data folder works, and the previous Git checkout next to each is covered.
+func RemoveGeneratedEnvFiles(stacks []portainer.Stack, dataRoot string, removeUnsure bool) error {
+	composeRoot := filesystem.JoinPaths(dataRoot, filesystem.ComposeStorePath)
+	byFolder := make(map[string]*portainer.Stack, 2*len(stacks))
+	for i := range stacks {
+		folder := strconv.Itoa(int(stacks[i].ID))
+		byFolder[folder] = &stacks[i]
+		byFolder[folder+"-old"] = &stacks[i]
+	}
+
+	entries, err := os.ReadDir(composeRoot)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+
+	var errs []error
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		path := filesystem.JoinPaths(composeRoot, entry.Name(), generatedEnvFileName)
+		stack := byFolder[entry.Name()]
+
+		owner, err := envFileOwnerOf(path, stack)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("compose/%s: %w", entry.Name(), err))
+			continue
+		}
+
+		remove := owner == envFileVessel || (owner == envFileUnsure && removeUnsure)
+		if owner == envFileUnsure {
+			if removeUnsure {
+				log.Warn().Int("stack_id", int(stack.ID)).Str("stack_name", stack.Name).
+					Msg("left stack.env out of the backup, as it may hold values an older version wrote; the stack's files may also ship it")
+			} else {
+				log.Warn().Int("stack_id", int(stack.ID)).Str("stack_name", stack.Name).Str("path", path).
+					Msg("stack.env may hold values an older version wrote for this stack; remove it if the stack's files do not ship it")
+			}
+		}
+
+		if remove {
+			if err := removeIfExists(path); err != nil {
+				errs = append(errs, fmt.Errorf("compose/%s: %w", entry.Name(), err))
+			}
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+// envFileOwnerOf tells who wrote the stack.env at path. stack is nil for a folder no stack uses.
+func envFileOwnerOf(path string, stack *portainer.Stack) (envFileOwner, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return envFileNone, nil
+	} else if err != nil {
+		return envFileNone, err
+	}
+
+	if !info.Mode().IsRegular() {
+		// Vessel only writes regular files; a link or folder comes from the stack's files
+		return envFileProject, nil
+	}
+
+	marked, err := hasGeneratedEnvFileMarker(path)
+	if err != nil {
+		return envFileNone, err
+	} else if marked {
+		return envFileVessel, nil
+	}
+
+	if stack == nil || stack.Type != portainer.DockerComposeStack {
+		// Older versions wrote it only for Compose stacks. Relative-path stacks are included:
+		// their image pull ran here with the resolved values.
+		return envFileProject, nil
+	}
+
+	if len(stack.Env) > 0 || len(stack.SecretMappings) > 0 {
+		return envFileVessel, nil
+	}
+
+	if stack.WorkflowID == 0 {
+		if !stack.FromAppTemplate && stack.GitCheckoutCommit == "" {
+			// An editor, upload or project stack: its own files are Compose files only, and
+			// detaching a Git stack sets FromAppTemplate
+			return envFileVessel, nil
+		}
+
+		// A Git stack detached from its repository, or an app template stack
+		return envFileUnsure, nil
+	}
+
+	return envFileProject, nil
+}
+
+func hasGeneratedEnvFileMarker(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer logs.CloseAndLogErr(f)
+
+	head := make([]byte, len(GeneratedEnvFileMarker))
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false, err
+	}
+
+	return string(head[:n]) == GeneratedEnvFileMarker, nil
+}
+
+func removeIfExists(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	return nil
 }

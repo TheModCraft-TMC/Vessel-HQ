@@ -55,6 +55,7 @@ import (
 	"github.com/portainer/portainer/api/scheduler"
 	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/deployments"
+	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/api/stacks/updatehistory"
 	"github.com/portainer/portainer/pkg/build"
 	"github.com/portainer/portainer/pkg/featureflags"
@@ -428,6 +429,8 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		log.Fatal().Msg("The database schema version does not align with the server version. Please consider reverting to the previous server version or addressing the database migration issue.")
 	}
 
+	removeLeftoverStackEnvFiles(dataStore, *flags.Data)
+
 	if err := ssrf.Configure(dataStore.AllowList()); err != nil {
 		log.Fatal().Err(err).Msg("failed initializing ssrf service")
 	}
@@ -781,6 +784,24 @@ func main() {
 		err := server.Start(shutdownCtx)
 
 		log.Info().Err(err).Msg("HTTP server exited")
+	}
+}
+
+// removeLeftoverStackEnvFiles removes the stack.env files earlier versions left in the project
+// folders, with resolved Vault values. It runs before any deployment can start.
+func removeLeftoverStackEnvFiles(dataStore dataservices.DataStore, dataPath string) {
+	var stacks []portainer.Stack
+	if err := dataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		stacks, err = tx.Stack().ReadAll()
+		return err
+	}); err != nil {
+		log.Warn().Err(err).Msg("unable to read stacks to remove leftover stack env files")
+		return
+	}
+
+	if err := stackutils.RemoveGeneratedEnvFiles(stacks, dataPath, false); err != nil {
+		log.Warn().Err(err).Msg("unable to remove leftover stack env files")
 	}
 }
 
