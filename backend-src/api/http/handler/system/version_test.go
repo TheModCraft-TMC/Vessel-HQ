@@ -100,6 +100,8 @@ func Test_HasNewerVersion(t *testing.T) {
 	f("2.39.3.2.27-beta.1", "2.39.3.2.28", true)
 	f("2.39.3.2.27", "2.39.3.2.28-beta.1", false)
 	f("2.39.3.2.27-beta.1", "2.39.3.2.27-beta.2", false)
+	f("1.3.5-beta.7.2", "1.3.5", true)
+	f("1.3.5-beta.7.2", "1.3.4", false)
 
 	// current version isn't a valid semver
 	f("not-a-version", "2.20.0", false)
@@ -122,7 +124,9 @@ func Test_serverVersion(t *testing.T) {
 	require.Equal(t, "2.39.3.2.27-beta.1", serverVersion("2.39.3.2.27-beta.1", "2.39.3.2.27"))
 	require.Equal(t, "2.39.3.2.27-beta.1", serverVersion("v2.39.3.2.27-beta.1", "2.39.3.2.27"))
 	require.Equal(t, "2.39.3.2.27-beta.1", serverVersion("beta", "2.39.3.2.27-beta.1"))
-	for _, invalid := range []string{"2.39.3.2.27-beta", "2.39.3.2.27-beta.0", "2.39.3.2.27-beta.01", "2.39.3.2.27-beta.x", "2.39.3.2.27-rc.1"} {
+	require.Equal(t, "1.3.5-beta.7.2", serverVersion("1.3.5-beta.7.2", "1.3.5"))
+	require.Equal(t, "1.3.5-beta.7.0", serverVersion("beta", "1.3.5-beta.7.0"))
+	for _, invalid := range []string{"2.39.3.2.27-beta", "2.39.3.2.27-beta.0", "2.39.3.2.27-beta.01", "2.39.3.2.27-beta.x", "2.39.3.2.27-rc.1", "1.3.5-beta.7.", "1.3.5-beta.7.02", "1.3.5-beta.0.2", "1.3.5-beta.7..2"} {
 		require.Equal(t, "development", serverVersion(invalid, ""))
 	}
 }
