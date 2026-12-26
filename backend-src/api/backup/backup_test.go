@@ -302,8 +302,9 @@ func TestRestoreArchive_WrongPassword(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A backup leaves out the stack.env files Vessel wrote, which hold resolved values, and keeps a
-// stack.env a Git repository ships
+// A backup leaves out the stack.env files Vessel wrote, which hold resolved values, and the ones
+// it cannot tell from an older version's (a Git stack with no variables). It keeps a stack.env
+// Vessel never writes, such as a Swarm stack's
 func TestCreateBackupArchive_LeavesOutGeneratedStackEnv(t *testing.T) {
 	t.Parallel()
 
@@ -322,7 +323,9 @@ func TestCreateBackupArchive_LeavesOutGeneratedStackEnv(t *testing.T) {
 	editor := &portainer.Stack{ID: 1, Name: "editor", Type: portainer.DockerComposeStack, Env: []portainer.Pair{{Name: "TOKEN", Value: "x"}}}
 	writeProject(editor, "MARK\nTOKEN=fake-resolved-value\n")
 	repo := &portainer.Stack{ID: 2, Name: "repo", Type: portainer.DockerComposeStack, WorkflowID: 1}
-	writeProject(repo, "FROM_REPO=1\n")
+	writeProject(repo, "FROM_REPO_OR_OLDER_VERSION=1\n")
+	swarm := &portainer.Stack{ID: 3, Name: "swarm", Type: portainer.DockerSwarmStack, WorkflowID: 1}
+	writeProject(swarm, "FROM_REPO=1\n")
 
 	archivePath, err := CreateBackupArchive("", offlinegate.NewOfflineGate(), store, storePath)
 	require.NoError(t, err)
@@ -353,9 +356,11 @@ func TestCreateBackupArchive_LeavesOutGeneratedStackEnv(t *testing.T) {
 		return nil
 	}))
 
-	require.Len(t, composeFiles, 2)
+	require.Len(t, composeFiles, 3)
 	require.Equal(t, []string{"FROM_REPO=1\n"}, envFiles)
 
-	// The live file is left to the deployment that wrote it
+	// The live files are left alone: the deployment that wrote one removes it, and an unclear
+	// one is kept on disk
 	require.FileExists(t, filesystem.JoinPaths(editor.ProjectPath, "stack.env"))
+	require.FileExists(t, filesystem.JoinPaths(repo.ProjectPath, "stack.env"))
 }

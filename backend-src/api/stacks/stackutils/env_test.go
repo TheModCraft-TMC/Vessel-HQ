@@ -144,7 +144,7 @@ func TestRemoveGeneratedEnvFiles(t *testing.T) {
 			{ID: 1, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/1"},                                                                               // marked, no variables left
 			{ID: 2, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/2", WorkflowID: 1, Env: vars},                                                     // older version's file
 			{ID: 3, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/3", WorkflowID: 1, SecretMappings: []portainer.StackSecretMapping{{SourceID: 1}}}, // older version's file
-			{ID: 4, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/4", WorkflowID: 1},                                                                // repository's file
+			{ID: 4, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/4", WorkflowID: 1},                                                                // Git stack, no variables: repository's file or older version's, unsure
 			{ID: 5, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/5", FromAppTemplate: true},                                                        // detached Git stack, variables cleared: unsure
 			{ID: 6, Type: portainer.DockerSwarmStack, ProjectPath: elsewhere + "/6", Env: vars},                                                                      // Swarm writes none
 			{ID: 7, Type: portainer.DockerComposeStack, ProjectPath: elsewhere + "/7", Env: vars},                                                                    // no file
@@ -154,8 +154,8 @@ func TestRemoveGeneratedEnvFiles(t *testing.T) {
 		}
 
 		removed := []string{write("1", marked), write("2", "A=1\n"), write("3", "A=1\n"), write("2-old", marked), write("99", marked), write("8", "A=1\n"), write("10", "A=1\n")}
-		kept := []string{write("4", "FROM_REPO=1\n"), write("6", "A=1\n"), write("4-old", "FROM_REPO=1\n"), write("98", "A=1\n"), write("9/stack.env", "A=1\n")}
-		unsure := write("5", "A=1\n")
+		kept := []string{write("6", "A=1\n"), write("98", "A=1\n"), write("9/stack.env", "A=1\n")}
+		unsure := []string{write("4", "FROM_REPO=1\n"), write("4-old", "FROM_REPO=1\n"), write("5", "A=1\n")}
 		require.NoError(t, os.WriteFile(filesystem.JoinPaths(dataRoot, "compose", "not-a-folder"), nil, 0o600))
 
 		require.NoError(t, RemoveGeneratedEnvFiles(stacks, dataRoot, removeUnsure))
@@ -166,10 +166,12 @@ func TestRemoveGeneratedEnvFiles(t *testing.T) {
 		for _, path := range kept {
 			assert.FileExists(t, path)
 		}
-		if removeUnsure {
-			assert.NoFileExists(t, unsure)
-		} else {
-			assert.FileExists(t, unsure)
+		for _, path := range unsure {
+			if removeUnsure {
+				assert.NoFileExists(t, path)
+			} else {
+				assert.FileExists(t, path)
+			}
 		}
 	}
 }
