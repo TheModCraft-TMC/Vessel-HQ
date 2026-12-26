@@ -73,6 +73,23 @@ JavaScript safe. Build-time execution remains inside the container.
 The resulting `candidate.json` is a local diagnostic receipt. It is not a signed
 attestation, permission grant or production activation authorization.
 
+## Compile hub packages into a release
+
+A release console runs only the native UI it compiles. Before preparing a
+release, compile the reviewed hub packages from a Vessel-HQ-Extensions checkout:
+
+```sh
+node scripts/native-extensions/sync-release-packages.mjs ../Vessel-HQ-Extensions \
+  stack-network-overview persistent-notes stack-gitops stack-image-updates environment-summary nexcore
+bunx prettier --write web-src/core/native-extensions/generated
+```
+
+Each package is inspected first (manifest, declared digest, client source
+policy). The named set replaces every compiled package, test files are left
+out, and the registration module is regenerated. Review the diff, then run the
+typecheck, lint and tests like any source change. Packages without a console UI
+or with an unset digest cannot be compiled.
+
 ## Create an uploadable .vesselhq package
 
 ```sh

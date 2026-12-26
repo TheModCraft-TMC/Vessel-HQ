@@ -13,7 +13,9 @@
     {
       "capability": "stacks.compose.deploy",
       "environmentIds": [],
-      "labelPrefixes": ["nexcore."],
+      "labelPrefixes": [
+        "nexcore."
+      ],
       "publishPorts": true,
       "anyEnvironment": true
     },
@@ -21,7 +23,9 @@
       "capability": "stacks.labels.read",
       "environmentIds": [],
       "ownedStacks": true,
-      "labelPrefixes": ["nexcore."],
+      "labelPrefixes": [
+        "nexcore."
+      ],
       "anyEnvironment": true
     }
   ],

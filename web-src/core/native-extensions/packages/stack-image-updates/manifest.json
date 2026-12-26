@@ -1,0 +1,69 @@
+{
+  "id": "stack-image-updates",
+  "name": "Stack image updates",
+  "version": "0.2.1",
+  "description": "Stack image updates with reviewed stack-scoped host operations.",
+  "apiVersion": "v1",
+  "packageDigest": "sha256:d6c864cdfb7e7ed33c9c83de54c5a29bf79b0e3d62ca25c38d1f3efa9fedff53",
+  "permissions": [
+    {
+      "capability": "ui.native",
+      "environmentIds": []
+    },
+    {
+      "capability": "stacks.network.read",
+      "environmentIds": [
+        1
+      ],
+      "stackIds": [
+        1
+      ]
+    },
+    {
+      "capability": "stacks.images.read",
+      "environmentIds": [
+        1
+      ],
+      "stackIds": [
+        1
+      ]
+    },
+    {
+      "capability": "stacks.images.update",
+      "environmentIds": [
+        1
+      ],
+      "stackIds": [
+        1
+      ]
+    },
+    {
+      "capability": "stacks.images.configure",
+      "environmentIds": [
+        1
+      ],
+      "stackIds": [
+        1
+      ]
+    },
+    {
+      "capability": "stacks.images.auto-update",
+      "environmentIds": [
+        1
+      ],
+      "stackIds": [
+        1
+      ]
+    }
+  ],
+  "ui": {
+    "entry": "ui/index.tsx",
+    "slots": [
+      {
+        "id": "stack-image-updates",
+        "title": "Stack image updates",
+        "slot": "docker.stack.detail.action"
+      }
+    ]
+  }
+}

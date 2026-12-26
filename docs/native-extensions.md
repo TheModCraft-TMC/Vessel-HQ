@@ -45,10 +45,12 @@ Vessel with `--extension-hub-url <url>`, for example a mirror of the hub for
 air-gapped installs. Pass `--extension-hub-url=` to turn update checks off.
 
 A package's console UI runs only when this console build compiles that exact
-package digest. The build includes Stack network overview, Persistent notes and
-NexCore 0.2.1, whose **NexCore** and **NexCore repositories** pages appear under
-App Delivery once approved. NexCore 0.2.0 from the hub is not compiled: update
-it to 0.2.1 under **Extensions**, then approve it again.
+package digest. Each release compiles the hub's UI packages: Stack network
+overview 0.4.0, Persistent notes 1.1.2, Stack GitOps 0.1.0, Stack image updates
+0.2.1, Environment summary 0.1.0 and NexCore 0.2.1. NexCore's **NexCore** and
+**NexCore repositories** pages appear under App Delivery once approved. If an
+installed package has another version, update it from the hub under
+**Extensions** and approve it again.
 
 ## Runtime safety stops
 
