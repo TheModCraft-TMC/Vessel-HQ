@@ -32,16 +32,16 @@ var nonPublicPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("::/96"),           // IPv4-compatible
 	netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated
 	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("100::/64"),
-	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("64:ff9b:1::/48"), // NOSONAR S1313: SSRF blocklist entry, never dialed; see SECURITY_REVIEWS.md #378.
+	netip.MustParsePrefix("100::/64"),       // NOSONAR S1313: SSRF blocklist entry, never dialed; see SECURITY_REVIEWS.md #379.
+	netip.MustParsePrefix("2001::/32"),      // NOSONAR S1313: SSRF blocklist entry, never dialed; see SECURITY_REVIEWS.md #380.
 	netip.MustParsePrefix("2001:2::/48"),
 	netip.MustParsePrefix("2001:10::/28"),
 	netip.MustParsePrefix("2001:20::/28"),
 	netip.MustParsePrefix("2001:db8::/32"),
-	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("2002::/16"), // NOSONAR S1313: SSRF blocklist entry, never dialed; see SECURITY_REVIEWS.md #381.
 	netip.MustParsePrefix("3fff::/20"),
-	netip.MustParsePrefix("fec0::/10"),
+	netip.MustParsePrefix("fec0::/10"), // NOSONAR S1313: SSRF blocklist entry, never dialed; see SECURITY_REVIEWS.md #382.
 }
 
 // IsPublicAddr reports whether addr is a globally routable unicast address.
