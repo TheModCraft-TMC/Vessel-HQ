@@ -17,6 +17,7 @@ import (
 	"github.com/portainer/portainer/api/docker"
 	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/filesystem"
+	"github.com/portainer/portainer/api/gitops/discovery"
 	"github.com/portainer/portainer/api/gitops/scheduling"
 	"github.com/portainer/portainer/api/gitops/secretsync"
 	"github.com/portainer/portainer/api/http/csrf"
@@ -385,6 +386,11 @@ func (server *Server) Start(ctx context.Context) error {
 	stackHandler.DeployHistory = server.DeployHistory
 	stackHandler.SecretSync = server.SecretSync
 	nativeExtensionsHandler.Redeploy = stackHandler.RedeployFromExtension
+	repositoryDiscovery := discovery.NewService(server.DataStore, server.GitService, stackHandler)
+	gitOperationHandler.Sources.Discovery = repositoryDiscovery
+	server.SourceScheduler.SetDiscover(func(ctx context.Context, sourceID portainer.SourceID) error {
+		return repositoryDiscovery.Run(ctx, sourceID, portainer.StackDeploymentTriggerGitOps)
+	})
 	nativeExtensionsHandler.ComposeStacks = stackHandler
 	nativeExtensionsHandler.LabelsRead = func(ctx context.Context, env, stack int, prefixes []string) (extensiondelivery.LabelSnapshot, error) {
 		return extensiondelivery.ReadLabels(ctx, server.DataStore, server.DockerClientFactory, env, stack, prefixes)

@@ -22,6 +22,8 @@ type Handler struct {
 	dataStore   dataservices.DataStore
 	gitService  portainer.GitService
 	fileService portainer.FileService
+	// Sources is the GitOps sources API; set its Discovery to turn repository discovery on
+	Sources *sources.Handler
 }
 
 func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService, k8sFactory *cli.ClientFactory, sourceScheduler *scheduling.SourceScheduler) *Handler {
@@ -31,6 +33,12 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 		gitService:  gitService,
 		fileService: fileService,
 	}
+
+	sourcesHandler := sources.NewHandler(bouncer, dataStore, gitService, k8sFactory, sourceScheduler)
+	h.Sources = sourcesHandler
+
+	// A push webhook calls this without credentials; it only starts a discovery check
+	h.Handle("/gitops/discovery/webhooks/{webhookID}", bouncer.PublicAccess(httperror.LoggerHandler(sourcesHandler.DiscoveryWebhook))).Methods(http.MethodPost)
 
 	authenticatedRouter := h.NewRoute().Subrouter()
 	authenticatedRouter.Use(bouncer.AuthenticatedAccess)
@@ -43,7 +51,6 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 	workflowsHandler := workflows.NewHandler(dataStore, gitService, k8sFactory)
 	authenticatedRouter.PathPrefix("/gitops/workflows").Handler(workflowsHandler)
 
-	sourcesHandler := sources.NewHandler(bouncer, dataStore, gitService, k8sFactory, sourceScheduler)
 	authenticatedRouter.PathPrefix("/gitops/sources").Handler(sourcesHandler)
 
 	return h

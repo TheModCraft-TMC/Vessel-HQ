@@ -1659,7 +1659,45 @@ type (
 		// DefaultTarget is the name of the target that repository discovery deploys to when a
 		// portainer.yml names none
 		DefaultTarget string `json:"defaultTarget,omitempty" example:"node4"`
+		// Discovery deploys folders that are added to the repository with a portainer.yml
+		Discovery *GitOpsDiscovery `json:"discovery,omitempty"`
 	}
+
+	// GitOpsDiscovery is the repository discovery of a Git source
+	GitOpsDiscovery struct {
+		Enabled bool `json:"enabled"`
+		// ReferenceName is the branch discovery inspects
+		ReferenceName string `json:"referenceName" example:"refs/heads/main"`
+		// WebhookID is the secret part of the URL that a push webhook calls
+		WebhookID string `json:"webhookId,omitempty"`
+		// Commit is the last commit discovery inspected; empty until the first check
+		Commit string `json:"commit,omitempty"`
+		// CheckedAt is the unix time of the last check
+		CheckedAt int64 `json:"checkedAt,omitempty"`
+		// Error is why the last check could not inspect the repository
+		Error string `json:"error,omitempty"`
+		// KnownPaths are the folders with a portainer.yml at Commit. A folder is new when it is
+		// not one of them.
+		KnownPaths []string `json:"knownPaths,omitempty"`
+		// Deployments are the outcomes for each folder discovery tried to deploy
+		Deployments []GitOpsDiscoveredDeployment `json:"deployments,omitempty"`
+	}
+
+	// GitOpsDiscoveredDeployment is what discovery did with one folder of the repository
+	GitOpsDiscoveredDeployment struct {
+		Path string `json:"path" example:"apps/web"`
+		// ReferenceName is the branch the folder was found on
+		ReferenceName string                `json:"referenceName" example:"refs/heads/main"`
+		EnvironmentID EndpointID            `json:"environmentId,omitempty" example:"4"`
+		StackID       StackID               `json:"stackId,omitempty" example:"12"`
+		Commit        string                `json:"commit" example:"4e2a1f0"`
+		Status        GitOpsDiscoveryStatus `json:"status" example:"deployed"`
+		Error         string                `json:"error,omitempty"`
+		UpdatedAt     int64                 `json:"updatedAt" example:"1735200000"`
+	}
+
+	// GitOpsDiscoveryStatus is the outcome for a discovered folder
+	GitOpsDiscoveryStatus string
 
 	// GitOpsTarget gives an environment a name that a portainer.yml can use
 	GitOpsTarget struct {
@@ -2488,6 +2526,18 @@ const (
 	StackDeploymentActionRollback StackDeploymentAction = "rollback"
 	// StackDeploymentActionDeploy is a deployment whose caller did not name what it did
 	StackDeploymentActionDeploy StackDeploymentAction = "deploy"
+)
+
+const (
+	// GitOpsDiscoveryDeployed means the folder's stack was created
+	GitOpsDiscoveryDeployed GitOpsDiscoveryStatus = "deployed"
+	// GitOpsDiscoveryFailed means creating or deploying the stack failed; the next commit retries it
+	GitOpsDiscoveryFailed GitOpsDiscoveryStatus = "failed"
+	// GitOpsDiscoveryInvalid means the folder's portainer.yml or files cannot be deployed; the
+	// next commit checks it again
+	GitOpsDiscoveryInvalid GitOpsDiscoveryStatus = "invalid"
+	// GitOpsDiscoveryOrphaned means the folder of a created stack is gone; the stack is kept
+	GitOpsDiscoveryOrphaned GitOpsDiscoveryStatus = "orphaned"
 )
 
 const (

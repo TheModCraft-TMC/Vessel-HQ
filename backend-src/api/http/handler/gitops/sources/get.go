@@ -47,6 +47,8 @@ type SourceDetail struct {
 	Targets []portainer.GitOpsTarget `json:"targets"`
 	// DefaultTarget is the target that repository discovery uses when a portainer.yml names none
 	DefaultTarget string `json:"defaultTarget,omitempty" example:"node4"`
+	// Discovery is the repository discovery of the source; the webhook is only shown to administrators
+	Discovery *portainer.GitOpsDiscovery `json:"discovery,omitempty"`
 }
 
 // @id GitOpsSourceGet
@@ -92,6 +94,7 @@ func (h *Handler) getSource(w http.ResponseWriter, r *http.Request) *httperror.H
 	return response.TxFuncResponse(err, func() *httperror.HandlerError {
 		access := BuildSourceAccess(source)
 		detail := BuildSourceDetail(h.buildSourceBase(source), source, access)
+		detail.Discovery = discoveryForUser(source, securityContext.IsAdmin)
 		return response.JSON(w, detail)
 	})
 }

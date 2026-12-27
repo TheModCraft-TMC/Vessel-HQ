@@ -1160,6 +1160,35 @@ export const zPortainerEnvironmentEdgeSettings = z.object({
   SnapshotInterval: z.int(),
 });
 
+export const zPortainerGitOpsDiscoveryStatus = z.enum([
+  'deployed',
+  'failed',
+  'invalid',
+  'orphaned',
+]);
+
+export const zPortainerGitOpsDiscoveredDeployment = z.object({
+  commit: z.string().optional(),
+  environmentId: z.int().optional(),
+  error: z.string().optional(),
+  path: z.string().optional(),
+  referenceName: z.string().optional(),
+  stackId: z.int().optional(),
+  status: zPortainerGitOpsDiscoveryStatus.optional(),
+  updatedAt: z.int().optional(),
+});
+
+export const zPortainerGitOpsDiscovery = z.object({
+  checkedAt: z.int().optional(),
+  commit: z.string().optional(),
+  deployments: z.array(zPortainerGitOpsDiscoveredDeployment).optional(),
+  enabled: z.boolean().optional(),
+  error: z.string().optional(),
+  knownPaths: z.array(z.string()).optional(),
+  referenceName: z.string().optional(),
+  webhookId: z.string().optional(),
+});
+
 export const zPortainerGitOpsTarget = z.object({
   aliases: z.array(z.string()).optional(),
   environmentId: z.int().optional(),
@@ -2137,6 +2166,7 @@ export const zPortainerVaultConfig = z.object({
 export const zPortainerSource = z.object({
   administratorsOnly: z.boolean().optional(),
   defaultTarget: z.string().optional(),
+  discovery: zPortainerGitOpsDiscovery.optional(),
   git: zGittypesGitSource.optional(),
   helm: zPortainerHelmConfig.optional(),
   id: z.int().optional(),
@@ -2571,6 +2601,11 @@ export const zSourcesSourceAuthenticationUpdatePayload = z.object({
   password: z.string().optional(),
   token: z.string().optional(),
   username: z.string().optional(),
+});
+
+export const zSourcesSourceDiscoveryUpdatePayload = z.object({
+  enabled: z.boolean().optional(),
+  referenceName: z.string().optional(),
 });
 
 export const zSourcesSourceTargetsUpdatePayload = z.object({
@@ -5012,6 +5047,7 @@ export const zSourcesSourceDetail = z.object({
   access: zSourcesSourceAccess.optional(),
   connection: zSourcesConnectionInfo,
   defaultTarget: z.string().optional(),
+  discovery: zPortainerGitOpsDiscovery.optional(),
   error: z.string().optional(),
   id: z.int(),
   interval: z.string().optional(),
@@ -6049,6 +6085,10 @@ export const zEndpointSnapshotsResponse = z.void();
 export const zEndpointSummaryCountsResponse =
   zEndpointsEnvironmentSummaryCountsResponse;
 
+export const zGitOpsDiscoveryWebhookPath = z.object({
+  webhookID: z.string(),
+});
+
 /**
  * Template details
  */
@@ -6144,6 +6184,25 @@ export const zGitOpsSourcesUpdateAccessPath = z.object({
  * OK
  */
 export const zGitOpsSourcesUpdateAccessResponse = zPortainerSource;
+
+/**
+ * Discovery settings
+ */
+export const zGitOpsSourcesUpdateDiscoveryBody =
+  zSourcesSourceDiscoveryUpdatePayload;
+
+export const zGitOpsSourcesUpdateDiscoveryPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * OK
+ */
+export const zGitOpsSourcesUpdateDiscoveryResponse = zPortainerGitOpsDiscovery;
+
+export const zGitOpsSourcesCheckDiscoveryPath = z.object({
+  id: z.int(),
+});
 
 /**
  * Deployment targets

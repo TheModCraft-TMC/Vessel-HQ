@@ -4061,6 +4061,81 @@ definitions:
     - PingInterval
     - SnapshotInterval
     type: object
+  portainer.GitOpsDiscoveredDeployment:
+    properties:
+      commit:
+        example: 4e2a1f0
+        type: string
+      environmentId:
+        example: 4
+        type: integer
+      error:
+        type: string
+      path:
+        example: apps/web
+        type: string
+      referenceName:
+        description: ReferenceName is the branch the folder was found on
+        example: refs/heads/main
+        type: string
+      stackId:
+        example: 12
+        type: integer
+      status:
+        allOf:
+        - $ref: '#/definitions/portainer.GitOpsDiscoveryStatus'
+        example: deployed
+      updatedAt:
+        example: 1735200000
+        type: integer
+    type: object
+  portainer.GitOpsDiscovery:
+    properties:
+      checkedAt:
+        description: CheckedAt is the unix time of the last check
+        type: integer
+      commit:
+        description: Commit is the last commit discovery inspected; empty until the
+          first check
+        type: string
+      deployments:
+        description: Deployments are the outcomes for each folder discovery tried
+          to deploy
+        items:
+          $ref: '#/definitions/portainer.GitOpsDiscoveredDeployment'
+        type: array
+      enabled:
+        type: boolean
+      error:
+        description: Error is why the last check could not inspect the repository
+        type: string
+      knownPaths:
+        description: |-
+          KnownPaths are the folders with a portainer.yml at Commit. A folder is new when it is
+          not one of them.
+        items:
+          type: string
+        type: array
+      referenceName:
+        description: ReferenceName is the branch discovery inspects
+        example: refs/heads/main
+        type: string
+      webhookId:
+        description: WebhookID is the secret part of the URL that a push webhook calls
+        type: string
+    type: object
+  portainer.GitOpsDiscoveryStatus:
+    enum:
+    - deployed
+    - failed
+    - invalid
+    - orphaned
+    type: string
+    x-enum-varnames:
+    - GitOpsDiscoveryDeployed
+    - GitOpsDiscoveryFailed
+    - GitOpsDiscoveryInvalid
+    - GitOpsDiscoveryOrphaned
   portainer.GitOpsTarget:
     properties:
       aliases:
@@ -5021,6 +5096,11 @@ definitions:
           portainer.yml names none
         example: node4
         type: string
+      discovery:
+        allOf:
+        - $ref: '#/definitions/portainer.GitOpsDiscovery'
+        description: Discovery deploys folders that are added to the repository with
+          a portainer.yml
       git:
         $ref: '#/definitions/gittypes.GitSource'
       helm:
@@ -7201,6 +7281,11 @@ definitions:
           a portainer.yml names none
         example: node4
         type: string
+      discovery:
+        allOf:
+        - $ref: '#/definitions/portainer.GitOpsDiscovery'
+        description: Discovery is the repository discovery of the source; the webhook
+          is only shown to administrators
       error:
         type: string
       id:
@@ -7231,6 +7316,16 @@ definitions:
     - status
     - type
     - url
+    type: object
+  sources.SourceDiscoveryUpdatePayload:
+    properties:
+      enabled:
+        type: boolean
+      referenceName:
+        description: ReferenceName is the branch to inspect, such as refs/heads/main
+          or main
+        example: refs/heads/main
+        type: string
     type: object
   sources.SourceTargetsUpdatePayload:
     properties:
@@ -19750,6 +19845,24 @@ paths:
       summary: Get environment summary counts
       tags:
       - endpoints
+  /gitops/discovery/webhooks/{webhookID}:
+    post:
+      description: |-
+        Point a Git push webhook at this URL. It only starts a check of the source's branch.
+        **Access policy**: public
+      operationId: GitOpsDiscoveryWebhook
+      parameters:
+      - description: Discovery webhook identifier
+        in: path
+        name: webhookID
+        required: true
+        type: string
+      responses:
+        "202":
+          description: The check started, if the webhook exists
+      summary: Start a discovery check from a push webhook
+      tags:
+      - gitops
   /gitops/repo/file/preview:
     post:
       description: |-
@@ -20057,6 +20170,77 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: Update a GitOps source's access control
+      tags:
+      - gitops
+  /gitops/sources/{id}/discovery:
+    put:
+      consumes:
+      - application/json
+      description: |-
+        When discovery is on, each poll of the source and each call of its discovery webhook
+        checks the branch. The first check records the folders that hold a portainer.yml; later
+        checks deploy each folder that was added, to the environment its portainer.yml names or to
+        the default target. Turning discovery on or changing the branch starts from a new first check.
+        **Access policy**: administrator
+      operationId: GitOpsSourcesUpdateDiscovery
+      parameters:
+      - description: Source identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Discovery settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sources.SourceDiscoveryUpdatePayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/portainer.GitOpsDiscovery'
+        "400":
+          description: Invalid request payload
+        "403":
+          description: Access denied
+        "404":
+          description: Source not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Turn repository discovery of a Git source on or off
+      tags:
+      - gitops
+  /gitops/sources/{id}/discovery/check:
+    post:
+      description: |-
+        Starts a discovery check in the background.
+        **Access policy**: administrator
+      operationId: GitOpsSourcesCheckDiscovery
+      parameters:
+      - description: Source identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "202":
+          description: The check started
+        "400":
+          description: Discovery is off
+        "403":
+          description: Access denied
+        "404":
+          description: Source not found
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Check a Git source for new folders now
       tags:
       - gitops
   /gitops/sources/{id}/targets:

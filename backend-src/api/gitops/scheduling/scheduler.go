@@ -34,9 +34,11 @@ type dataStore interface {
 
 type SourceScheduler struct {
 	SourceChanged func(portainer.SourceID)
-	scheduler     *scheduler.Scheduler
-	dataStore     dataStore
-	deployers     Deployers
+	// discover runs repository discovery for a source on each poll, after its artifacts
+	discover  func(ctx context.Context, sourceID portainer.SourceID) error
+	scheduler *scheduler.Scheduler
+	dataStore dataStore
+	deployers Deployers
 
 	mu      sync.Mutex
 	jobs    map[portainer.SourceID]jobEntry
@@ -116,7 +118,7 @@ func (s *SourceScheduler) reconcileSource(src *portainer.Source) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if src.Interval == "" || !referenced {
+	if src.Interval == "" || (!referenced && !discoveryEnabled(src)) {
 		s.stopLocked(src.ID)
 
 		return nil
@@ -220,7 +222,34 @@ func (s *SourceScheduler) tick(ctx context.Context, sourceID portainer.SourceID)
 		}
 	}
 
+	s.mu.Lock()
+	discover := s.discover
+	s.mu.Unlock()
+
+	if discover != nil {
+		if err := discover(ctx, sourceID); err != nil {
+			log.Warn().Err(err).Int("source_id", int(sourceID)).Msg("source poll: repository discovery failed")
+		}
+	}
+
 	return nil
+}
+
+// SetDiscover sets the function that runs repository discovery on each poll of a source
+func (s *SourceScheduler) SetDiscover(discover func(ctx context.Context, sourceID portainer.SourceID) error) {
+	if s == nil {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.discover = discover
+}
+
+// discoveryEnabled reports whether src polls for new folders even when no stack uses it yet
+func discoveryEnabled(src *portainer.Source) bool {
+	return src.Type == portainer.SourceTypeGit && src.Discovery != nil && src.Discovery.Enabled
 }
 
 func (s *SourceScheduler) deployArtifact(ctx context.Context, a portainer.Artifact) {

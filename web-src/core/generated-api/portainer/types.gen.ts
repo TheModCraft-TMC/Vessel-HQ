@@ -2922,6 +2922,75 @@ export type PortainerEnvironmentEdgeSettings = {
   SnapshotInterval: number;
 };
 
+export type PortainerGitOpsDiscoveredDeployment = {
+  commit?: string;
+  environmentId?: number;
+  error?: string;
+  path?: string;
+  /**
+   * ReferenceName is the branch the folder was found on
+   */
+  referenceName?: string;
+  stackId?: number;
+  status?: PortainerGitOpsDiscoveryStatus;
+  updatedAt?: number;
+};
+
+export type PortainerGitOpsDiscovery = {
+  /**
+   * CheckedAt is the unix time of the last check
+   */
+  checkedAt?: number;
+  /**
+   * Commit is the last commit discovery inspected; empty until the first check
+   */
+  commit?: string;
+  /**
+   * Deployments are the outcomes for each folder discovery tried to deploy
+   */
+  deployments?: Array<PortainerGitOpsDiscoveredDeployment>;
+  enabled?: boolean;
+  /**
+   * Error is why the last check could not inspect the repository
+   */
+  error?: string;
+  /**
+   * KnownPaths are the folders with a portainer.yml at Commit. A folder is new when it is
+   * not one of them.
+   */
+  knownPaths?: Array<string>;
+  /**
+   * ReferenceName is the branch discovery inspects
+   */
+  referenceName?: string;
+  /**
+   * WebhookID is the secret part of the URL that a push webhook calls
+   */
+  webhookId?: string;
+};
+
+export const PortainerGitOpsDiscoveryStatus = {
+  /**
+   * GitOpsDiscoveryDeployed
+   */
+  GIT_OPS_DISCOVERY_DEPLOYED: 'deployed',
+  /**
+   * GitOpsDiscoveryFailed
+   */
+  GIT_OPS_DISCOVERY_FAILED: 'failed',
+  /**
+   * GitOpsDiscoveryInvalid
+   */
+  GIT_OPS_DISCOVERY_INVALID: 'invalid',
+  /**
+   * GitOpsDiscoveryOrphaned
+   */
+  GIT_OPS_DISCOVERY_ORPHANED: 'orphaned',
+} as const;
+
+export type PortainerGitOpsDiscoveryStatus =
+  (typeof PortainerGitOpsDiscoveryStatus)[keyof typeof PortainerGitOpsDiscoveryStatus];
+
 export type PortainerGitOpsTarget = {
   /**
    * Aliases are other names for the same target, unique within the source
@@ -3700,6 +3769,10 @@ export type PortainerSource = {
    * portainer.yml names none
    */
   defaultTarget?: string;
+  /**
+   * Discovery deploys folders that are added to the repository with a portainer.yml
+   */
+  discovery?: PortainerGitOpsDiscovery;
   git?: GittypesGitSource;
   helm?: PortainerHelmConfig;
   id?: number;
@@ -5556,6 +5629,10 @@ export type SourcesSourceDetail = {
    * DefaultTarget is the target that repository discovery uses when a portainer.yml names none
    */
   defaultTarget?: string;
+  /**
+   * Discovery is the repository discovery of the source; the webhook is only shown to administrators
+   */
+  discovery?: PortainerGitOpsDiscovery;
   error?: string;
   id: number;
   interval?: string;
@@ -5568,6 +5645,14 @@ export type SourcesSourceDetail = {
   targets?: Array<PortainerGitOpsTarget>;
   type: SourcesSourceType;
   url: string;
+};
+
+export type SourcesSourceDiscoveryUpdatePayload = {
+  enabled?: boolean;
+  /**
+   * ReferenceName is the branch to inspect, such as refs/heads/main or main
+   */
+  referenceName?: string;
 };
 
 export type SourcesSourceTargetsUpdatePayload = {
@@ -18044,6 +18129,25 @@ export type EndpointSummaryCountsResponses = {
 export type EndpointSummaryCountsResponse =
   EndpointSummaryCountsResponses[keyof EndpointSummaryCountsResponses];
 
+export type GitOpsDiscoveryWebhookData = {
+  body?: never;
+  path: {
+    /**
+     * Discovery webhook identifier
+     */
+    webhookID: string;
+  };
+  query?: never;
+  url: '/gitops/discovery/webhooks/{webhookID}';
+};
+
+export type GitOpsDiscoveryWebhookResponses = {
+  /**
+   * The check started, if the webhook exists
+   */
+  202: unknown;
+};
+
 export type GitOperationRepoFilePreviewData = {
   /**
    * Template details
@@ -18392,6 +18496,84 @@ export type GitOpsSourcesUpdateAccessResponses = {
 
 export type GitOpsSourcesUpdateAccessResponse =
   GitOpsSourcesUpdateAccessResponses[keyof GitOpsSourcesUpdateAccessResponses];
+
+export type GitOpsSourcesUpdateDiscoveryData = {
+  /**
+   * Discovery settings
+   */
+  body: SourcesSourceDiscoveryUpdatePayload;
+  path: {
+    /**
+     * Source identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/gitops/sources/{id}/discovery';
+};
+
+export type GitOpsSourcesUpdateDiscoveryErrors = {
+  /**
+   * Invalid request payload
+   */
+  400: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+  /**
+   * Source not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type GitOpsSourcesUpdateDiscoveryResponses = {
+  /**
+   * OK
+   */
+  200: PortainerGitOpsDiscovery;
+};
+
+export type GitOpsSourcesUpdateDiscoveryResponse =
+  GitOpsSourcesUpdateDiscoveryResponses[keyof GitOpsSourcesUpdateDiscoveryResponses];
+
+export type GitOpsSourcesCheckDiscoveryData = {
+  body?: never;
+  path: {
+    /**
+     * Source identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/gitops/sources/{id}/discovery/check';
+};
+
+export type GitOpsSourcesCheckDiscoveryErrors = {
+  /**
+   * Discovery is off
+   */
+  400: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+  /**
+   * Source not found
+   */
+  404: unknown;
+};
+
+export type GitOpsSourcesCheckDiscoveryResponses = {
+  /**
+   * The check started
+   */
+  202: unknown;
+};
 
 export type GitOpsSourcesUpdateTargetsData = {
   /**
