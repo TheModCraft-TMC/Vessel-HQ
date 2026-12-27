@@ -13,6 +13,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/git/update"
+	"github.com/portainer/portainer/api/gitops/targets"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/scheduler"
@@ -272,6 +273,17 @@ func redeployWhenChangedSecondStage(
 
 	if !gitCommitChangedOrForceUpdate {
 		return nil
+	}
+
+	if err := checkManifestTarget(stack, gitSrc, gitConfig.ConfigFilePath, endpoint); err != nil {
+		if txErr := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			return workflows.SaveStackStatus(tx, userContext, stack.WorkflowID, stack.ID, gitSrc.ID, err)
+		}); txErr != nil {
+			return fmt.Errorf("deployment target check failed for stack %d: %w (and failed to persist status: %w)", stack.ID, err, txErr)
+		}
+
+		// Not permanent: the next push can fix the manifest
+		return err
 	}
 
 	busy := false
@@ -554,4 +566,20 @@ func stackDeploying(datastore dataservices.DataStore, stackID portainer.StackID)
 	})
 
 	return deploying, err
+}
+
+// checkManifestTarget returns an error when the stack's portainer.yml names a deployment
+// target other than the environment the stack runs on
+func checkManifestTarget(stack *portainer.Stack, src *portainer.Source, configFilePath string, endpoint *portainer.Endpoint) error {
+	if stack.ProjectPath == "" {
+		return nil
+	}
+
+	// A manifest that cannot be read is reported where the deployment reads it, as before
+	config, found, err := stackutils.LoadPortainerStackConfigForFile(stack.ProjectPath, configFilePath)
+	if err != nil || !found {
+		return nil //nolint:nilerr // see above
+	}
+
+	return targets.CheckStack(src, config.Deploy.Environment, stack, endpoint)
 }

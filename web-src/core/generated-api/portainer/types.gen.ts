@@ -2922,6 +2922,21 @@ export type PortainerEnvironmentEdgeSettings = {
   SnapshotInterval: number;
 };
 
+export type PortainerGitOpsTarget = {
+  /**
+   * Aliases are other names for the same target, unique within the source
+   */
+  aliases?: Array<string>;
+  /**
+   * EnvironmentID is the environment that the target deploys to
+   */
+  environmentId?: number;
+  /**
+   * Name is unique within the source, ignoring case
+   */
+  name?: string;
+};
+
 export type PortainerGithubRegistryData = {
   OrganisationName?: string;
   UseOrganisation?: boolean;
@@ -3680,6 +3695,11 @@ export type PortainerSettings = {
 
 export type PortainerSource = {
   administratorsOnly?: boolean;
+  /**
+   * DefaultTarget is the name of the target that repository discovery deploys to when a
+   * portainer.yml names none
+   */
+  defaultTarget?: string;
   git?: GittypesGitSource;
   helm?: PortainerHelmConfig;
   id?: number;
@@ -3691,6 +3711,11 @@ export type PortainerSource = {
   registry?: PortainerRegistry;
   status?: PortainerSourceStatus;
   statusError?: string;
+  /**
+   * Targets are the environments that a portainer.yml of this source may name in
+   * deploy.environment. An environment that is not listed cannot be named.
+   */
+  targets?: Array<PortainerGitOpsTarget>;
   teamAccesses?: Array<number>;
   type?: PortainerSourceType;
   userAccesses?: Array<number>;
@@ -5527,14 +5552,34 @@ export type SourcesSourceAuthenticationUpdatePayload = {
 export type SourcesSourceDetail = {
   access?: SourcesSourceAccess;
   connection: SourcesConnectionInfo;
+  /**
+   * DefaultTarget is the target that repository discovery uses when a portainer.yml names none
+   */
+  defaultTarget?: string;
   error?: string;
   id: number;
   interval?: string;
   lastSync?: number;
   name: string;
   status: WorkflowsStatus;
+  /**
+   * Targets are the environments a portainer.yml of the source may name in deploy.environment
+   */
+  targets?: Array<PortainerGitOpsTarget>;
   type: SourcesSourceType;
   url: string;
+};
+
+export type SourcesSourceTargetsUpdatePayload = {
+  /**
+   * DefaultTarget is the name or an alias of the target that repository discovery uses when a
+   * portainer.yml names none; empty for no default
+   */
+  defaultTarget?: string;
+  /**
+   * Targets that a portainer.yml of the source may name in deploy.environment
+   */
+  targets?: Array<PortainerGitOpsTarget>;
 };
 
 export const SourcesSourceType = {
@@ -18347,6 +18392,50 @@ export type GitOpsSourcesUpdateAccessResponses = {
 
 export type GitOpsSourcesUpdateAccessResponse =
   GitOpsSourcesUpdateAccessResponses[keyof GitOpsSourcesUpdateAccessResponses];
+
+export type GitOpsSourcesUpdateTargetsData = {
+  /**
+   * Deployment targets
+   */
+  body: SourcesSourceTargetsUpdatePayload;
+  path: {
+    /**
+     * Source identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/gitops/sources/{id}/targets';
+};
+
+export type GitOpsSourcesUpdateTargetsErrors = {
+  /**
+   * Invalid request payload or targets
+   */
+  400: unknown;
+  /**
+   * Access denied
+   */
+  403: unknown;
+  /**
+   * Source not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type GitOpsSourcesUpdateTargetsResponses = {
+  /**
+   * OK
+   */
+  200: PortainerSource;
+};
+
+export type GitOpsSourcesUpdateTargetsResponse =
+  GitOpsSourcesUpdateTargetsResponses[keyof GitOpsSourcesUpdateTargetsResponses];
 
 export type GitOpsSourcesTestByIdData = {
   /**

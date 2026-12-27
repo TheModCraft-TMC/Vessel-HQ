@@ -1,11 +1,18 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { GitCommit, PenBoxIcon, Settings, UsersIcon } from 'lucide-react';
+import {
+  GitCommit,
+  PenBoxIcon,
+  Settings,
+  Target,
+  UsersIcon,
+} from 'lucide-react';
 import { PageContent } from '@console/layout/PageContent';
 
 import { AccessTab } from '@/domains/gitops/sources/ItemView/AccessTab';
 import { SettingsTab } from '@/domains/gitops/sources/ItemView/SettingsTab/SettingsTab';
+import { TargetsTab } from '@/domains/gitops/sources/ItemView/TargetsTab';
 import { SourceResourceHeader } from '@/domains/gitops/sources/ItemView/SourceResourceHeader';
 import { WorkflowsCountDot } from '@/domains/gitops/sources/ItemView/WorkflowsCountDot';
 import { WorkflowsTab } from '@/domains/gitops/sources/ItemView/WorkflowsTab';
@@ -19,7 +26,11 @@ import { Alert } from '@/ui/components/feedback/Alert';
 import { Badge } from '@/ui/components/status/Badge';
 import { PageHeader } from '@/ui/layouts/view-layout';
 import { ResourceDetailHeaderSkeleton } from '@/ui/components/ResourceDetailHeader/ResourceDetailHeaderSkeleton';
-import { Tab, WidgetTabs, useCurrentTabIndex } from '@/ui/components/Widget/WidgetTabs';
+import {
+  Tab,
+  WidgetTabs,
+  useCurrentTabIndex,
+} from '@/ui/components/Widget/WidgetTabs';
 
 export function SourceDetailsHeader({ sourceId }: { sourceId: number }) {
   const sourceQuery = useSource(sourceId);
@@ -87,6 +98,23 @@ function SourceContent({ source }: { source: SourceDetail }) {
         selectedTabParam: 'accessTab',
         isEditable: isPureAdmin,
       },
+      ...(source.type === 'git'
+        ? [
+            {
+              name: 'Deployment targets',
+              icon: Target,
+              widget: (
+                <TargetsTab
+                  source={source}
+                  isEditing={isEditing}
+                  onEditingChange={setIsEditing}
+                />
+              ),
+              selectedTabParam: 'targets',
+              isEditable: isPureAdmin,
+            },
+          ]
+        : []),
     ],
     [isEditing, isPureAdmin, source]
   );

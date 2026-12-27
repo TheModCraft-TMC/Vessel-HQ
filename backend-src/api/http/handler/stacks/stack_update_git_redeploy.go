@@ -13,6 +13,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/source"
 	"github.com/portainer/portainer/api/git"
 	gittypes "github.com/portainer/portainer/api/git/types"
+	"github.com/portainer/portainer/api/gitops/targets"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
@@ -292,6 +293,16 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		return errRedeployInProgress()
 	}
 
+	if err := handler.checkManifestTarget(securityContext, stack, sourceID, gitConfig.ConfigFilePath, endpoint); err != nil {
+		abandonCheckout()
+
+		if targets.IsTargetError(err) {
+			return httperror.BadRequest("Invalid deployment target", err)
+		}
+
+		return httperror.InternalServerError("Unable to check the deployment target", err)
+	}
+
 	oldConfigHash := gitConfig.ConfigHash
 	gitConfig.ConfigHash = newHash
 
@@ -550,4 +561,27 @@ func (handler *Handler) stackDeploying(stackID portainer.StackID) (bool, *httper
 	}
 
 	return deploying, nil
+}
+
+// checkManifestTarget returns an error when the new checkout's portainer.yml names a
+// deployment target other than the environment the stack runs on
+func (handler *Handler) checkManifestTarget(securityContext *security.RestrictedRequestContext, stack *portainer.Stack, sourceID portainer.SourceID, configFilePath string, endpoint *portainer.Endpoint) error {
+	config, found, err := stackutils.LoadPortainerStackConfigForFile(stack.ProjectPath, configFilePath)
+	if err != nil || !found || config.Deploy.Environment == "" {
+		// A manifest that cannot be read is reported where the deployment reads it, as before
+		return nil //nolint:nilerr // see above
+	}
+
+	var src *portainer.Source
+	if sourceID != 0 {
+		userContext := source.NewUserContext(securityContext.User, securityContext.UserMemberships)
+		if err := handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+			src, err = tx.Source().Read(userContext, sourceID)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+
+	return targets.CheckStack(src, config.Deploy.Environment, stack, endpoint)
 }

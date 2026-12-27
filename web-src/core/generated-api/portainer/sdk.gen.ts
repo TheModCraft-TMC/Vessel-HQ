@@ -533,6 +533,9 @@ import type {
   GitOpsSourcesUpdateGitData,
   GitOpsSourcesUpdateGitErrors,
   GitOpsSourcesUpdateGitResponses,
+  GitOpsSourcesUpdateTargetsData,
+  GitOpsSourcesUpdateTargetsErrors,
+  GitOpsSourcesUpdateTargetsResponses,
   GitOpsSourcesVaultTestData,
   GitOpsSourcesVaultTestErrors,
   GitOpsSourcesVaultTestResponses,
@@ -1328,6 +1331,9 @@ import {
   zGitOpsSourcesUpdateGitBody,
   zGitOpsSourcesUpdateGitPath,
   zGitOpsSourcesUpdateGitResponse,
+  zGitOpsSourcesUpdateTargetsBody,
+  zGitOpsSourcesUpdateTargetsPath,
+  zGitOpsSourcesUpdateTargetsResponse,
   zGitOpsSourcesVaultTestBody,
   zGitOpsSourcesVaultTestResponse,
   zGitOpsSourceWorkflowsListPath,
@@ -4662,6 +4668,48 @@ export const gitOpsSourcesUpdateAccess = <ThrowOnError extends boolean = true>(
       { name: 'Authorization', type: 'apiKey' },
     ],
     url: '/gitops/sources/{id}/access',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Update the deployment targets of a Git source
+ *
+ * Replaces the named environments that a portainer.yml of this source may name in
+ * deploy.environment, and the default target. Names and aliases are stored in lowercase.
+ * **Access policy**: administrator
+ */
+export const gitOpsSourcesUpdateTargets = <ThrowOnError extends boolean = true>(
+  options: Options<GitOpsSourcesUpdateTargetsData, ThrowOnError>
+): RequestResult<
+  GitOpsSourcesUpdateTargetsResponses,
+  GitOpsSourcesUpdateTargetsErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    GitOpsSourcesUpdateTargetsResponses,
+    GitOpsSourcesUpdateTargetsErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zGitOpsSourcesUpdateTargetsBody,
+          path: zGitOpsSourcesUpdateTargetsPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zGitOpsSourcesUpdateTargetsResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/gitops/sources/{id}/targets',
     ...options,
     headers: {
       'Content-Type': 'application/json',

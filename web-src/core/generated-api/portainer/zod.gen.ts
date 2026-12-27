@@ -1160,6 +1160,12 @@ export const zPortainerEnvironmentEdgeSettings = z.object({
   SnapshotInterval: z.int(),
 });
 
+export const zPortainerGitOpsTarget = z.object({
+  aliases: z.array(z.string()).optional(),
+  environmentId: z.int().optional(),
+  name: z.string().optional(),
+});
+
 export const zPortainerGithubRegistryData = z.object({
   OrganisationName: z.string().optional(),
   UseOrganisation: z.boolean().optional(),
@@ -2130,6 +2136,7 @@ export const zPortainerVaultConfig = z.object({
 
 export const zPortainerSource = z.object({
   administratorsOnly: z.boolean().optional(),
+  defaultTarget: z.string().optional(),
   git: zGittypesGitSource.optional(),
   helm: zPortainerHelmConfig.optional(),
   id: z.int().optional(),
@@ -2141,6 +2148,7 @@ export const zPortainerSource = z.object({
   registry: zPortainerRegistry.optional(),
   status: zPortainerSourceStatus.optional(),
   statusError: z.string().optional(),
+  targets: z.array(zPortainerGitOpsTarget).optional(),
   teamAccesses: z.array(z.int()).optional(),
   type: zPortainerSourceType.optional(),
   userAccesses: z.array(z.int()).optional(),
@@ -2563,6 +2571,11 @@ export const zSourcesSourceAuthenticationUpdatePayload = z.object({
   password: z.string().optional(),
   token: z.string().optional(),
   username: z.string().optional(),
+});
+
+export const zSourcesSourceTargetsUpdatePayload = z.object({
+  defaultTarget: z.string().optional(),
+  targets: z.array(zPortainerGitOpsTarget).optional(),
 });
 
 export const zSourcesSourceType = z.enum(['git', 'helm', 'oci', 'vault']);
@@ -4998,12 +5011,14 @@ export const zSourcesSource = z.object({
 export const zSourcesSourceDetail = z.object({
   access: zSourcesSourceAccess.optional(),
   connection: zSourcesConnectionInfo,
+  defaultTarget: z.string().optional(),
   error: z.string().optional(),
   id: z.int(),
   interval: z.string().optional(),
   lastSync: z.int().optional(),
   name: z.string(),
   status: zWorkflowsStatus,
+  targets: z.array(zPortainerGitOpsTarget).optional(),
   type: zSourcesSourceType,
   url: z.string(),
 });
@@ -6129,6 +6144,21 @@ export const zGitOpsSourcesUpdateAccessPath = z.object({
  * OK
  */
 export const zGitOpsSourcesUpdateAccessResponse = zPortainerSource;
+
+/**
+ * Deployment targets
+ */
+export const zGitOpsSourcesUpdateTargetsBody =
+  zSourcesSourceTargetsUpdatePayload;
+
+export const zGitOpsSourcesUpdateTargetsPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * OK
+ */
+export const zGitOpsSourcesUpdateTargetsResponse = zPortainerSource;
 
 /**
  * Optional changes to the stored settings, used only for this test. A field that is not sent keeps its stored value. Fields other than name and interval need write access to the source

@@ -13,6 +13,7 @@ import (
 	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/filesystem"
 	gittypes "github.com/portainer/portainer/api/git/types"
+	"github.com/portainer/portainer/api/gitops/targets"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/internal/testhelpers"
 	"github.com/stretchr/testify/assert"
@@ -465,4 +466,57 @@ func builderWorkflowSourceID(t *testing.T, builder *GitMethodStackBuilder) porta
 
 func (g gitServiceWritingFiles) CloneRepositoryWithCommit(ctx context.Context, destination, url, ref, username, password string, skipTLS bool) (string, error) {
 	return g.commitHash, g.CloneRepository(ctx, destination, url, ref, username, password, skipTLS)
+}
+
+func newTargetedBuilder(t *testing.T, manifest string, endpoint *portainer.Endpoint) (*GitMethodStackBuilder, *StackPayload) {
+	t.Helper()
+
+	builder := newGitMethodBuilderWithFiles(t, map[string]string{
+		"portainer.yml":      manifest,
+		"docker-compose.yml": "services: {}\n",
+	})
+	builder.stack.ID = 1
+	builder.stack.Type = portainer.DockerComposeStack
+	builder.stack.EndpointID = endpoint.ID
+	builder.endpoint = endpoint
+
+	src := &portainer.Source{
+		Name:    "infra",
+		Type:    portainer.SourceTypeGit,
+		Git:     &gittypes.GitSource{URL: "https://github.com/org/infra"},
+		Public:  true,
+		Targets: []portainer.GitOpsTarget{{Name: "node4", Aliases: []string{"edge"}, EnvironmentID: 4}, {Name: "node5", EnvironmentID: 5}},
+	}
+	require.NoError(t, builder.dataStore.Source().Create(adminUserContext, src))
+
+	return builder, &StackPayload{RepositoryConfigPayload: RepositoryConfigPayload{SourceID: src.ID, ReferenceName: "refs/heads/main"}}
+}
+
+func TestGitMethodStackBuilder_PortainerConfigEnvironmentMatchesStack(t *testing.T) {
+	t.Parallel()
+
+	builder, payload := newTargetedBuilder(t, "version: 2\ndeploy:\n  environment: Edge\n", &portainer.Endpoint{ID: 4, Name: "node4", Type: portainer.AgentOnDockerEnvironment})
+
+	require.NoError(t, builder.prepare(t.Context(), payload, portainer.UserID(1)))
+	assert.NotZero(t, builder.stack.WorkflowID)
+}
+
+func TestGitMethodStackBuilder_PortainerConfigEnvironmentRefusesAnotherEnvironment(t *testing.T) {
+	t.Parallel()
+
+	for name, manifest := range map[string]string{
+		"another target":  "version: 2\ndeploy:\n  environment: node5\n",
+		"an unknown name": "version: 2\ndeploy:\n  environment: node9\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			builder, payload := newTargetedBuilder(t, manifest, &portainer.Endpoint{ID: 4, Name: "node4", Type: portainer.AgentOnDockerEnvironment})
+
+			err := builder.prepare(t.Context(), payload, portainer.UserID(1))
+			require.Error(t, err)
+			assert.True(t, targets.IsTargetError(err), err)
+			assert.Zero(t, builder.stack.WorkflowID, "no workflow is recorded for a refused stack")
+		})
+	}
 }

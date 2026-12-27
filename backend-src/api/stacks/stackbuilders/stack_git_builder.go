@@ -13,6 +13,7 @@ import (
 	"github.com/portainer/portainer/api/filesystem"
 	gittypes "github.com/portainer/portainer/api/git/types"
 	"github.com/portainer/portainer/api/gitops/scheduling"
+	"github.com/portainer/portainer/api/gitops/targets"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -24,6 +25,8 @@ type GitMethodStackBuilder struct {
 	gitService       portainer.GitService
 	sourceScheduler  *scheduling.SourceScheduler
 	resolvedSourceID portainer.SourceID
+	// environment is the deploy.environment of the stack's portainer.yml
+	environment string
 }
 
 func (b *GitMethodStackBuilder) prepare(ctx context.Context, payload *StackPayload, userID portainer.UserID) error {
@@ -166,6 +169,10 @@ func (b *GitMethodStackBuilder) prepare(ctx context.Context, payload *StackPaylo
 			resolvedSrc = src
 		}
 
+		if err := targets.CheckStack(resolvedSrc, b.environment, b.stack, b.endpoint); err != nil {
+			return err
+		}
+
 		if err := workflows.SaveSourceStatus(tx, userContext, file.SourceID, nil); err != nil {
 			return fmt.Errorf("failed to persist source sync status: %w", err)
 		}
@@ -219,6 +226,8 @@ func (b *GitMethodStackBuilder) applyPortainerStackConfig(repoConfig *gittypes.R
 
 		return nil
 	}
+
+	b.environment = config.Deploy.Environment
 
 	if config.HasDeployConfig() && b.stack.SupportRelativePath {
 		if strings.TrimSpace(b.stack.FilesystemPath) == "" {
