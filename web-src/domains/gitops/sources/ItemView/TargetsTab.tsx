@@ -3,7 +3,7 @@ import { Plus, Target, Trash2 } from 'lucide-react';
 import { type PortainerGitOpsTarget } from '@api/types.gen';
 
 import { useCurrentUser } from '@/core/session/useUser';
-import { useEnvironmentList } from '@/domains/environments/queries/useEnvironmentList';
+import { useEnvironmentList } from '@/domains/environments';
 import { Button } from '@/ui/components/buttons';
 import { LoadingButton } from '@/ui/components/buttons/LoadingButton';
 import { Input } from '@/ui/components/forms/Input/Input';
