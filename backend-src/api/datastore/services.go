@@ -20,6 +20,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/endpointgroup"
 	"github.com/portainer/portainer/api/dataservices/endpointrelation"
 	"github.com/portainer/portainer/api/dataservices/extension"
+	"github.com/portainer/portainer/api/dataservices/gitopsrun"
 	"github.com/portainer/portainer/api/dataservices/helmuserrepository"
 	"github.com/portainer/portainer/api/dataservices/imageupdatehistory"
 	"github.com/portainer/portainer/api/dataservices/nativeextension"
@@ -71,6 +72,7 @@ type Store struct {
 	ExtensionService          *extension.Service
 	HelmUserRepositoryService *helmuserrepository.Service
 	ImageUpdateHistoryService *imageupdatehistory.Service
+	GitOpsRunService          *gitopsrun.Service
 	StackDeploymentService    *stackdeployment.Service
 	StackSecretSyncService    *stacksecretsync.Service
 	RegistryService           *registry.Service
@@ -113,6 +115,12 @@ func (store *Store) initServices() error {
 		return err
 	}
 	store.ImageUpdateHistoryService = imageUpdateHistoryService
+
+	gitOpsRunService, err := gitopsrun.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.GitOpsRunService = gitOpsRunService
 
 	stackDeploymentService, err := stackdeployment.NewService(store.connection)
 	if err != nil {
@@ -335,6 +343,11 @@ func (store *Store) StackDeployment() dataservices.StackDeploymentService {
 // ImageUpdateHistory gives access to the image update history data management layer
 func (store *Store) ImageUpdateHistory() dataservices.ImageUpdateHistoryService {
 	return store.ImageUpdateHistoryService
+}
+
+// GitOpsRun gives access to the GitOps run history data management layer
+func (store *Store) GitOpsRun() dataservices.GitOpsRunService {
+	return store.GitOpsRunService
 }
 
 // PendingActions gives access to the PendingActions data management layer

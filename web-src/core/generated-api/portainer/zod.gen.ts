@@ -1189,6 +1189,25 @@ export const zPortainerGitOpsDiscovery = z.object({
   webhookId: z.string().optional(),
 });
 
+export const zPortainerGitOpsRunItem = z.object({
+  deploymentId: z.int().optional(),
+  environmentId: z.int().optional(),
+  error: z.string().optional(),
+  path: z.string().optional(),
+  stackId: z.int().optional(),
+  stackName: z.string().optional(),
+  status: z.enum(['pending', 'success', 'failed', 'invalid']).optional(),
+});
+
+export const zPortainerGitOpsRunItemStatus = z.enum([
+  'pending',
+  'success',
+  'failed',
+  'invalid',
+]);
+
+export const zPortainerGitOpsRunKind = z.enum(['sync', 'discovery']);
+
 export const zPortainerGitOpsTarget = z.object({
   aliases: z.array(z.string()).optional(),
   environmentId: z.int().optional(),
@@ -2516,6 +2535,24 @@ export const zRolesRolePayload = z.object({
   Name: z.string(),
   Priority: z.int().gte(1).lte(1000),
 });
+
+export const zRunsRun = z.object({
+  commit: z.string().optional(),
+  error: z.string().optional(),
+  finishedAt: z.int().optional(),
+  id: z.int().optional(),
+  items: z.array(zPortainerGitOpsRunItem).optional(),
+  kind: z.enum(['sync', 'discovery']).optional(),
+  referenceName: z.string().optional(),
+  repositoryUrl: z.string().optional(),
+  sourceId: z.int().optional(),
+  sourceName: z.string().optional(),
+  startedAt: z.int().optional(),
+  status: z.enum(['running', 'success', 'partial', 'failed']).optional(),
+  trigger: z.enum(['manual', 'gitops', 'webhook']).optional(),
+});
+
+export const zRunsStatus = z.enum(['running', 'success', 'partial', 'failed']);
 
 export const zSettingsPublicSettingsResponse = z.object({
   AuthenticationMethod: zPortainerAuthenticationMethod.optional(),
@@ -6123,6 +6160,27 @@ export const zGitOperationRepoRefsQuery = z.object({
  * OK
  */
 export const zGitOperationRepoRefsResponse = z.array(z.string());
+
+export const zGitOpsRunsListQuery = z.object({
+  sourceId: z.int().optional(),
+  status: z.enum(['running', 'success', 'partial', 'failed']).optional(),
+  start: z.int().optional(),
+  limit: z.int().optional(),
+});
+
+/**
+ * OK
+ */
+export const zGitOpsRunsListResponse = z.array(zRunsRun);
+
+export const zGitOpsRunGetPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * OK
+ */
+export const zGitOpsRunGetResponse = zRunsRun;
 
 export const zGitOpsSourcesListQuery = z.object({
   search: z.string().optional(),

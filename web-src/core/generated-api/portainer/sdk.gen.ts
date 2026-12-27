@@ -505,6 +505,12 @@ import type {
   GitOperationRepoRefsResponses,
   GitOpsDiscoveryWebhookData,
   GitOpsDiscoveryWebhookResponses,
+  GitOpsRunGetData,
+  GitOpsRunGetErrors,
+  GitOpsRunGetResponses,
+  GitOpsRunsListData,
+  GitOpsRunsListErrors,
+  GitOpsRunsListResponses,
   GitOpsSourceGetData,
   GitOpsSourceGetErrors,
   GitOpsSourceGetResponses,
@@ -1318,6 +1324,10 @@ import {
   zGitOperationRepoRefsQuery,
   zGitOperationRepoRefsResponse,
   zGitOpsDiscoveryWebhookPath,
+  zGitOpsRunGetPath,
+  zGitOpsRunGetResponse,
+  zGitOpsRunsListQuery,
+  zGitOpsRunsListResponse,
   zGitOpsSourceGetPath,
   zGitOpsSourceGetResponse,
   zGitOpsSourcesCheckDiscoveryPath,
@@ -4520,6 +4530,73 @@ export const gitOperationRepoRefs = <ThrowOnError extends boolean = true>(
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+/**
+ * List GitOps runs
+ *
+ * Lists the GitOps jobs, newest first: polls of a source that redeployed stacks and repository
+ * discovery checks. Non-administrators only see runs of sources they can read, with the workloads
+ * of environments they can access.
+ * **Access policy**: authenticated
+ */
+export const gitOpsRunsList = <ThrowOnError extends boolean = true>(
+  options?: Options<GitOpsRunsListData, ThrowOnError>
+): RequestResult<GitOpsRunsListResponses, GitOpsRunsListErrors, ThrowOnError> =>
+  (options?.client ?? client).get<
+    GitOpsRunsListResponses,
+    GitOpsRunsListErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: zGitOpsRunsListQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zGitOpsRunsListResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/gitops/runs',
+    ...options,
+  });
+
+/**
+ * Get a GitOps run
+ *
+ * **Access policy**: authenticated
+ */
+export const gitOpsRunGet = <ThrowOnError extends boolean = true>(
+  options: Options<GitOpsRunGetData, ThrowOnError>
+): RequestResult<GitOpsRunGetResponses, GitOpsRunGetErrors, ThrowOnError> =>
+  (options.client ?? client).get<
+    GitOpsRunGetResponses,
+    GitOpsRunGetErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zGitOpsRunGetPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zGitOpsRunGetResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/gitops/runs/{id}',
+    ...options,
   });
 
 /**

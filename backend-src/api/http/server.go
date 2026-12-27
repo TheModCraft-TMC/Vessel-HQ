@@ -18,6 +18,7 @@ import (
 	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/gitops/discovery"
+	gitopsruns "github.com/portainer/portainer/api/gitops/runs"
 	"github.com/portainer/portainer/api/gitops/scheduling"
 	"github.com/portainer/portainer/api/gitops/secretsync"
 	"github.com/portainer/portainer/api/http/csrf"
@@ -388,6 +389,9 @@ func (server *Server) Start(ctx context.Context) error {
 	nativeExtensionsHandler.Redeploy = stackHandler.RedeployFromExtension
 	repositoryDiscovery := discovery.NewService(server.DataStore, server.GitService, stackHandler)
 	gitOperationHandler.Sources.Discovery = repositoryDiscovery
+	runRecorder := gitopsruns.NewRecorder(server.DataStore)
+	repositoryDiscovery.Runs = runRecorder
+	server.SourceScheduler.SetRunRecorder(runRecorder.Sync)
 	server.SourceScheduler.SetDiscover(func(ctx context.Context, sourceID portainer.SourceID) error {
 		return repositoryDiscovery.Run(ctx, sourceID, portainer.StackDeploymentTriggerGitOps)
 	})

@@ -4136,6 +4136,63 @@ definitions:
     - GitOpsDiscoveryFailed
     - GitOpsDiscoveryInvalid
     - GitOpsDiscoveryOrphaned
+  portainer.GitOpsRunItem:
+    properties:
+      deploymentId:
+        description: DeploymentID is the stack deployment history entry of the workload,
+          when known
+        example: 40
+        type: integer
+      environmentId:
+        example: 4
+        type: integer
+      error:
+        description: Error is a readable reason of a failure, without credentials
+        type: string
+      path:
+        description: Path is the repository folder of a discovered workload, or the
+          stack's entry point
+        example: apps/web
+        type: string
+      stackId:
+        example: 12
+        type: integer
+      stackName:
+        example: apps-web
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/portainer.GitOpsRunItemStatus'
+        description: |-
+          Status is the outcome of the workload; a pending item takes the outcome of its
+          deployment history entry when the run is read
+        enum:
+        - pending
+        - success
+        - failed
+        - invalid
+        example: success
+    type: object
+  portainer.GitOpsRunItemStatus:
+    enum:
+    - pending
+    - success
+    - failed
+    - invalid
+    type: string
+    x-enum-varnames:
+    - GitOpsRunItemPending
+    - GitOpsRunItemSuccess
+    - GitOpsRunItemFailed
+    - GitOpsRunItemInvalid
+  portainer.GitOpsRunKind:
+    enum:
+    - sync
+    - discovery
+    type: string
+    x-enum-varnames:
+    - GitOpsRunSync
+    - GitOpsRunDiscovery
   portainer.GitOpsTarget:
     properties:
       aliases:
@@ -6998,6 +7055,83 @@ definitions:
     - Name
     - Priority
     type: object
+  runs.Run:
+    properties:
+      commit:
+        description: Commit is the commit the run inspected, for a discovery check
+        example: bc4c183d756879ea4d173315338110b31004b8e0
+        type: string
+      error:
+        description: Error is why the run could not inspect the repository, without
+          credentials
+        type: string
+      finishedAt:
+        example: 1765100030
+        type: integer
+      id:
+        example: 1
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/portainer.GitOpsRunItem'
+        type: array
+      kind:
+        allOf:
+        - $ref: '#/definitions/portainer.GitOpsRunKind'
+        enum:
+        - sync
+        - discovery
+        example: discovery
+      referenceName:
+        example: refs/heads/main
+        type: string
+      repositoryUrl:
+        description: RepositoryURL is the repository of the source, without credentials
+        example: https://github.com/example/stacks.git
+        type: string
+      sourceId:
+        example: 3
+        type: integer
+      sourceName:
+        description: SourceName is the name of the GitOps source
+        example: infra
+        type: string
+      startedAt:
+        example: 1765100000
+        type: integer
+      status:
+        allOf:
+        - $ref: '#/definitions/runs.Status'
+        description: Status is the overall state of the run
+        enum:
+        - running
+        - success
+        - partial
+        - failed
+        example: success
+      trigger:
+        allOf:
+        - $ref: '#/definitions/portainer.StackDeploymentTrigger'
+        description: 'Trigger is what started the run: a poll (gitops), a push webhook
+          or an administrator'
+        enum:
+        - manual
+        - gitops
+        - webhook
+        example: webhook
+    type: object
+  runs.Status:
+    enum:
+    - running
+    - success
+    - partial
+    - failed
+    type: string
+    x-enum-varnames:
+    - StatusRunning
+    - StatusSuccess
+    - StatusPartial
+    - StatusFailed
   settings.publicSettingsResponse:
     properties:
       AuthenticationMethod:
@@ -19963,6 +20097,82 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: List references from an authorized stored Git source
+      tags:
+      - gitops
+  /gitops/runs:
+    get:
+      description: |-
+        Lists the GitOps jobs, newest first: polls of a source that redeployed stacks and repository
+        discovery checks. Non-administrators only see runs of sources they can read, with the workloads
+        of environments they can access.
+        **Access policy**: authenticated
+      operationId: GitOpsRunsList
+      parameters:
+      - description: Only runs of this source
+        in: query
+        name: sourceId
+        type: integer
+      - description: Only runs with this status
+        enum:
+        - running
+        - success
+        - partial
+        - failed
+        in: query
+        name: status
+        type: string
+      - description: Pagination start index
+        in: query
+        name: start
+        type: integer
+      - description: Pagination limit, at most 200
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/runs.Run'
+            type: array
+        "400":
+          description: Invalid request
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: List GitOps runs
+      tags:
+      - gitops
+  /gitops/runs/{id}:
+    get:
+      description: '**Access policy**: authenticated'
+      operationId: GitOpsRunGet
+      parameters:
+      - description: Run identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/runs.Run'
+        "404":
+          description: Run not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Get a GitOps run
       tags:
       - gitops
   /gitops/sources:

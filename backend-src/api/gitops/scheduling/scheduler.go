@@ -35,7 +35,9 @@ type dataStore interface {
 type SourceScheduler struct {
 	SourceChanged func(portainer.SourceID)
 	// discover runs repository discovery for a source on each poll, after its artifacts
-	discover  func(ctx context.Context, sourceID portainer.SourceID) error
+	discover func(ctx context.Context, sourceID portainer.SourceID) error
+	// recordRun records the stacks a poll redeployed as a GitOps run
+	recordRun func(sourceID portainer.SourceID, startedAt time.Time, stackIDs []portainer.StackID) error
 	scheduler *scheduler.Scheduler
 	dataStore dataStore
 	deployers Deployers
@@ -187,6 +189,9 @@ func (s *SourceScheduler) stopLocked(sourceID portainer.SourceID) {
 // skipped rather than deployed against a nonexistent target. When several artifacts reference the
 // source they share the results of their git ref lookups and clones.
 func (s *SourceScheduler) tick(ctx context.Context, sourceID portainer.SourceID) error {
+	startedAt := time.Now()
+	var stackIDs []portainer.StackID
+
 	matchingWorkflows, err := s.dataStore.Workflow().ReadAll(func(wf portainer.Workflow) bool {
 		return workflowReferencesSource(wf, sourceID)
 	})
@@ -219,12 +224,22 @@ func (s *SourceScheduler) tick(ctx context.Context, sourceID portainer.SourceID)
 			}
 
 			s.deployArtifact(ctx, a)
+			if a.StackID != 0 {
+				stackIDs = append(stackIDs, a.StackID)
+			}
 		}
 	}
 
 	s.mu.Lock()
 	discover := s.discover
+	recordRun := s.recordRun
 	s.mu.Unlock()
+
+	if recordRun != nil {
+		if err := recordRun(sourceID, startedAt, stackIDs); err != nil {
+			log.Warn().Err(err).Int("source_id", int(sourceID)).Msg("source poll: unable to record the GitOps run")
+		}
+	}
 
 	if discover != nil {
 		if err := discover(ctx, sourceID); err != nil {
@@ -245,6 +260,18 @@ func (s *SourceScheduler) SetDiscover(discover func(ctx context.Context, sourceI
 	defer s.mu.Unlock()
 
 	s.discover = discover
+}
+
+// SetRunRecorder sets the function that records the stacks a poll redeployed as a GitOps run
+func (s *SourceScheduler) SetRunRecorder(recordRun func(sourceID portainer.SourceID, startedAt time.Time, stackIDs []portainer.StackID) error) {
+	if s == nil {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.recordRun = recordRun
 }
 
 // discoveryEnabled reports whether src polls for new folders even when no stack uses it yet

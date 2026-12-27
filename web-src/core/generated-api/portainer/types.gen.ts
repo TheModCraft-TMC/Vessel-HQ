@@ -2991,6 +2991,64 @@ export const PortainerGitOpsDiscoveryStatus = {
 export type PortainerGitOpsDiscoveryStatus =
   (typeof PortainerGitOpsDiscoveryStatus)[keyof typeof PortainerGitOpsDiscoveryStatus];
 
+export type PortainerGitOpsRunItem = {
+  /**
+   * DeploymentID is the stack deployment history entry of the workload, when known
+   */
+  deploymentId?: number;
+  environmentId?: number;
+  /**
+   * Error is a readable reason of a failure, without credentials
+   */
+  error?: string;
+  /**
+   * Path is the repository folder of a discovered workload, or the stack's entry point
+   */
+  path?: string;
+  stackId?: number;
+  stackName?: string;
+  /**
+   * Status is the outcome of the workload; a pending item takes the outcome of its
+   * deployment history entry when the run is read
+   */
+  status?: 'pending' | 'success' | 'failed' | 'invalid';
+};
+
+export const PortainerGitOpsRunItemStatus = {
+  /**
+   * GitOpsRunItemPending
+   */
+  GIT_OPS_RUN_ITEM_PENDING: 'pending',
+  /**
+   * GitOpsRunItemSuccess
+   */
+  GIT_OPS_RUN_ITEM_SUCCESS: 'success',
+  /**
+   * GitOpsRunItemFailed
+   */
+  GIT_OPS_RUN_ITEM_FAILED: 'failed',
+  /**
+   * GitOpsRunItemInvalid
+   */
+  GIT_OPS_RUN_ITEM_INVALID: 'invalid',
+} as const;
+
+export type PortainerGitOpsRunItemStatus =
+  (typeof PortainerGitOpsRunItemStatus)[keyof typeof PortainerGitOpsRunItemStatus];
+
+export const PortainerGitOpsRunKind = {
+  /**
+   * GitOpsRunSync
+   */
+  GIT_OPS_RUN_SYNC: 'sync' /**
+   * GitOpsRunDiscovery
+   */,
+  GIT_OPS_RUN_DISCOVERY: 'discovery',
+} as const;
+
+export type PortainerGitOpsRunKind =
+  (typeof PortainerGitOpsRunKind)[keyof typeof PortainerGitOpsRunKind];
+
 export type PortainerGitOpsTarget = {
   /**
    * Aliases are other names for the same target, unique within the source
@@ -5432,6 +5490,61 @@ export type RolesRolePayload = {
   Name: string;
   Priority: number;
 };
+
+export type RunsRun = {
+  /**
+   * Commit is the commit the run inspected, for a discovery check
+   */
+  commit?: string;
+  /**
+   * Error is why the run could not inspect the repository, without credentials
+   */
+  error?: string;
+  finishedAt?: number;
+  id?: number;
+  items?: Array<PortainerGitOpsRunItem>;
+  kind?: 'sync' | 'discovery';
+  referenceName?: string;
+  /**
+   * RepositoryURL is the repository of the source, without credentials
+   */
+  repositoryUrl?: string;
+  sourceId?: number;
+  /**
+   * SourceName is the name of the GitOps source
+   */
+  sourceName?: string;
+  startedAt?: number;
+  /**
+   * Status is the overall state of the run
+   */
+  status?: 'running' | 'success' | 'partial' | 'failed';
+  /**
+   * Trigger is what started the run: a poll (gitops), a push webhook or an administrator
+   */
+  trigger?: 'manual' | 'gitops' | 'webhook';
+};
+
+export const RunsStatus = {
+  /**
+   * StatusRunning
+   */
+  STATUS_RUNNING: 'running',
+  /**
+   * StatusSuccess
+   */
+  STATUS_SUCCESS: 'success',
+  /**
+   * StatusPartial
+   */
+  STATUS_PARTIAL: 'partial',
+  /**
+   * StatusFailed
+   */
+  STATUS_FAILED: 'failed',
+} as const;
+
+export type RunsStatus = (typeof RunsStatus)[keyof typeof RunsStatus];
 
 export type SettingsPublicSettingsResponse = {
   /**
@@ -18257,6 +18370,84 @@ export type GitOperationRepoRefsResponses = {
 
 export type GitOperationRepoRefsResponse =
   GitOperationRepoRefsResponses[keyof GitOperationRepoRefsResponses];
+
+export type GitOpsRunsListData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Only runs of this source
+     */
+    sourceId?: number;
+    /**
+     * Only runs with this status
+     */
+    status?: 'running' | 'success' | 'partial' | 'failed';
+    /**
+     * Pagination start index
+     */
+    start?: number;
+    /**
+     * Pagination limit, at most 200
+     */
+    limit?: number;
+  };
+  url: '/gitops/runs';
+};
+
+export type GitOpsRunsListErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type GitOpsRunsListResponses = {
+  /**
+   * OK
+   */
+  200: Array<RunsRun>;
+};
+
+export type GitOpsRunsListResponse =
+  GitOpsRunsListResponses[keyof GitOpsRunsListResponses];
+
+export type GitOpsRunGetData = {
+  body?: never;
+  path: {
+    /**
+     * Run identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/gitops/runs/{id}';
+};
+
+export type GitOpsRunGetErrors = {
+  /**
+   * Run not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type GitOpsRunGetResponses = {
+  /**
+   * OK
+   */
+  200: RunsRun;
+};
+
+export type GitOpsRunGetResponse =
+  GitOpsRunGetResponses[keyof GitOpsRunGetResponses];
 
 export type GitOpsSourcesListData = {
   body?: never;
