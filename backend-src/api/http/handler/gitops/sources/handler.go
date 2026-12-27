@@ -20,6 +20,8 @@ type Handler struct {
 	gitService      portainer.GitService
 	k8sFactory      *cli.ClientFactory
 	sourceScheduler *scheduling.SourceScheduler
+	// Discovery runs repository discovery; nil turns the API's checks off
+	Discovery DiscoveryRunner
 }
 
 func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStore, gitService portainer.GitService, k8sFactory *cli.ClientFactory, sourceScheduler *scheduling.SourceScheduler) *Handler {
@@ -39,6 +41,8 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 	adminRouter.Handle("/vault/test", security.ReadOnlyOperation(httperror.LoggerHandler(h.vaultSourceTest))).Methods(http.MethodPost)
 	adminRouter.Handle("/{id}/access", httperror.LoggerHandler(h.gitSourceUpdateAccess)).Methods(http.MethodPut)
 	adminRouter.Handle("/{id}/targets", httperror.LoggerHandler(h.gitSourceUpdateTargets)).Methods(http.MethodPut)
+	adminRouter.Handle("/{id}/discovery", httperror.LoggerHandler(h.gitSourceUpdateDiscovery)).Methods(http.MethodPut)
+	adminRouter.Handle("/{id}/discovery/check", httperror.LoggerHandler(h.gitSourceCheckDiscovery)).Methods(http.MethodPost)
 
 	authenticatedRouter := h.PathPrefix("/gitops/sources").Subrouter()
 	authenticatedRouter.Use(bouncer.AuthenticatedAccess)

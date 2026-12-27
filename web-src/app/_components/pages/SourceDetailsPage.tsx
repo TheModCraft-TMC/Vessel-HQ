@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import {
+  FolderSearch,
   GitCommit,
   PenBoxIcon,
   Settings,
@@ -12,6 +13,7 @@ import { PageContent } from '@console/layout/PageContent';
 
 import { AccessTab } from '@/domains/gitops/sources/ItemView/AccessTab';
 import { SettingsTab } from '@/domains/gitops/sources/ItemView/SettingsTab/SettingsTab';
+import { DiscoveryTab } from '@/domains/gitops/sources/ItemView/DiscoveryTab';
 import { TargetsTab } from '@/domains/gitops/sources/ItemView/TargetsTab';
 import { SourceResourceHeader } from '@/domains/gitops/sources/ItemView/SourceResourceHeader';
 import { WorkflowsCountDot } from '@/domains/gitops/sources/ItemView/WorkflowsCountDot';
@@ -111,6 +113,19 @@ function SourceContent({ source }: { source: SourceDetail }) {
                 />
               ),
               selectedTabParam: 'targets',
+              isEditable: isPureAdmin,
+            },
+            {
+              name: 'Discovery',
+              icon: FolderSearch,
+              widget: (
+                <DiscoveryTab
+                  source={source}
+                  isEditing={isEditing}
+                  onEditingChange={setIsEditing}
+                />
+              ),
+              selectedTabParam: 'discovery',
               isEditable: isPureAdmin,
             },
           ]

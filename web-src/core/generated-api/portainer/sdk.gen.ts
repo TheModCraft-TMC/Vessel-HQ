@@ -503,9 +503,14 @@ import type {
   GitOperationRepoRefsData,
   GitOperationRepoRefsErrors,
   GitOperationRepoRefsResponses,
+  GitOpsDiscoveryWebhookData,
+  GitOpsDiscoveryWebhookResponses,
   GitOpsSourceGetData,
   GitOpsSourceGetErrors,
   GitOpsSourceGetResponses,
+  GitOpsSourcesCheckDiscoveryData,
+  GitOpsSourcesCheckDiscoveryErrors,
+  GitOpsSourcesCheckDiscoveryResponses,
   GitOpsSourcesCreateGitData,
   GitOpsSourcesCreateGitErrors,
   GitOpsSourcesCreateGitResponses,
@@ -530,6 +535,9 @@ import type {
   GitOpsSourcesUpdateAccessData,
   GitOpsSourcesUpdateAccessErrors,
   GitOpsSourcesUpdateAccessResponses,
+  GitOpsSourcesUpdateDiscoveryData,
+  GitOpsSourcesUpdateDiscoveryErrors,
+  GitOpsSourcesUpdateDiscoveryResponses,
   GitOpsSourcesUpdateGitData,
   GitOpsSourcesUpdateGitErrors,
   GitOpsSourcesUpdateGitResponses,
@@ -1309,8 +1317,10 @@ import {
   zGitOperationRepoRefsBody,
   zGitOperationRepoRefsQuery,
   zGitOperationRepoRefsResponse,
+  zGitOpsDiscoveryWebhookPath,
   zGitOpsSourceGetPath,
   zGitOpsSourceGetResponse,
+  zGitOpsSourcesCheckDiscoveryPath,
   zGitOpsSourcesCreateGitBody,
   zGitOpsSourcesCreateGitResponse,
   zGitOpsSourcesCreateVaultBody,
@@ -1328,6 +1338,9 @@ import {
   zGitOpsSourcesUpdateAccessBody,
   zGitOpsSourcesUpdateAccessPath,
   zGitOpsSourcesUpdateAccessResponse,
+  zGitOpsSourcesUpdateDiscoveryBody,
+  zGitOpsSourcesUpdateDiscoveryPath,
+  zGitOpsSourcesUpdateDiscoveryResponse,
   zGitOpsSourcesUpdateGitBody,
   zGitOpsSourcesUpdateGitPath,
   zGitOpsSourcesUpdateGitResponse,
@@ -4365,6 +4378,32 @@ export const endpointSummaryCounts = <ThrowOnError extends boolean = true>(
   });
 
 /**
+ * Start a discovery check from a push webhook
+ *
+ * Point a Git push webhook at this URL. It only starts a check of the source's branch.
+ * **Access policy**: public
+ */
+export const gitOpsDiscoveryWebhook = <ThrowOnError extends boolean = true>(
+  options: Options<GitOpsDiscoveryWebhookData, ThrowOnError>
+): RequestResult<GitOpsDiscoveryWebhookResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    GitOpsDiscoveryWebhookResponses,
+    unknown,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zGitOpsDiscoveryWebhookPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    url: '/gitops/discovery/webhooks/{webhookID}',
+    ...options,
+  });
+
+/**
  * preview the content of target file in the git repository
  *
  * Retrieve the compose file content based on git repository configuration
@@ -4673,6 +4712,88 @@ export const gitOpsSourcesUpdateAccess = <ThrowOnError extends boolean = true>(
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+/**
+ * Turn repository discovery of a Git source on or off
+ *
+ * When discovery is on, each poll of the source and each call of its discovery webhook
+ * checks the branch. The first check records the folders that hold a portainer.yml; later
+ * checks deploy each folder that was added, to the environment its portainer.yml names or to
+ * the default target. Turning discovery on or changing the branch starts from a new first check.
+ * **Access policy**: administrator
+ */
+export const gitOpsSourcesUpdateDiscovery = <
+  ThrowOnError extends boolean = true,
+>(
+  options: Options<GitOpsSourcesUpdateDiscoveryData, ThrowOnError>
+): RequestResult<
+  GitOpsSourcesUpdateDiscoveryResponses,
+  GitOpsSourcesUpdateDiscoveryErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    GitOpsSourcesUpdateDiscoveryResponses,
+    GitOpsSourcesUpdateDiscoveryErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zGitOpsSourcesUpdateDiscoveryBody,
+          path: zGitOpsSourcesUpdateDiscoveryPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zGitOpsSourcesUpdateDiscoveryResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/gitops/sources/{id}/discovery',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Check a Git source for new folders now
+ *
+ * Starts a discovery check in the background.
+ * **Access policy**: administrator
+ */
+export const gitOpsSourcesCheckDiscovery = <
+  ThrowOnError extends boolean = true,
+>(
+  options: Options<GitOpsSourcesCheckDiscoveryData, ThrowOnError>
+): RequestResult<
+  GitOpsSourcesCheckDiscoveryResponses,
+  GitOpsSourcesCheckDiscoveryErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    GitOpsSourcesCheckDiscoveryResponses,
+    GitOpsSourcesCheckDiscoveryErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zGitOpsSourcesCheckDiscoveryPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/gitops/sources/{id}/discovery/check',
+    ...options,
   });
 
 /**
