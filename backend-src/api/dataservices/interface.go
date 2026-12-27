@@ -42,6 +42,7 @@ type (
 		PendingActions() PendingActionsService
 		ActivityLog() ActivityLogService
 		ImageUpdateHistory() ImageUpdateHistoryService
+		GitOpsRun() GitOpsRunService
 		StackDeployment() StackDeploymentService
 		StackSecretSync() StackSecretSyncService
 	}
@@ -128,6 +129,11 @@ type (
 	}
 
 	// ImageUpdateHistoryService stores the bounded image update history of workloads
+	// GitOpsRunService stores the bounded history of GitOps runs
+	GitOpsRunService interface {
+		BaseCRUD[portainer.GitOpsRun, portainer.GitOpsRunID]
+	}
+
 	ImageUpdateHistoryService interface {
 		BaseCRUD[portainer.ImageUpdateHistoryEntry, portainer.ImageUpdateHistoryID]
 		// ReadByWorkload returns the entries of one workload key, newest first

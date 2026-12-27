@@ -17,6 +17,7 @@ type testDatastore struct {
 	allowList               dataservices.AllowListService
 	activityLog             dataservices.ActivityLogService
 	imageUpdateHistory      dataservices.ImageUpdateHistoryService
+	gitOpsRun               dataservices.GitOpsRunService
 	stackDeployment         dataservices.StackDeploymentService
 	stackSecretSync         dataservices.StackSecretSyncService
 	customTemplate          dataservices.CustomTemplateService
@@ -537,4 +538,8 @@ func (d *testDatastore) StackDeployment() dataservices.StackDeploymentService {
 
 func (d *testDatastore) ImageUpdateHistory() dataservices.ImageUpdateHistoryService {
 	return d.imageUpdateHistory
+}
+
+func (d *testDatastore) GitOpsRun() dataservices.GitOpsRunService {
+	return d.gitOpsRun
 }

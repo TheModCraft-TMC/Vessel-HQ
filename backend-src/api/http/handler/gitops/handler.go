@@ -12,6 +12,7 @@ import (
 
 	"github.com/gorilla/mux"
 
+	"github.com/portainer/portainer/api/http/handler/gitops/runs"
 	"github.com/portainer/portainer/api/http/handler/gitops/sources"
 	"github.com/portainer/portainer/api/http/handler/gitops/workflows"
 )
@@ -47,6 +48,9 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 	authenticatedRouter.Handle("/gitops/repo/files/search", security.ReadOnlyOperation(httperror.LoggerHandler(h.gitOperationRepoFileSearch))).Methods(http.MethodPost)
 
 	authenticatedRouter.Handle("/gitops/repo/file/preview", security.ReadOnlyOperation(httperror.LoggerHandler(h.gitOperationRepoFilePreview))).Methods(http.MethodPost)
+
+	runsHandler := runs.NewHandler(dataStore)
+	authenticatedRouter.PathPrefix("/gitops/runs").Handler(runsHandler)
 
 	workflowsHandler := workflows.NewHandler(dataStore, gitService, k8sFactory)
 	authenticatedRouter.PathPrefix("/gitops/workflows").Handler(workflowsHandler)

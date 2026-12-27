@@ -30,6 +30,10 @@ func (tx *StoreTx) ImageUpdateHistory() dataservices.ImageUpdateHistoryService {
 	return tx.store.ImageUpdateHistoryService.Tx(tx.tx)
 }
 
+func (tx *StoreTx) GitOpsRun() dataservices.GitOpsRunService {
+	return tx.store.GitOpsRunService.Tx(tx.tx)
+}
+
 func (tx *StoreTx) AllowList() dataservices.AllowListService {
 	return tx.store.AllowListService.Tx(tx.tx)
 }

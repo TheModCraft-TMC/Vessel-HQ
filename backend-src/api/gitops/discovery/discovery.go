@@ -68,12 +68,19 @@ type StackCreator interface {
 	CreateDiscoveredStack(ctx context.Context, request StackRequest) (portainer.StackID, error)
 }
 
+// RunRecorder records discovery checks as GitOps runs
+type RunRecorder interface {
+	Discovery(src *portainer.Source, trigger portainer.StackDeploymentTrigger, commit string, startedAt time.Time, items []portainer.GitOpsRunItem, checkErr error) error
+}
+
 // Service runs discovery for Git sources
 type Service struct {
 	dataStore dataservices.DataStore
 	git       portainer.GitService
 	creator   StackCreator
-	now       func() time.Time
+	// Runs records each check that deployed folders or failed; nil records nothing
+	Runs RunRecorder
+	now  func() time.Time
 
 	mu      sync.Mutex
 	running map[portainer.SourceID]bool
@@ -137,6 +144,7 @@ func Enabled(src *portainer.Source) bool {
 
 func (s *Service) check(ctx context.Context, sourceID portainer.SourceID, trigger portainer.StackDeploymentTrigger) error {
 	admin := source.InsecureNewAdminContext()
+	startedAt := s.now()
 
 	src, err := s.dataStore.Source().Read(admin, sourceID)
 	if dataservices.IsErrObjectNotFound(err) {
@@ -154,7 +162,7 @@ func (s *Service) check(ctx context.Context, sourceID portainer.SourceID, trigge
 
 	latest, err := s.git.LatestCommitID(ctx, src.Git.URL, state.ReferenceName, username, password, src.Git.TLSSkipVerify)
 	if err != nil {
-		return s.saveError(src, state.ReferenceName, fmt.Errorf("cannot read the branch %s: %w", state.ReferenceName, err))
+		return s.fail(src, trigger, "", startedAt, fmt.Errorf("cannot read the branch %s: %w", state.ReferenceName, err))
 	}
 
 	if latest == state.Commit {
@@ -173,20 +181,28 @@ func (s *Service) check(ctx context.Context, sourceID portainer.SourceID, trigge
 
 	commit, err := s.git.CloneRepositoryWithCommit(ctx, checkout, src.Git.URL, state.ReferenceName, username, password, src.Git.TLSSkipVerify)
 	if err != nil {
-		return s.saveError(src, state.ReferenceName, fmt.Errorf("cannot clone the branch %s: %w", state.ReferenceName, err))
+		return s.fail(src, trigger, latest, startedAt, fmt.Errorf("cannot clone the branch %s: %w", state.ReferenceName, err))
 	}
 	commit = cmp.Or(commit, latest)
 
 	folders, err := Scan(checkout)
 	if err != nil {
-		return s.saveError(src, state.ReferenceName, err)
+		return s.fail(src, trigger, commit, startedAt, err)
 	}
 
 	candidates := Plan(&state, folders)
+	var items []portainer.GitOpsRunItem
 	if state.Commit != "" {
 		for _, folder := range candidates {
 			record := s.deployFolder(ctx, src, checkout, folder, commit, trigger)
 			state.Deployments = setRecord(state.Deployments, record)
+			items = append(items, runItem(record))
+		}
+	}
+
+	if len(items) > 0 && s.Runs != nil {
+		if err := s.Runs.Discovery(src, trigger, commit, startedAt, items, nil); err != nil {
+			log.Warn().Err(err).Int("source_id", int(src.ID)).Msg("unable to record the discovery run")
 		}
 	}
 
@@ -247,7 +263,7 @@ func (s *Service) deployFolder(ctx context.Context, src *portainer.Source, check
 
 	invalid := func(err error) portainer.GitOpsDiscoveredDeployment {
 		record.Status = portainer.GitOpsDiscoveryInvalid
-		record.Error = err.Error()
+		record.Error = redactPassword(err.Error(), src)
 
 		return record
 	}
@@ -264,7 +280,7 @@ func (s *Service) deployFolder(ctx context.Context, src *portainer.Source, check
 	record.StackID = stackID
 	if err != nil {
 		record.Status = portainer.GitOpsDiscoveryFailed
-		record.Error = err.Error()
+		record.Error = redactPassword(err.Error(), src)
 
 		log.Warn().Err(err).Int("source_id", int(src.ID)).Str("folder", folder).Msg("discovery could not deploy a folder")
 
@@ -407,6 +423,41 @@ func (s *Service) save(sourceID portainer.SourceID, state portainer.GitOpsDiscov
 
 		return tx.Source().Update(admin, sourceID, stored)
 	})
+}
+
+// fail stores why a check could not inspect the repository. It records a run when the reason
+// changed, so a branch that keeps failing on each poll gives one job, not one per poll.
+func (s *Service) fail(src *portainer.Source, trigger portainer.StackDeploymentTrigger, commit string, startedAt time.Time, checkErr error) error {
+	message := redactPassword(checkErr.Error(), src)
+	if s.Runs != nil && message != src.Discovery.Error {
+		if err := s.Runs.Discovery(src, trigger, commit, startedAt, nil, errors.New(message)); err != nil {
+			log.Warn().Err(err).Int("source_id", int(src.ID)).Msg("unable to record the discovery run")
+		}
+	}
+
+	return s.saveError(src, src.Discovery.ReferenceName, checkErr)
+}
+
+// runItem is the run item of a folder outcome; a created stack's item takes the outcome of
+// its deployment when the run is read
+func runItem(record portainer.GitOpsDiscoveredDeployment) portainer.GitOpsRunItem {
+	item := portainer.GitOpsRunItem{
+		Path:          record.Path,
+		EnvironmentID: record.EnvironmentID,
+		StackID:       record.StackID,
+		Error:         record.Error,
+	}
+
+	switch record.Status {
+	case portainer.GitOpsDiscoveryDeployed:
+		item.Status = portainer.GitOpsRunItemPending
+	case portainer.GitOpsDiscoveryInvalid:
+		item.Status = portainer.GitOpsRunItemInvalid
+	default:
+		item.Status = portainer.GitOpsRunItemFailed
+	}
+
+	return item
 }
 
 func (s *Service) saveError(src *portainer.Source, referenceName string, checkErr error) error {

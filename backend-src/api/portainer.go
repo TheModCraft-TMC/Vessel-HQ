@@ -822,6 +822,52 @@ type (
 	// ImageUpdateHistoryID identifies an image update history entry
 	ImageUpdateHistoryID int
 
+	// GitOpsRunID identifies a GitOps run
+	GitOpsRunID int
+
+	// GitOpsRun is one GitOps job: a poll of a source that deployed stacks, or a repository
+	// discovery check of a new commit. The deployment of each workload is in the stack's
+	// deployment history; Items link to it.
+	GitOpsRun struct {
+		ID       GitOpsRunID   `json:"id" example:"1"`
+		SourceID SourceID      `json:"sourceId" example:"3"`
+		Kind     GitOpsRunKind `json:"kind" example:"discovery" enums:"sync,discovery"`
+		// Trigger is what started the run: a poll (gitops), a push webhook or an administrator
+		Trigger StackDeploymentTrigger `json:"trigger" example:"webhook" enums:"manual,gitops,webhook"`
+		// RepositoryURL is the repository of the source, without credentials
+		RepositoryURL string `json:"repositoryUrl" example:"https://github.com/example/stacks.git"`
+		ReferenceName string `json:"referenceName,omitempty" example:"refs/heads/main"`
+		// Commit is the commit the run inspected, for a discovery check
+		Commit     string `json:"commit,omitempty" example:"bc4c183d756879ea4d173315338110b31004b8e0"`
+		StartedAt  int64  `json:"startedAt" example:"1765100000"`
+		FinishedAt int64  `json:"finishedAt,omitempty" example:"1765100030"`
+		// Error is why the run could not inspect the repository, without credentials
+		Error string          `json:"error,omitempty"`
+		Items []GitOpsRunItem `json:"items"`
+	}
+
+	// GitOpsRunKind is the kind of a GitOps run
+	GitOpsRunKind string
+
+	// GitOpsRunItem is one workload of a GitOps run
+	GitOpsRunItem struct {
+		// Path is the repository folder of a discovered workload, or the stack's entry point
+		Path          string     `json:"path" example:"apps/web"`
+		EnvironmentID EndpointID `json:"environmentId,omitempty" example:"4"`
+		StackID       StackID    `json:"stackId,omitempty" example:"12"`
+		StackName     string     `json:"stackName,omitempty" example:"apps-web"`
+		// DeploymentID is the stack deployment history entry of the workload, when known
+		DeploymentID StackDeploymentID `json:"deploymentId,omitempty" example:"40"`
+		// Status is the outcome of the workload; a pending item takes the outcome of its
+		// deployment history entry when the run is read
+		Status GitOpsRunItemStatus `json:"status" example:"success" enums:"pending,success,failed,invalid"`
+		// Error is a readable reason of a failure, without credentials
+		Error string `json:"error,omitempty"`
+	}
+
+	// GitOpsRunItemStatus is the outcome of a workload of a GitOps run
+	GitOpsRunItemStatus string
+
 	// ImageUpdateTrigger is what started an image update
 	ImageUpdateTrigger string
 
@@ -2526,6 +2572,19 @@ const (
 	StackDeploymentActionRollback StackDeploymentAction = "rollback"
 	// StackDeploymentActionDeploy is a deployment whose caller did not name what it did
 	StackDeploymentActionDeploy StackDeploymentAction = "deploy"
+)
+
+const (
+	// GitOpsRunSync is a poll of a source that redeployed its stacks
+	GitOpsRunSync GitOpsRunKind = "sync"
+	// GitOpsRunDiscovery is a repository discovery check of a new commit
+	GitOpsRunDiscovery GitOpsRunKind = "discovery"
+
+	GitOpsRunItemPending GitOpsRunItemStatus = "pending"
+	GitOpsRunItemSuccess GitOpsRunItemStatus = "success"
+	GitOpsRunItemFailed  GitOpsRunItemStatus = "failed"
+	// GitOpsRunItemInvalid is a discovered folder that cannot be deployed
+	GitOpsRunItemInvalid GitOpsRunItemStatus = "invalid"
 )
 
 const (

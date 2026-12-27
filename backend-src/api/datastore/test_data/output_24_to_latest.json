@@ -100,6 +100,7 @@
     }
   ],
   "extension": null,
+  "gitops_runs": null,
   "helm_user_repository": null,
   "image_update_history": null,
   "native_extensions": null,

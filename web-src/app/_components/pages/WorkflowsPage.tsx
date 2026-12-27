@@ -1,9 +1,11 @@
 'use client';
 
 import { useMemo } from 'react';
+import { GitCommit, ListChecks } from 'lucide-react';
 import { PageContent } from '@console/layout/PageContent';
 
 import { useWorkflowsSummary } from '@/domains/gitops';
+import { JobsTab } from '@/domains/gitops/jobs/JobsTab';
 import { WorkflowCard } from '@/domains/gitops/workflows/ListView/WorkflowCard';
 import {
   SORT_KEYS,
@@ -19,6 +21,11 @@ import {
   SortOption,
 } from '@/ui/components/SortableList/SortableList';
 import { StatusSummaryBar } from '@/ui/components/StatusSummaryBar/StatusSummaryBar';
+import {
+  Tab,
+  WidgetTabs,
+  useCurrentTabIndex,
+} from '@/ui/components/Widget/WidgetTabs';
 
 const STATUS_CONFIG: Array<{
   key: WorkflowStatus;
@@ -41,6 +48,35 @@ const SORT_OPTIONS: SortOption[] = [
 const SORT_KEY_SET = new Set(SORT_KEYS);
 
 export function WorkflowsContent() {
+  const tabs: Array<Tab> = [
+    {
+      name: 'Workflows',
+      icon: GitCommit,
+      widget: <WorkflowsList />,
+      selectedTabParam: 'workflows',
+    },
+    {
+      name: 'Jobs',
+      icon: ListChecks,
+      widget: <JobsTab />,
+      selectedTabParam: 'jobs',
+    },
+  ];
+  const currentTabIndex = useCurrentTabIndex(tabs);
+
+  return (
+    <PageContent>
+      <WidgetTabs
+        tabs={tabs}
+        currentTabIndex={currentTabIndex}
+        useContainer={false}
+      />
+      {tabs[currentTabIndex].widget}
+    </PageContent>
+  );
+}
+
+function WorkflowsList() {
   const listState = useListState();
   const sortBy = listState.sortBy?.id ?? 'name';
   const workflowsQuery = useWorkflows({
@@ -68,7 +104,7 @@ export function WorkflowsContent() {
     : 0;
 
   return (
-    <PageContent>
+    <>
       <StatusSummaryBar
         total={summaryTotal}
         segments={statusSegments}
@@ -91,7 +127,7 @@ export function WorkflowsContent() {
         renderItem={(workflow) => <WorkflowCard item={workflow} />}
         data-cy="workflows-list"
       />
-    </PageContent>
+    </>
   );
 }
 
