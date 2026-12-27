@@ -1653,6 +1653,22 @@ type (
 		Status             SourceStatus `json:"status,omitempty"`
 		StatusError        string       `json:"statusError,omitempty"`
 		Interval           string       `json:"interval,omitempty" example:"5m"`
+		// Targets are the environments that a portainer.yml of this source may name in
+		// deploy.environment. An environment that is not listed cannot be named.
+		Targets []GitOpsTarget `json:"targets,omitempty"`
+		// DefaultTarget is the name of the target that repository discovery deploys to when a
+		// portainer.yml names none
+		DefaultTarget string `json:"defaultTarget,omitempty" example:"node4"`
+	}
+
+	// GitOpsTarget gives an environment a name that a portainer.yml can use
+	GitOpsTarget struct {
+		// Name is unique within the source, ignoring case
+		Name string `json:"name" example:"node4"`
+		// Aliases are other names for the same target, unique within the source
+		Aliases []string `json:"aliases,omitempty" example:"edge"`
+		// EnvironmentID is the environment that the target deploys to
+		EnvironmentID EndpointID `json:"environmentId" example:"4"`
 	}
 
 	SourceStatus int

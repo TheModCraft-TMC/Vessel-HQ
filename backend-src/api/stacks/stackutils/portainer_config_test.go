@@ -163,3 +163,38 @@ func writePortainerStackConfig(t *testing.T, projectPath string, content string)
 	require.NoError(t, os.MkdirAll(projectPath, 0755))
 	require.NoError(t, os.WriteFile(filesystem.JoinPaths(projectPath, PortainerStackConfigFile), []byte(content), 0644))
 }
+
+func TestLoadPortainerStackConfigEnvironment(t *testing.T) {
+	t.Parallel()
+
+	projectPath := t.TempDir()
+	writePortainerStackConfig(t, projectPath, "version: 2\ndeploy:\n  environment: \" Node4 \"\n")
+
+	config, found, err := LoadPortainerStackConfig(projectPath)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, 2, config.Version)
+	assert.Equal(t, "Node4", config.Deploy.Environment)
+	assert.False(t, config.HasDeployConfig(), "naming an environment changes no deployment files")
+}
+
+func TestLoadPortainerStackConfigEnvironmentNeedsVersion2(t *testing.T) {
+	t.Parallel()
+
+	projectPath := t.TempDir()
+	writePortainerStackConfig(t, projectPath, "version: 1\ndeploy:\n  environment: node4\n")
+
+	_, found, err := LoadPortainerStackConfig(projectPath)
+	require.True(t, found)
+	require.ErrorContains(t, err, "deploy.environment needs version 2")
+}
+
+func TestLoadPortainerStackConfigUnknownVersion(t *testing.T) {
+	t.Parallel()
+
+	projectPath := t.TempDir()
+	writePortainerStackConfig(t, projectPath, "version: 3\n")
+
+	_, _, err := LoadPortainerStackConfig(projectPath)
+	require.ErrorContains(t, err, "version must be 1 or 2")
+}

@@ -43,6 +43,10 @@ type SourceDetail struct {
 	SourceBase
 	Connection connectionInfo `json:"connection" validate:"required"`
 	Access     SourceAccess   `json:"access"`
+	// Targets are the environments a portainer.yml of the source may name in deploy.environment
+	Targets []portainer.GitOpsTarget `json:"targets"`
+	// DefaultTarget is the target that repository discovery uses when a portainer.yml names none
+	DefaultTarget string `json:"defaultTarget,omitempty" example:"node4"`
 }
 
 // @id GitOpsSourceGet
@@ -93,11 +97,25 @@ func (h *Handler) getSource(w http.ResponseWriter, r *http.Request) *httperror.H
 }
 
 func BuildSourceDetail(baseSource SourceBase, src *portainer.Source, access SourceAccess) SourceDetail {
-	return SourceDetail{
+	detail := SourceDetail{
 		SourceBase: baseSource,
 		Connection: buildConnectionInfo(src),
 		Access:     access,
+		Targets:    sourceTargets(src),
 	}
+	if src != nil {
+		detail.DefaultTarget = src.DefaultTarget
+	}
+
+	return detail
+}
+
+func sourceTargets(src *portainer.Source) []portainer.GitOpsTarget {
+	if src == nil || src.Targets == nil {
+		return []portainer.GitOpsTarget{}
+	}
+
+	return src.Targets
 }
 
 func BuildSourceAccess(source *portainer.Source) SourceAccess {

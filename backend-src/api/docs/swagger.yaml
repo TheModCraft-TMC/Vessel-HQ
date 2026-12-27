@@ -4061,6 +4061,25 @@ definitions:
     - PingInterval
     - SnapshotInterval
     type: object
+  portainer.GitOpsTarget:
+    properties:
+      aliases:
+        description: Aliases are other names for the same target, unique within the
+          source
+        example:
+        - edge
+        items:
+          type: string
+        type: array
+      environmentId:
+        description: EnvironmentID is the environment that the target deploys to
+        example: 4
+        type: integer
+      name:
+        description: Name is unique within the source, ignoring case
+        example: node4
+        type: string
+    type: object
   portainer.GithubRegistryData:
     properties:
       OrganisationName:
@@ -4996,6 +5015,12 @@ definitions:
     properties:
       administratorsOnly:
         type: boolean
+      defaultTarget:
+        description: |-
+          DefaultTarget is the name of the target that repository discovery deploys to when a
+          portainer.yml names none
+        example: node4
+        type: string
       git:
         $ref: '#/definitions/gittypes.GitSource'
       helm:
@@ -5022,6 +5047,13 @@ definitions:
         $ref: '#/definitions/portainer.SourceStatus'
       statusError:
         type: string
+      targets:
+        description: |-
+          Targets are the environments that a portainer.yml of this source may name in
+          deploy.environment. An environment that is not listed cannot be named.
+        items:
+          $ref: '#/definitions/portainer.GitOpsTarget'
+        type: array
       teamAccesses:
         items:
           type: integer
@@ -7164,6 +7196,11 @@ definitions:
         $ref: '#/definitions/sources.SourceAccess'
       connection:
         $ref: '#/definitions/sources.connectionInfo'
+      defaultTarget:
+        description: DefaultTarget is the target that repository discovery uses when
+          a portainer.yml names none
+        example: node4
+        type: string
       error:
         type: string
       id:
@@ -7177,6 +7214,12 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/workflows.Status'
+      targets:
+        description: Targets are the environments a portainer.yml of the source may
+          name in deploy.environment
+        items:
+          $ref: '#/definitions/portainer.GitOpsTarget'
+        type: array
       type:
         $ref: '#/definitions/sources.SourceType'
       url:
@@ -7188,6 +7231,20 @@ definitions:
     - status
     - type
     - url
+    type: object
+  sources.SourceTargetsUpdatePayload:
+    properties:
+      defaultTarget:
+        description: |-
+          DefaultTarget is the name or an alias of the target that repository discovery uses when a
+          portainer.yml names none; empty for no default
+        example: node4
+        type: string
+      targets:
+        description: Targets that a portainer.yml of the source may name in deploy.environment
+        items:
+          $ref: '#/definitions/portainer.GitOpsTarget'
+        type: array
     type: object
   sources.SourceType:
     enum:
@@ -20000,6 +20057,48 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: Update a GitOps source's access control
+      tags:
+      - gitops
+  /gitops/sources/{id}/targets:
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Replaces the named environments that a portainer.yml of this source may name in
+        deploy.environment, and the default target. Names and aliases are stored in lowercase.
+        **Access policy**: administrator
+      operationId: GitOpsSourcesUpdateTargets
+      parameters:
+      - description: Source identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Deployment targets
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sources.SourceTargetsUpdatePayload'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/portainer.Source'
+        "400":
+          description: Invalid request payload or targets
+        "403":
+          description: Access denied
+        "404":
+          description: Source not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Update the deployment targets of a Git source
       tags:
       - gitops
   /gitops/sources/{id}/test:

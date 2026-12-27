@@ -38,6 +38,7 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 	adminRouter.Handle("/vault", httperror.LoggerHandler(h.vaultSourceCreate)).Methods(http.MethodPost)
 	adminRouter.Handle("/vault/test", security.ReadOnlyOperation(httperror.LoggerHandler(h.vaultSourceTest))).Methods(http.MethodPost)
 	adminRouter.Handle("/{id}/access", httperror.LoggerHandler(h.gitSourceUpdateAccess)).Methods(http.MethodPut)
+	adminRouter.Handle("/{id}/targets", httperror.LoggerHandler(h.gitSourceUpdateTargets)).Methods(http.MethodPut)
 
 	authenticatedRouter := h.PathPrefix("/gitops/sources").Subrouter()
 	authenticatedRouter.Use(bouncer.AuthenticatedAccess)

@@ -6,6 +6,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/gitops/targets"
 	"github.com/portainer/portainer/api/stacks/deployhistory"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -42,7 +43,9 @@ func BuildAndAsyncDeploy(ctx context.Context, dataStore dataservices.DataStore, 
 
 	defer func() { _ = builder.cleanUp() }()
 
-	if err := builder.prepare(ctx, payload, userID); err != nil {
+	if err := builder.prepare(ctx, payload, userID); targets.IsTargetError(err) {
+		return nil, httperror.BadRequest("Invalid deployment target", err)
+	} else if err != nil {
 		return nil, httperror.InternalServerError("Failed to prepare stack", err)
 	}
 
@@ -81,7 +84,9 @@ func BuildAndDeploy(ctx context.Context, dataStore dataservices.DataStore, build
 
 	defer func() { _ = builder.cleanUp() }()
 
-	if err := builder.prepare(ctx, payload, userID); err != nil {
+	if err := builder.prepare(ctx, payload, userID); targets.IsTargetError(err) {
+		return nil, httperror.BadRequest("Invalid deployment target", err)
+	} else if err != nil {
 		return nil, httperror.InternalServerError("Failed to prepare stack", err)
 	}
 

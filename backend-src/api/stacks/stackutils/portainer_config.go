@@ -17,6 +17,8 @@ const (
 	PortainerStackConfigFile     = "portainer.yml"
 	portainerStackConfigFileYAML = "portainer.yaml"
 	portainerStackConfigVersion  = 1
+	// portainerStackConfigVersionTargets adds deploy.environment
+	portainerStackConfigVersionTargets = 2
 )
 
 type PortainerStackConfig struct {
@@ -31,6 +33,8 @@ type PortainerStackDeployConfig struct {
 	TargetName             string `yaml:"targetName"`
 	DeploymentDir          string `yaml:"deploymentDir"`
 	CleanupDeploymentFiles bool   `yaml:"cleanupDeploymentFiles"`
+	// Environment names a deployment target of the stack's GitOps source (version 2)
+	Environment string `yaml:"environment"`
 }
 
 type PortainerStackComposeConfig struct {
@@ -69,8 +73,13 @@ func LoadPortainerStackConfigForFile(projectPath string, configFilePath string) 
 }
 
 func (config *PortainerStackConfig) Validate() error {
-	if config.Version != portainerStackConfigVersion {
-		return fmt.Errorf("%s version must be %d", PortainerStackConfigFile, portainerStackConfigVersion)
+	if config.Version != portainerStackConfigVersion && config.Version != portainerStackConfigVersionTargets {
+		return fmt.Errorf("%s version must be %d or %d", PortainerStackConfigFile, portainerStackConfigVersion, portainerStackConfigVersionTargets)
+	}
+
+	config.Deploy.Environment = strings.TrimSpace(config.Deploy.Environment)
+	if config.Deploy.Environment != "" && config.Version < portainerStackConfigVersionTargets {
+		return fmt.Errorf("%s deploy.environment needs version %d", PortainerStackConfigFile, portainerStackConfigVersionTargets)
 	}
 
 	config.Deploy.Mode = strings.TrimSpace(config.Deploy.Mode)
