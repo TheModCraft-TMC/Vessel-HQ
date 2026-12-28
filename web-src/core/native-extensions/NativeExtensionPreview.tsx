@@ -24,6 +24,7 @@ import { useRuntimeWatchdog } from './useRuntimeWatchdog';
 import type { RuntimeWatchdog } from './runtime-watchdog';
 import { createComposeHost } from './compose-host';
 import { appDeliveryPageSlot, isSlotBuilt, pageSlots } from './availability';
+import styles from './ExtensionSurface.module.css';
 
 /** Grants that make the host Compose object available to a page. */
 const composeCapabilities = new Set([
@@ -245,14 +246,16 @@ function ApprovedPreview({
           : 'Native extension preview. Infrastructure runtime access is unavailable.'}{' '}
         This code is trusted to run in your console browser context.
       </p>
-      <PreviewBoundary
-        key={`${extensionId}:${record?.revision}`}
-        registration={registration}
-        storage={storage}
-        compose={compose}
-        watchdog={guard}
-        slot={pageSlot?.id ?? ''}
-      />
+      <div className={styles.surface}>
+        <PreviewBoundary
+          key={`${extensionId}:${record?.revision}`}
+          registration={registration}
+          storage={storage}
+          compose={compose}
+          watchdog={guard}
+          slot={pageSlot?.id ?? ''}
+        />
+      </div>
     </>
   );
 }
