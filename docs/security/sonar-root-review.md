@@ -186,3 +186,19 @@ This is acceptance of an intentional privileged deployment boundary, not a
 proof that every container deployment is safe. It does not accept new findings,
 other rules, future changed images, the old PR counterpart or the entire quality
 gate. Issue #235 has a separate source fix and is not included in these reviews.
+
+## December 27, 2026 — Windows image (#417)
+
+| Current GitHub issue | Sonar key | Reviewed reason |
+| --- | --- | --- |
+| #417 | `AaKTcli95_2nYtjwWbhk` | `build/windows/Dockerfile` sets `USER ContainerAdministrator`. On Windows, Vessel HQ manages the local engine through the bind-mounted named pipe `\\.\pipe\docker_engine`, which the Nano Server image's default `ContainerUser` cannot open. A non-administrator user would break local Windows environments. |
+
+This is the same kind of decision as the October 23 set: an intentional
+privileged deployment boundary, accepted for this one key, file and rule. It is
+not a false positive, and it does not cover other findings or later changes to
+the image. The Linux images keep their non-root user (`USER 10001:10001`).
+
+Dockerfiles cannot carry `NOSONAR`, so the key has to be accepted in the
+SonarCloud UI by a user with Administer Issues permission (Accept, with a
+comment pointing here). Once the public issues API reads
+`issueStatus=ACCEPTED` for the key, close #417 as **not planned**.
