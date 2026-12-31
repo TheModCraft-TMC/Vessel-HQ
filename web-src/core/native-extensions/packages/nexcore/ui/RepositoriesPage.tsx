@@ -7,6 +7,7 @@ import {
   buildStack,
   normalizeRepository,
   parseBuildTargets,
+  targetSource,
   validate,
   type MasterConfig,
   type ReplicaConfig,
@@ -43,11 +44,13 @@ function replicaTarget(config: ReplicaConfig) {
 }
 
 function replicaLink(target: string, masterUrl: string) {
-  const at = target.lastIndexOf('@');
+  // A replica serves the whole repository branch; a #module only picks what the master builds.
+  const source = targetSource(target);
+  const at = source.lastIndexOf('@');
   const query = new URLSearchParams({
     role: 'replica',
-    repository: target.slice(0, at),
-    branch: target.slice(at + 1),
+    repository: source.slice(0, at),
+    branch: source.slice(at + 1),
     ...(masterUrl ? { masterUrl } : {}),
   });
   return `${STACKS_PAGE}?${query}`;
@@ -88,7 +91,7 @@ export function RepositoriesPage({
   const newTargets = parsed.targets.filter((t) => !targets.includes(t));
   // Replicas name no master, so the ones for other repositories are listed apart.
   const unmatched = replicas.filter(
-    (row) => !targets.includes(replicaTarget(row.config))
+    (row) => !targets.map(targetSource).includes(replicaTarget(row.config))
   );
   // A replica's master URL is the best guess for the next one.
   const knownMasterUrl = replicas[0]?.config.masterUrl ?? '';
@@ -196,7 +199,7 @@ export function RepositoriesPage({
               <tbody>
                 {targets.map((target) => {
                   const serving = replicas.filter(
-                    (row) => replicaTarget(row.config) === target
+                    (row) => replicaTarget(row.config) === targetSource(target)
                   );
                   return (
                     <tr key={target}>
