@@ -8,7 +8,7 @@ development.
 Install:
 
 - Docker
-- Go 1.26.11
+- Go 1.26.12
 - Node.js 24.21.0 or newer in the 24.x LTS line
 - Bun 1.5.0
 

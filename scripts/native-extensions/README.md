@@ -168,7 +168,7 @@ packages or builds a toolchain image. The image must include Bun 1.5.0 and the
 approved dependency tree; changing either requires a new image review. The
 Dockerfile installs with `--ignore-scripts`; the native `@swc/core`, `esbuild`, and
 `unrs-resolver` binaries come from their platform packages pinned in `bun.lock`.
-The default official Node 24.21.0 Bookworm base and the Bun executable image
+The default official Node 24.24.0 Bookworm base and the Bun executable image
 are digest-pinned. Network access is used only while
 provisioning this trusted toolchain, before any extension source is supplied.
 Use `docker build --iidfile` to retain the immutable local image ID; `build`

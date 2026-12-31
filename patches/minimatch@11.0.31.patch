@@ -1,0 +1,57 @@
+diff --git a/dist/commonjs/index.js b/dist/commonjs/index.js
+index 3054a14..59a1438 100644
+--- a/dist/commonjs/index.js
++++ b/dist/commonjs/index.js
+@@ -1963,6 +1963,11 @@ class Minimatch {
+             });
+             this.#matchers.set(pattern, m);
+         }
++        // glob 7 consumes parsed segments through String.match and _glob.
++        m._glob = pattern;
++        m[Symbol.match] = function (value) {
++            return this.test(value) ? [value] : null;
++        };
+         return m;
+     }
+     #slashSplit(p) {
+@@ -2079,4 +2084,7 @@ Object.defineProperty(exports, "unescape", { enumerable: true, get: function ()
+ exports.minimatch.Minimatch = Minimatch;
+ exports.minimatch.escape = escape_js_1.escape;
+ exports.minimatch.unescape = unescape_js_1.unescape;
++// Preserve the callable CommonJS API used by legacy Babel, ESLint and glob.
++// Named exports remain attached; ESM uses its unchanged dedicated entry point.
++module.exports = Object.assign(exports.minimatch, exports);
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff --git a/package.json b/package.json
+index b220b59..1c8bad5 100644
+--- a/package.json
++++ b/package.json
+@@ -7,7 +7,7 @@
+     "type": "git",
+     "url": "git+ssh://git@github.com/isaacs/minimatch.git"
+   },
+-  "main": "./dist/commonjs/index.min.js",
++  "main": "./dist/commonjs/index.js",
+   "types": "./dist/commonjs/index.d.ts",
+   "exports": {
+     "./package.json": "./package.json",
+@@ -26,17 +26,13 @@
+       }
+     },
+     ".": {
+-      "module-sync": {
+-        "types": "./dist/esm/index.d.ts",
+-        "default": "./dist/esm/index.min.js"
+-      },
+       "import": {
+         "types": "./dist/esm/index.d.ts",
+         "default": "./dist/esm/index.min.js"
+       },
+       "require": {
+         "types": "./dist/commonjs/index.d.ts",
+-        "default": "./dist/commonjs/index.min.js"
++        "default": "./dist/commonjs/index.js"
+       }
+     }
+   },

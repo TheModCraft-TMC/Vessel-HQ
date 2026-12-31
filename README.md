@@ -45,7 +45,7 @@ See the [feature catalog](./docs/recent-features/README.md) and [customization g
 
 ## Local development
 
-Prerequisites: Docker, Go 1.26.11, Node.js 24.21.0 or newer in the 24.x line, and Bun 1.5.0. Keep Docker running for the local backend.
+Prerequisites: Docker, Go 1.26.12, Node.js 24.21.0 or newer in the 24.x line, and Bun 1.5.0. Keep Docker running for the local backend.
 
 ```sh
 make deps
