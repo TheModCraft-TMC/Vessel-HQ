@@ -71,8 +71,12 @@ const channelPattern = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 // Same rules as NexCore's NormalizeRepository / ValidBranch.
 const repositoryPattern = /^[a-z0-9._-]+\/[a-z0-9._-]+$/;
 const branchPattern = /^[A-Za-z0-9._/-]{1,200}$/;
-// Ed25519 public key, standard or URL-safe base64.
-const publicKeyPattern = /^[A-Za-z0-9+/_-]{43}=?$/;
+// A module directory of a multi-module repository (NexCore's ValidModule): no
+// part starts with a dot or a dash.
+const modulePattern =
+  /^[A-Za-z0-9_][A-Za-z0-9._-]*(\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$/;
+// The Ed25519 public key as NexCore prints it: base64 of its PKIX (DER) form.
+const publicKeyPattern = /^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/;
 // No credentials, query or fragment: the URL is stored as a plain variable.
 const masterUrlPattern =
   /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~/-]*)?$/;
@@ -121,19 +125,44 @@ export function validBranch(branch: string) {
   );
 }
 
-/** Splits and normalizes `owner/repo[@branch]` entries; returns the invalid ones too. */
+export function validModule(module: string) {
+  return module.length <= 200 && modulePattern.test(module);
+}
+
+/**
+ * Splits and normalizes `owner/repo[@branch][#module]` entries, as NexCore's
+ * BUILD_TARGETS reads them; returns the invalid ones too.
+ */
 export function parseBuildTargets(raw: string) {
   const targets: string[] = [];
   const invalid: string[] = [];
   for (const item of raw.split(/[\s,]+/).filter(Boolean)) {
-    const at = item.lastIndexOf('@');
-    const repository = normalizeRepository(at > 0 ? item.slice(0, at) : item);
-    const branch = at > 0 ? item.slice(at + 1) : 'main';
-    if (!repository || !validBranch(branch)) invalid.push(item);
-    else if (!targets.includes(`${repository}@${branch}`))
-      targets.push(`${repository}@${branch}`);
+    const hash = item.indexOf('#');
+    const source = hash >= 0 ? item.slice(0, hash) : item;
+    const module = hash >= 0 ? item.slice(hash + 1) : '';
+    const at = source.lastIndexOf('@');
+    const repository = normalizeRepository(
+      at > 0 ? source.slice(0, at) : source
+    );
+    const branch = at > 0 ? source.slice(at + 1) : 'main';
+    if (
+      !repository ||
+      !validBranch(branch) ||
+      (hash >= 0 && !validModule(module))
+    )
+      invalid.push(item);
+    else {
+      const target = `${repository}@${branch}${module ? `#${module}` : ''}`;
+      if (!targets.includes(target)) targets.push(target);
+    }
   }
   return { targets, invalid };
+}
+
+/** `owner/repo@branch` of a build target, without its `#module`. */
+export function targetSource(target: string) {
+  const hash = target.indexOf('#');
+  return hash >= 0 ? target.slice(0, hash) : target;
 }
 
 function validPort(port: number | undefined) {
@@ -186,7 +215,7 @@ export function validate(config: StackConfig): string[] {
       if (!validBranch(config.branch)) problems.push('Branch is invalid.');
       if (!publicKeyPattern.test(config.publicKey))
         problems.push(
-          'Release public key must be the RELEASE_PUBLIC_KEY value from nexcore keygen.'
+          'Release public key must be the RELEASE_PUBLIC_KEY value the master prints (base64, starts with MCow).'
         );
       if (!validPort(config.port))
         problems.push('Site port must be between 1 and 65535.');
