@@ -29,7 +29,7 @@ Domains consume other domains and providers through public APIs. Providers must 
 ## Development and generated files
 
 - Frontend: Bun 1.5.0 (package manager, `packageManager` in `package.json`) and Node.js 24.21.0 or newer in the 24.x line (runtime for Next.js, vitest and the other tools). Always use `bun run <script>`: `bun test` and `bun build` are Bun's own test runner and bundler, not the project scripts.
-- Backend: Go version declared in `backend-src/go.mod` (currently 1.26.11).
+- Backend: Go version declared in `backend-src/go.mod` (currently 1.26.12).
 - Local development: `make deps`, then `./launch-dev.sh`; see [development setup](docs/development-setup.md).
 - `bun run dev:frontend` starts the frontend separately. It uses Turbopack; `bun run build` currently uses webpack and packages Next.js standalone output. Do not describe this as a Turborepo migration.
 - Regenerate API contracts with `make generate-api` after changing Go Swagger annotations. Configuration is in `openapi-ts.config.ts`; generated output is `web-src/core/generated-api/portainer/`. Do not hand-edit generated code.

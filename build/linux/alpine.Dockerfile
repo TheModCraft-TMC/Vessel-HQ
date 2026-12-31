@@ -1,5 +1,5 @@
 # Pin multi-platform indexes so amd64 and arm64 builds use reviewed bases.
-FROM node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS node-runtime
+FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS node-runtime
 
 # Alpine's CA bundle minus the eMudhra emSign Root CA - G1 (related to the
 # CVE-2026-111943 incident), matching the bundle portainer/base shipped.
